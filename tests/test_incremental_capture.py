@@ -1,8 +1,8 @@
 from __future__ import annotations
 
+import asyncio
 import gzip
 import json
-from decimal import Decimal
 from types import SimpleNamespace
 
 import pytest
@@ -84,7 +84,6 @@ def test_gzip_event_log_is_readable_jsonl(tmp_path):
     assert row == {"event": "snapshot", "version": 10}
 
 
-@pytest.mark.asyncio
-async def test_capture_rejects_out_of_bounds_duration_before_network(tmp_path):
+def test_capture_rejects_out_of_bounds_duration_before_network(tmp_path):
     with pytest.raises(ValueError, match="duration_seconds"):
-        await run_capture(tmp_path, duration_seconds=30)
+        asyncio.run(run_capture(tmp_path, duration_seconds=30))
