@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from decimal import Decimal
 from collections.abc import Sequence
 
-from .execution import BookFill
+from .execution import BookFill, PairEntry
 from .models import Exchange, OrderBook, OrderSide, ZERO
 
 
@@ -283,4 +283,88 @@ def require_profitable_pair_trade(
         expected_gross_pnl_usdt=expected_gross_pnl_usdt,
         frictions=frictions,
         minimum_net_profit_usdt=minimum_net_profit_usdt,
+    )
+
+
+
+@dataclass(frozen=True, slots=True)
+class AuthorizedPairEntry:
+    """A modeled pair entry that has passed freshness and net-profit gates."""
+
+    pair_entry: PairEntry
+    frictions: TradeFriction
+    decision: ProfitabilityDecision
+
+
+def authorize_pair_entry(
+    *,
+    pair_entry: PairEntry,
+    bitget_book: OrderBook,
+    mexc_book: OrderBook,
+    entry_fills: Sequence[FillCostInput],
+    exit_fills: Sequence[FillCostInput],
+    funding_cash_flow_usdt: Decimal,
+    transfer_fees_usdt: Decimal,
+    capital_opportunity_cost_usdt: Decimal,
+    legging_risk_reserve_usdt: Decimal,
+    emergency_exit_reserve_usdt: Decimal,
+    model_uncertainty_reserve_usdt: Decimal,
+    other_costs_usdt: Decimal,
+    now_ms: int,
+    bitget_clock_offset_ms: int,
+    mexc_clock_offset_ms: int,
+    expected_gross_pnl_usdt: Decimal,
+    minimum_net_profit_usdt: Decimal,
+) -> AuthorizedPairEntry:
+    """Authorize a modeled entry only after a complete two-leg round-trip check.
+
+    entry_fills must be ordered rich leg then cheap leg and must be the exact
+    fills represented by pair_entry. exit_fills use the same leg order and
+    must close the same base quantities. This function returns no authorized
+    entry when any freshness, accounting or profitability condition fails.
+    """
+    if len(entry_fills) != 2 or len(exit_fills) != 2:
+        raise ValueError("exactly two entry fills and two exit fills are required")
+    if (entry_fills[0].fill, entry_fills[1].fill) != (
+        pair_entry.rich_fill,
+        pair_entry.cheap_fill,
+    ):
+        raise ValueError("entry cost inputs must match the modeled pair entry fills")
+    if pair_entry.rich_venue not in {"bitget", "mexc"}:
+        raise ValueError("pair entry has an unsupported rich venue")
+
+    rich_book = bitget_book if pair_entry.rich_venue == "bitget" else mexc_book
+    cheap_book = mexc_book if pair_entry.rich_venue == "bitget" else bitget_book
+    if rich_book.exchange.value != pair_entry.rich_venue:
+        raise ValueError("rich venue does not match the paired order books")
+    if entry_fills[0].reference_mid != rich_book.mid_price:
+        raise ValueError("rich-leg entry reference must use its venue mid")
+    if entry_fills[1].reference_mid != cheap_book.mid_price:
+        raise ValueError("cheap-leg entry reference must use its venue mid")
+
+    frictions = build_trade_friction(
+        entry_fills=entry_fills,
+        exit_fills=exit_fills,
+        funding_cash_flow_usdt=funding_cash_flow_usdt,
+        transfer_fees_usdt=transfer_fees_usdt,
+        capital_opportunity_cost_usdt=capital_opportunity_cost_usdt,
+        legging_risk_reserve_usdt=legging_risk_reserve_usdt,
+        emergency_exit_reserve_usdt=emergency_exit_reserve_usdt,
+        model_uncertainty_reserve_usdt=model_uncertainty_reserve_usdt,
+        other_costs_usdt=other_costs_usdt,
+    )
+    decision = require_profitable_pair_trade(
+        bitget_book=bitget_book,
+        mexc_book=mexc_book,
+        now_ms=now_ms,
+        bitget_clock_offset_ms=bitget_clock_offset_ms,
+        mexc_clock_offset_ms=mexc_clock_offset_ms,
+        expected_gross_pnl_usdt=expected_gross_pnl_usdt,
+        frictions=frictions,
+        minimum_net_profit_usdt=minimum_net_profit_usdt,
+    )
+    return AuthorizedPairEntry(
+        pair_entry=pair_entry,
+        frictions=frictions,
+        decision=decision,
     )
