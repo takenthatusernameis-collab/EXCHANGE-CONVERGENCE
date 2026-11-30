@@ -288,12 +288,12 @@ def test_depth_screening_observations_are_minute_cadence_and_stale_books_are_fla
 
 
 
-def test_mexc_depth_subscription_ack_is_counted_without_symbol():
+def test_mexc_depth_subscription_ack_is_counted_without_symbol(tmp_path):
     pair = make_pair()
     timestamp = 1_700_000_000_000
-    raw = Jsonl(Path("unused-raw.jsonl"))
-    snapshots = Jsonl(Path("unused-snapshots.jsonl"))
-    paired = Jsonl(Path("unused-paired.jsonl"))
+    raw = Jsonl(tmp_path / "raw.jsonl")
+    snapshots = Jsonl(tmp_path / "snapshots.jsonl")
+    paired = Jsonl(tmp_path / "paired.jsonl")
     state = DepthState(
         pairs=(pair,),
         raw=raw,
@@ -324,12 +324,6 @@ def test_mexc_depth_subscription_ack_is_counted_without_symbol():
         raw.close()
         snapshots.close()
         paired.close()
-        for path in (
-            Path("unused-raw.jsonl"),
-            Path("unused-snapshots.jsonl"),
-            Path("unused-paired.jsonl"),
-        ):
-            path.unlink(missing_ok=True)
 
     assert summary["mexc_subscription_ack_frames"] == 1
     assert summary["mexc_observed_depth_symbols"] == []
