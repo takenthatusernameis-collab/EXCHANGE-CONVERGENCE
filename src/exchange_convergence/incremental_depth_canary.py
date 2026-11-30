@@ -20,7 +20,7 @@ from .depth_protocols import (
 from .models import Exchange
 from .orderbook import IncrementalOrderBook
 
-BITGET_WS_URL = "wss://ws.bitget.com/v2/ws/public"
+BITGET_WS_URL = "wss://ws.bitget.com/v3/ws/public"
 MEXC_WS_URL = "wss://contract.mexc.com/edge"
 
 
@@ -192,6 +192,14 @@ async def _run_mexc(
                 received_timestamp_ms=snapshot_received_ms,
             )
             snapshot.apply_to(book)
+            raw.write({
+                "exchange": "mexc",
+                "symbol": symbol,
+                "event": "rest_snapshot_initialized",
+                "received_timestamp_ms": snapshot_received_ms,
+                "snapshot_version": snapshot.version,
+                "snapshot_exchange_timestamp_ms": snapshot.timestamp_ms,
+            })
 
             next_ping = loop.time() + 15
             deadline = loop.time() + duration_seconds
@@ -216,7 +224,25 @@ async def _run_mexc(
                     continue
                 # Every other event must be the exact next version. A duplicate
                 # arriving after snapshot completion is not silently discarded.
-                frame.apply_to(book)
+                expected_version = book.last_version + 1
+                try:
+                    frame.apply_to(book)
+                except Exception as exc:
+                    raw.write({
+                        "exchange": "mexc",
+                        "symbol": symbol,
+                        "event": "version_continuity_failure",
+                        "snapshot_version": snapshot.version,
+                        "expected_version": expected_version,
+                        "observed_version": frame.version,
+                        "frame_received_timestamp_ms": frame.received_timestamp_ms,
+                        "error": f"{type(exc).__name__}: {exc}",
+                    })
+                    raise RuntimeError(
+                        "mexc_version_continuity_failure: "
+                        f"snapshot={snapshot.version}, expected={expected_version}, "
+                        f"observed={frame.version}"
+                    ) from exc
                 updates += 1
                 if frame.received_timestamp_ms <= snapshot_received_ms:
                     buffered_applied += 1
@@ -229,6 +255,7 @@ async def _run_mexc(
     return book, {
         "started_at_ms": started,
         "completed_at_ms": time.time_ns() // 1_000_000,
+        "rest_snapshot_version": snapshot.version,
         **_book_summary(book, updates),
         "buffered_updates_applied": buffered_applied,
         "updates_covered_by_rest_snapshot_version": (
