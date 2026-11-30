@@ -6,6 +6,7 @@ import pytest
 from exchange_convergence.models import ContractSpec, Exchange, QuantityUnit
 from exchange_convergence.stream_capture import (
     CaptureState,
+    ClockCalibration,
     JsonlWriter,
     LiveQuote,
     parse_bitget_ticker_frame,
@@ -140,6 +141,19 @@ def test_pair_tracker_emits_only_after_both_venue_quotes_are_available(tmp_path)
         pair_writer=pair_writer,
         max_source_skew_ms=1500,
         max_receive_skew_ms=1500,
+        max_quote_age_ms=1500,
+        bitget_clock=ClockCalibration(
+            Exchange.BITGET,
+            server_time_ms=1700000000000,
+            local_before_ms=1700000000000,
+            local_after_ms=1700000000000,
+        ),
+        mexc_clock=ClockCalibration(
+            Exchange.MEXC,
+            server_time_ms=1700000000000,
+            local_before_ms=1700000000000,
+            local_after_ms=1700000000000,
+        ),
     )
     try:
         bitget_quote = LiveQuote(
@@ -209,3 +223,150 @@ def test_parse_bitget_classic_v2_ticker_payload():
     assert parsed.quote.bid == D("100")
     assert parsed.quote.ask == D("101")
     assert parsed.quote.exchange_timestamp_ms == 1700000000000
+
+
+def test_clock_calibration_normalizes_different_exchange_server_clocks():
+    bitget = ClockCalibration(
+        Exchange.BITGET,
+        server_time_ms=1_000,
+        local_before_ms=1_000,
+        local_after_ms=1_010,
+    )
+    mexc = ClockCalibration(
+        Exchange.MEXC,
+        server_time_ms=500,
+        local_before_ms=1_000,
+        local_after_ms=1_010,
+    )
+    assert bitget.offset_ms == 5
+    assert mexc.offset_ms == 505
+    assert bitget.uncertainty_ms == 5
+    assert bitget.to_local_time_ms(995) == 1_000
+    assert mexc.to_local_time_ms(495) == 1_000
+
+
+def test_pair_tracker_uses_clock_corrected_timestamps(tmp_path):
+    pair = make_pair()
+    raw_writer = JsonlWriter(tmp_path / "raw.jsonl")
+    pair_writer = JsonlWriter(tmp_path / "paired.jsonl")
+    state = CaptureState(
+        pairs=(pair,),
+        raw_writer=raw_writer,
+        pair_writer=pair_writer,
+        max_source_skew_ms=150,
+        max_receive_skew_ms=150,
+        max_quote_age_ms=150,
+        bitget_clock=ClockCalibration(
+            Exchange.BITGET,
+            server_time_ms=1_000,
+            local_before_ms=2_000,
+            local_after_ms=2_010,
+        ),
+        mexc_clock=ClockCalibration(
+            Exchange.MEXC,
+            server_time_ms=500,
+            local_before_ms=2_000,
+            local_after_ms=2_010,
+        ),
+    )
+    try:
+        # Raw server timestamps differ by 500ms, but the calibrated server
+        # clock offsets show they represent the same event time.
+        bitget_quote = LiveQuote(
+            exchange=Exchange.BITGET,
+            symbol="BTCUSDT",
+            bid=D("101"),
+            ask=D("102"),
+            last=D("101.5"),
+            exchange_timestamp_ms=1_000,
+            received_timestamp_ms=2_020,
+        )
+        mexc_quote = LiveQuote(
+            exchange=Exchange.MEXC,
+            symbol="BTC_USDT",
+            bid=D("99"),
+            ask=D("100"),
+            last=D("99.5"),
+            exchange_timestamp_ms=500,
+            received_timestamp_ms=2_030,
+        )
+        state.record_quote(
+            quote=bitget_quote, connection_id="b-1", raw_payload={"test": "bitget"}
+        )
+        state.record_quote(
+            quote=mexc_quote, connection_id="m-1", raw_payload={"test": "mexc"}
+        )
+    finally:
+        raw_writer.close()
+        pair_writer.close()
+
+    rows = [json.loads(line) for line in (tmp_path / "paired.jsonl").read_text().splitlines()]
+    assert len(rows) == 1
+    row = rows[0]
+    assert row["raw_exchange_timestamp_skew_ms"] == 500
+    assert row["clock_corrected_exchange_timestamp_skew_ms"] == 0
+    assert row["bitget_quote_age_ms"] == 15
+    assert row["mexc_quote_age_ms"] == 25
+    assert row["data_quality_pass"] is True
+
+
+def test_pair_tracker_rejects_stale_quote_even_when_receive_times_are_close(tmp_path):
+    pair = make_pair()
+    raw_writer = JsonlWriter(tmp_path / "raw.jsonl")
+    pair_writer = JsonlWriter(tmp_path / "paired.jsonl")
+    state = CaptureState(
+        pairs=(pair,),
+        raw_writer=raw_writer,
+        pair_writer=pair_writer,
+        max_source_skew_ms=1500,
+        max_receive_skew_ms=1500,
+        max_quote_age_ms=1500,
+        bitget_clock=ClockCalibration(
+            Exchange.BITGET,
+            server_time_ms=1_000,
+            local_before_ms=1_000,
+            local_after_ms=1_000,
+        ),
+        mexc_clock=ClockCalibration(
+            Exchange.MEXC,
+            server_time_ms=500,
+            local_before_ms=500,
+            local_after_ms=500,
+        ),
+    )
+    try:
+        state.record_quote(
+            quote=LiveQuote(
+                exchange=Exchange.BITGET,
+                symbol="BTCUSDT",
+                bid=D("101"),
+                ask=D("102"),
+                last=D("101.5"),
+                exchange_timestamp_ms=1_000,
+                received_timestamp_ms=2_000,
+            ),
+            connection_id="b-1",
+            raw_payload={"test": "bitget"},
+        )
+        state.record_quote(
+            quote=LiveQuote(
+                exchange=Exchange.MEXC,
+                symbol="BTC_USDT",
+                bid=D("99"),
+                ask=D("100"),
+                last=D("99.5"),
+                exchange_timestamp_ms=500,
+                received_timestamp_ms=2_500,
+            ),
+            connection_id="m-1",
+            raw_payload={"test": "mexc"},
+        )
+    finally:
+        raw_writer.close()
+        pair_writer.close()
+
+    rows = [json.loads(line) for line in (tmp_path / "paired.jsonl").read_text().splitlines()]
+    assert len(rows) == 1
+    assert rows[0]["data_quality_pass"] is False
+    assert "bitget_quote_age_out_of_range" in rows[0]["data_quality_reasons"]
+    assert "mexc_quote_age_out_of_range" in rows[0]["data_quality_reasons"]
