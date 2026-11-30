@@ -132,3 +132,39 @@ The two capture artifacts are short forward observations. They do not prove hist
 - MEXC legacy public contract API and WebSocket channels: https://mexcdevelop.github.io/apidocs/contract_v1_en/
 - MEXC ticker: https://www.mexc.io/api-docs/futures/market-endpoints/get-ticker-contract-market-data
 - MEXC order-book depth: https://www.mexc.io/api-docs/futures/market-endpoints/get-contract-order-book-depth
+
+
+## Incremental reconstruction implementation checkpoint — 2026-11-30
+
+The repository now contains a pure, deterministic state machine in `src/exchange_convergence/orderbook.py`. It is intentionally not yet wired into either live WebSocket collector. This separation allows the integrity rules to be tested without network timing or exchange availability obscuring correctness.
+
+### Implemented state-machine guarantees
+
+- One independent instance per exchange/symbol; no sequence values are compared across venues.
+- Snapshot replaces all prior levels; it never merges with a prior possibly stale book.
+- Price levels retain their original price and quantity strings for checksum calculation.
+- Updates use absolute quantities. A positive quantity replaces the level; zero deletes it.
+- Bitget requires a CRC32 checksum by default and invalidates on missing or mismatched checksums.
+- MEXC requires a versioned snapshot and accepts only the immediately following version for each update.
+- Missing, repeated, skipped or out-of-order MEXC versions invalidate the book.
+- Empty, crossed, locked, duplicate-price, malformed, non-finite, zero/negative-price and negative-quantity states are rejected.
+- Invalidation clears all local levels. No stale book can be returned by the publication method.
+- MEXC contract-count quantities are converted to base units only when producing the normalized immutable `OrderBook`; native raw quantities remain the state-machine input.
+
+The tests cover snapshot initialization, raw-text checksum handling, checksum mismatch, absolute replacement, zero deletion, missing checksum, MEXC version gaps, quantity normalization, malformed/crossed snapshots and recovery by a new snapshot. GitHub Actions test run [46521231222](https://github.com/takenthatusernameis-collab/EXCHANGE-CONVERGENCE/actions/runs/46521231222) passed on commit `1e44c71`.
+
+### Refined next implementation sequence
+
+1. **Protocol-boundary adapters:** add strict parsers for Bitget Classic v2 `books` snapshot/update frames and MEXC `push.depth` frames. Preserve raw decimal text, timestamps, checksum/version and native quantities. Treat subscription errors, unexpected channel names and malformed payloads as explicit failures.
+2. **Bitget live canary before broad rollout:** validate the current `wss://ws.bitget.com/v2/ws/public` endpoint, its Classic v2 `instType/channel/instId` subscription values, `books` snapshot/update actions and checksum payload against a small public-symbol canary. Do not copy the newer UTA `topic/seq/pseq` schema into the current Classic adapter. The existing `books15` success does not by itself prove the `books` incremental channel uses identical subscription metadata.
+3. **MEXC snapshot synchronization:** subscribe to `sub.depth`, start buffering incoming versioned events, fetch a REST depth snapshot, initialize from its version, discard buffered events at or below that version, and replay only a contiguous chain. If the buffer does not bridge exactly, use recent `depth_commits` only if their ordering and merge semantics can be proven; otherwise fetch a fresh full snapshot and restart the buffer. Do not assume a REST snapshot and WebSocket stream are atomically synchronized.
+4. **Per-symbol recovery controller:** invalidate immediately on disconnect, parse error, checksum mismatch, version gap, crossed book or stale state. Reconnect and reinitialize each affected symbol; never publish during recovery. Preserve raw frames and reason codes.
+5. **Durable journal and restart behavior:** append raw events and state transitions with receive timestamps, exchange timestamps, versions/checksums and recovery reasons. Checkpoints must include schema/version metadata and a digest. On restart, revalidate checkpoint integrity and resume only if continuity can be established; otherwise obtain a new snapshot. A journal is not proof of continuity if events were dropped before durable append.
+6. **Canary-to-universe rollout:** test one symbol, then a small diverse batch, then the full 511-contract intersection. Report per-venue/per-symbol initialized time, valid-update counts, checksum/version failures, reconnects, recovery duration, stale time, missing coverage and publication suppression.
+7. **Independent BBO cross-check:** compare reconstructed best bid/ask with the separate ticker feed using aligned timestamps and explicit tolerances. Count missing, stale, crossed and discrepant frames; do not silently repair either source. Investigate discrepancies before marking a symbol validated.
+8. **Long-duration observation:** only after integrity and coverage gates pass, run repeated low-frequency paired observations for multiple days. Track capture gaps and coverage by symbol, venue and hour. Keep the 120s/60s screening limits separate from 15s/10s execution freshness requirements.
+9. **Research after data qualification:** build convergence event studies for 1h, 4h, 12h, 24h, 3d and 7d with chronological, untouched holdout periods. Include partial convergence, adverse divergence, fees, funding, executable VWAP, liquidity and capital/legging constraints. No strategy entry authorization until a forecast has passed the repository's existing out-of-sample validation gate.
+
+### Explicit implementation boundary
+
+The current live collector remains snapshot-only (`books15` on Bitget and `sub.depth.full` on MEXC). The new state machine is not a production feed and has not been used to create paired observations. The next code change should therefore be the protocol-boundary parsers and single-symbol live canary—not enabling the state machine across 511 assets in one step.
