@@ -257,3 +257,26 @@ def parse_mexc_depth_commits(
     if len(versions) != len(set(versions)):
         raise BookProtocolError("duplicate_mexc_depth_commit_version")
     return tuple(frames)
+
+
+def select_mexc_commit_bridge(
+    commits: tuple[BookFrame, ...],
+    *,
+    current_version: int,
+    observed_version: int,
+) -> tuple[BookFrame, ...]:
+    """Return only a complete contiguous chain from current to observed-1."""
+    if current_version < 0 or observed_version <= current_version:
+        raise BookProtocolError("invalid_mexc_commit_bridge_bounds")
+    expected = list(range(current_version + 1, observed_version))
+    by_version = {frame.version: frame for frame in commits}
+    missing = [version for version in expected if version not in by_version]
+    if missing:
+        available = sorted(
+            version for version in by_version
+            if version is not None and current_version < version < observed_version
+        )
+        raise BookProtocolError(
+            f"mexc_depth_commits_do_not_bridge_gap:missing={missing}:available={available}"
+        )
+    return tuple(by_version[version] for version in expected)
