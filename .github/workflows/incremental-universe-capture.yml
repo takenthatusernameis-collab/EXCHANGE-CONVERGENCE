@@ -41,7 +41,7 @@ jobs:
         run: python -m pip install -e .
       - name: Capture the full shared incremental-book universe
         env:
-          DURATION_SECONDS: "${{ inputs['duration-seconds'] || '600' }}"
+          DURATION_SECONDS: "${{ github.event_name == 'push' && '180' || inputs['duration-seconds'] || '600' }}"
         run: >-
           python -m exchange_convergence.incremental_capture
           --output-dir incremental-capture-output
