@@ -10,7 +10,8 @@ from exchange_convergence.profitability import (
     build_trade_friction,
     evaluate_profitability,
     execution_shortfall_vs_mid,
-    require_profitable_trade,\n    require_profitable_pair_trade,
+    require_profitable_trade,
+    require_profitable_pair_trade,
 )
 
 
