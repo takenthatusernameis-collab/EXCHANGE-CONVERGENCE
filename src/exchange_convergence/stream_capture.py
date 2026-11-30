@@ -414,7 +414,7 @@ class CaptureState:
                         "raw_message": raw_text[:1000],
                     }
                 )
-        elif frame and frame.event_type in ("subscribe", "rs.sub.ticker"):
+        elif frame and frame.event_type in ("subscribe", "rs.sub.ticker", "rs.sub.tickers"):
             self.stats[f"{exchange.value}_subscription_acks"] += 1
         elif frame and frame.event_type in ("error", "rs.error"):
             self.stats[f"{exchange.value}_subscription_errors"] += 1
@@ -754,6 +754,9 @@ async def _run_mexc_all_tickers(
                         frame=frame,
                     )
                     for quote in frame.quotes:
+                        if quote.symbol not in state.mexc_to_pair:
+                            state.stats["mexc_unselected_ticker_rows_seen"] += 1
+                            continue
                         state.record_quote(
                             quote=quote,
                             connection_id=connection_id,
