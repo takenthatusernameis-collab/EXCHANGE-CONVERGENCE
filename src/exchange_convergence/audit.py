@@ -192,6 +192,22 @@ def _book_record(
         "mexc_received_timestamp_ms": (
             mexc_book.received_timestamp_ms if mexc_book else None
         ),
+        "bitget_book_age_ms": (
+            bitget_book.received_timestamp_ms - bitget_book.exchange_timestamp_ms
+            if bitget_book else None
+        ),
+        "mexc_book_age_ms": (
+            mexc_book.received_timestamp_ms - mexc_book.exchange_timestamp_ms
+            if mexc_book else None
+        ),
+        "exchange_timestamp_skew_ms": (
+            abs(bitget_book.exchange_timestamp_ms - mexc_book.exchange_timestamp_ms)
+            if bitget_book and mexc_book else None
+        ),
+        "receive_timestamp_skew_ms": (
+            abs(bitget_book.received_timestamp_ms - mexc_book.received_timestamp_ms)
+            if bitget_book and mexc_book else None
+        ),
         "bitget_bids_base_qty": levels(bitget_book, "bids"),
         "bitget_asks_base_qty": levels(bitget_book, "asks"),
         "mexc_bids_base_qty": levels(mexc_book, "bids"),
