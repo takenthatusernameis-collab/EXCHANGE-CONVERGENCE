@@ -11,7 +11,7 @@ from decimal import Decimal
 from collections.abc import Sequence
 
 from .execution import BookFill
-from .models import OrderSide, ZERO
+from .models import OrderBook, OrderSide, ZERO
 
 
 @dataclass(frozen=True, slots=True)
@@ -228,3 +228,50 @@ def require_profitable_trade(
     if not decision.approved:
         raise ValueError(decision.reason)
     return decision
+
+
+def require_profitable_pair_trade(
+    *,
+    bitget_book: OrderBook,
+    mexc_book: OrderBook,
+    now_ms: int,
+    expected_gross_pnl_usdt: Decimal,
+    frictions: TradeFriction,
+    minimum_net_profit_usdt: Decimal,
+    bitget_clock_offset_ms: int = 0,
+    mexc_clock_offset_ms: int = 0,
+    max_book_age_ms: int = 15_000,
+    max_pair_timestamp_skew_ms: int = 10_000,
+) -> ProfitabilityDecision:
+    """Fail closed on stale/unsynchronized books before applying the profit gate.
+
+    Clock offsets are local-minus-exchange offsets from the latest public clock
+    calibration. The helper is intended to be called immediately before a
+    simulated entry/exit is booked.
+    """
+    if now_ms <= 0 or max_book_age_ms < 0 or max_pair_timestamp_skew_ms < 0:
+        raise ValueError("execution clock and freshness limits must be valid")
+    for label, book in (("Bitget", bitget_book), ("MEXC", mexc_book)):
+        book.validate(max_age_ms=max_book_age_ms)
+        receipt_age_ms = now_ms - book.received_timestamp_ms
+        if receipt_age_ms > max_book_age_ms:
+            raise ValueError(
+                f"blocked: {label} book receipt age {receipt_age_ms}ms "
+                f"exceeds {max_book_age_ms}ms"
+            )
+        if receipt_age_ms < -1_000:
+            raise ValueError(f"blocked: {label} book receipt timestamp is in the future")
+
+    bitget_corrected_ts = bitget_book.exchange_timestamp_ms + bitget_clock_offset_ms
+    mexc_corrected_ts = mexc_book.exchange_timestamp_ms + mexc_clock_offset_ms
+    pair_skew_ms = abs(bitget_corrected_ts - mexc_corrected_ts)
+    if pair_skew_ms > max_pair_timestamp_skew_ms:
+        raise ValueError(
+            f"blocked: corrected pair timestamp skew {pair_skew_ms}ms "
+            f"exceeds {max_pair_timestamp_skew_ms}ms"
+        )
+    return require_profitable_trade(
+        expected_gross_pnl_usdt=expected_gross_pnl_usdt,
+        frictions=frictions,
+        minimum_net_profit_usdt=minimum_net_profit_usdt,
+    )
