@@ -72,6 +72,11 @@ def test_checkpoint_is_gzip_json_and_contains_restart_policy(tmp_path):
     assert payload["schema_version"] == 1
     assert payload["restart_policy"] == "cold_reinitialize_from_exchange_snapshot"
     assert {row["symbol"] for row in payload["books"]} == {"BTCUSDT", "BTC_USDT"}
+    manifest_lines = (tmp_path / "checkpoints" / "manifest.jsonl").read_text().splitlines()
+    assert len(manifest_lines) == 1
+    manifest = json.loads(manifest_lines[0])
+    assert manifest["file"] == files[0].name
+    assert len(manifest["sha256"]) == 64
 
 
 def test_gzip_event_log_is_readable_jsonl(tmp_path):
