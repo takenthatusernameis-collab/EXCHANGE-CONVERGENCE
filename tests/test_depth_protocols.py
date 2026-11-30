@@ -4,7 +4,7 @@ from decimal import Decimal as D
 import pytest
 
 from exchange_convergence.models import Exchange
-from exchange_convergence.orderbook import BookIntegrityError, IncrementalOrderBook
+from exchange_convergence.orderbook import IncrementalOrderBook
 from exchange_convergence.depth_protocols import (
     BookProtocolError,
     parse_bitget_uta_books,
