@@ -458,10 +458,10 @@ class BitgetPublicAdapter:
     def tickers(
         self, issues: list[dict[str, str]] | None = None
     ) -> dict[str, TickerSnapshot]:
-        received = time.time_ns() // 1_000_000
         payload = self.client.get_json(
             "/api/v2/mix/market/tickers", {"productType": "USDT-FUTURES"}
         )
+        received = time.time_ns() // 1_000_000
         return parse_bitget_tickers(payload, received, issues)
 
     def depth(self, contract: ContractSpec, *, limit: str = "50") -> tuple[OrderBook, dict[str, Any]]:
@@ -497,8 +497,8 @@ class MexcPublicAdapter:
     def tickers(
         self, issues: list[dict[str, str]] | None = None
     ) -> dict[str, TickerSnapshot]:
-        received = time.time_ns() // 1_000_000
         payload = self.client.get_json("/api/v1/contract/ticker")
+        received = time.time_ns() // 1_000_000
         return parse_mexc_tickers(payload, received, issues)
 
     def depth(
