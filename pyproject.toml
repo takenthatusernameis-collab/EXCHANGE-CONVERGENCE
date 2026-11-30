@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "exchange-convergence"
-version = "0.1.0"
+version = "0.2.0"
 description = "Research and paper-simulation framework for Bitget-MEXC USDT perpetual convergence"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -12,6 +12,9 @@ dependencies = []
 
 [project.optional-dependencies]
 dev = ["pytest>=8.0", "ruff>=0.6"]
+
+[project.scripts]
+exchange-convergence-audit = "exchange_convergence.audit:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
