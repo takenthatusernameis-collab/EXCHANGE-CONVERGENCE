@@ -1,0 +1,49 @@
+name: public-universe-audit
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "src/exchange_convergence/**"
+      - "tests/test_adapters.py"
+      - "config/**"
+      - "pyproject.toml"
+      - ".github/workflows/universe-audit.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: public-universe-audit
+  cancel-in-progress: false
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install project
+        run: python -m pip install -e .
+      - name: Fetch complete common universe and paired diagnostic depth sample
+        run: >-
+          python -m exchange_convergence.audit
+          --output-dir audit-output
+          --depth-sample-size 50
+          --max-ticker-skew-ms 1500
+          --max-book-age-ms 1500
+          --max-book-skew-ms 1500
+      - name: Upload public-data audit
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: exchange-convergence-public-audit-\${{ github.run_id }}
+          path: audit-output/
+          if-no-files-found: warn
+          retention-days: 30
