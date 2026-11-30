@@ -1,10 +1,13 @@
 from decimal import Decimal as D
+import time
+from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
 from exchange_convergence.adapters import (
     BitgetPublicAdapter,
     MexcPublicAdapter,
+    PublicRestClient,
     parse_bitget_contracts,
     parse_bitget_depth,
     parse_bitget_tickers,
@@ -368,3 +371,40 @@ def test_mexc_country_contract_adapter_keeps_regional_availability_overlay():
     contracts = adapter.country_contracts()
     assert len(contracts) == 3
     assert client.last_path == "/api/v1/contract/detail/country"
+
+
+
+def test_public_rest_client_paces_concurrent_request_starts(monkeypatch):
+    starts = []
+
+    class Response:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, exc_type, exc, traceback):
+            return False
+
+        def read(self):
+            return b'{"success":true}'
+
+    def fake_urlopen(request, timeout):
+        starts.append(time.monotonic())
+        time.sleep(0.01)
+        return Response()
+
+    monkeypatch.setattr("exchange_convergence.adapters.urlopen", fake_urlopen)
+    client = PublicRestClient(
+        base_url="https://example.test",
+        timeout_seconds=1,
+        min_request_interval_seconds=0.04,
+        max_retries=0,
+    )
+    with ThreadPoolExecutor(max_workers=5) as pool:
+        results = list(pool.map(lambda _: client.get_json("/ping"), range(5)))
+    assert results == [{"success": True}] * 5
+    starts.sort()
+    assert len(starts) == 5
+    assert all(
+        later - earlier >= 0.035
+        for earlier, later in zip(starts, starts[1:])
+    )
