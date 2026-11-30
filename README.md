@@ -70,7 +70,7 @@ The profitability gate is mandatory for any future paper fill. Forecast gross Pn
 
 VWAP shortfall already includes bid/ask crossing and depth impact; those effects must not be added again as separate spread or impact costs. Price improvement is not credited against adverse shortfall. Positive funding receipts reduce modeled friction; negative funding adds to it.
 
-The repository now has the pure gate, an authorization wrapper that returns an entry only after the forecast/cost/freshness checks pass, and validation tests. The out-of-sample convergence forecast model and complete paper-trade state machine are still unbuilt; until they exist, no candidate can obtain a production-quality authorization. No real orders are possible or permitted.
+The repository now has the pure gate, an authorization wrapper, and an append-only paper-entry ledger. The ledger accepts only an `AuthorizedPairEntry` whose probability-weighted forecast, both-leg round-trip friction budget, execution-book freshness and strict net-profit hurdle have passed; it persists the decision and all cost components for audit/restart. It rejects raw fills, duplicate IDs and a second open spread. The out-of-sample convergence forecast model and complete close/reopen paper lifecycle are still unbuilt; until they exist, no candidate can obtain a production-quality authorization. No real orders are possible or permitted.
 
 ## Run the workflows
 
