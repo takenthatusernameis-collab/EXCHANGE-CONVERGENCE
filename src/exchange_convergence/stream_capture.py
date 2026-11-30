@@ -91,11 +91,12 @@ def parse_bitget_ticker_frame(
 
     event = str(payload.get("event", ""))
     arg = payload.get("arg") or {}
-    symbol = str(arg.get("symbol", ""))
+    symbol = str(arg.get("instId") or arg.get("symbol") or "")
     if event:
         return ParsedFrame(None, event, symbol, payload)
 
-    if arg.get("topic") != "ticker":
+    channel = arg.get("channel") or arg.get("topic")
+    if channel != "ticker":
         return ParsedFrame(None, "other", symbol, payload)
 
     rows = payload.get("data")
@@ -104,18 +105,23 @@ def parse_bitget_ticker_frame(
     row = rows[0]
     if not symbol:
         symbol = str(row.get("symbol", ""))
-    exchange_ts = payload.get("ts") or row.get("ts")
+    exchange_ts = row.get("ts") or payload.get("ts")
+    if not symbol:
+        symbol = str(row.get("instId") or row.get("symbol") or "")
     if not symbol or exchange_ts is None:
         raise ValueError("Bitget ticker frame omitted symbol or timestamp")
 
+    bid_value = row.get("bidPr") if row.get("bidPr") is not None else row.get("bid1Price")
+    ask_value = row.get("askPr") if row.get("askPr") is not None else row.get("ask1Price")
+    last_value = row.get("lastPr") if row.get("lastPr") is not None else row.get("lastPrice")
     quote = LiveQuote(
         exchange=Exchange.BITGET,
         symbol=symbol,
-        bid=as_decimal(row.get("bid1Price"), field_name="bid1Price"),
-        ask=as_decimal(row.get("ask1Price"), field_name="ask1Price"),
+        bid=as_decimal(bid_value, field_name="bidPr/bid1Price"),
+        ask=as_decimal(ask_value, field_name="askPr/ask1Price"),
         last=(
-            as_decimal(row["lastPrice"], field_name="lastPrice")
-            if row.get("lastPrice") not in (None, "")
+            as_decimal(last_value, field_name="lastPr/lastPrice")
+            if last_value not in (None, "")
             else None
         ),
         exchange_timestamp_ms=int(exchange_ts),
@@ -413,9 +419,9 @@ async def _run_bitget_batch(
                 state.stats["bitget_connections_opened"] += 1
                 args = [
                     {
-                        "instType": "usdt-futures",
-                        "topic": "ticker",
-                        "symbol": symbol,
+                        "instType": "USDT-FUTURES",
+                        "channel": "ticker",
+                        "instId": symbol,
                     }
                     for symbol in symbols
                 ]
