@@ -21,6 +21,7 @@ The repository includes:
 - Full per-venue contract-inventory export and qualification reporting.
 - Complete common-universe matching by canonical economic identity.
 - Full-universe BBO and multi-level depth collection workflows.
+- A fail-closed pre-trade profitability gate requiring expected net profit to clear cumulative round-trip frictions.
 - One-minute paired screening observations with relaxed low-frequency timestamp checks.
 - MEXC contract-count to base-asset quantity normalization.
 - Unit tests and GitHub Actions verification.
@@ -62,6 +63,14 @@ This strategy is not high-frequency. Initial screening defaults are:
 These are opportunity-discovery tolerances, not fill assumptions. A simulated entry or exit requires a separately refreshed paired executable-book snapshot; initial execution-time limits are 15 seconds of book age per venue and 10 seconds of pair timestamp skew.
 
 Convergence must be studied over hours and days as well as shorter periods. Initial comparison horizons are 1h, 4h, 12h, 24h, 3d and 7d. Do not assume that even the largest divergences converge quickly or inevitably.
+
+## Pre-trade profitability gate
+
+The profitability gate is mandatory for any future paper fill. Forecast gross PnL must be probability-weighted for the selected holding horizon and expressed mark-to-mid before costs. The gate deducts both-leg entry and exit fees, entry and exit VWAP shortfall versus each venue mid, signed funding cash flow, transfer fees, capital opportunity cost, legging-risk reserve, emergency-exit reserve, model-uncertainty reserve and other explicit costs. It rejects incomplete fill pairs, stale books, excessive clock-corrected source-timestamp skew, and any trade whose expected net profit is not strictly greater than the configured hurdle.
+
+VWAP shortfall already includes bid/ask crossing and depth impact; those effects must not be added again as separate spread or impact costs. Price improvement is not credited against adverse shortfall. Positive funding receipts reduce modeled friction; negative funding adds to it.
+
+The repository now has the pure gate and validation tests, but no complete paper-trade state machine yet. No real orders are possible or permitted.
 
 ## Run the workflows
 
@@ -128,6 +137,7 @@ See STATUS.md, docs/STRATEGY_SPEC.md and docs/RESEARCH_FINDINGS.md.
 │   ├── costs.py
 │   ├── depth_capture.py
 │   ├── execution.py
+│   ├── profitability.py
 │   ├── stream_capture.py
 │   ├── models.py
 │   ├── signals.py
@@ -135,6 +145,7 @@ See STATUS.md, docs/STRATEGY_SPEC.md and docs/RESEARCH_FINDINGS.md.
 ├── tests/
 │   ├── test_adapters.py
 │   ├── test_core.py
+│   ├── test_profitability.py
 │   ├── test_depth_capture.py
 │   └── test_stream_capture.py
 ├── pyproject.toml
