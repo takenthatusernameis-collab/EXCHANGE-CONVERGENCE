@@ -177,3 +177,35 @@ def test_pair_tracker_emits_only_after_both_venue_quotes_are_available(tmp_path)
     assert rows[0]["data_quality_pass"] is True
     assert D(rows[0]["signed_log_mid_spread_pct"]) > 0
     assert D(rows[0]["gross_executable_entry_edge_pct"]) == D("1")
+
+
+def test_parse_bitget_classic_v2_ticker_payload():
+    frame = {
+        "data": [
+            {
+                "instId": "BTCUSDT",
+                "lastPr": "100.5",
+                "bidPr": "100",
+                "askPr": "101",
+                "bidSz": "5",
+                "askSz": "4",
+                "quoteVolume": "123456",
+                "ts": "1700000000000",
+            }
+        ],
+        "arg": {
+            "instType": "USDT-FUTURES",
+            "instId": "BTCUSDT",
+            "channel": "ticker",
+        },
+        "action": "snapshot",
+        "ts": 1700000000020,
+    }
+    parsed = parse_bitget_ticker_frame(
+        json.dumps(frame), received_timestamp_ms=1700000000050
+    )
+    assert parsed.quote is not None
+    assert parsed.quote.symbol == "BTCUSDT"
+    assert parsed.quote.bid == D("100")
+    assert parsed.quote.ask == D("101")
+    assert parsed.quote.exchange_timestamp_ms == 1700000000000
