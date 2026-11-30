@@ -85,6 +85,9 @@ python -m exchange_convergence.stream_capture --output-dir bbo-output --duration
 
 python -m exchange_convergence.depth_capture --output-dir depth-output --duration-seconds 300 --max-symbols 0 --max-quote-age-ms 120000 --max-source-skew-ms 60000 --observation-interval-seconds 60
 
+# One-symbol public incremental-book protocol canary (diagnostic only).
+python -m exchange_convergence.incremental_depth_canary --output-dir incremental-depth-canary-output --duration-seconds 60
+
 pytest
 ~~~
 
@@ -123,6 +126,7 @@ See STATUS.md, docs/STRATEGY_SPEC.md and docs/RESEARCH_FINDINGS.md.
 ~~~text
 .
 ├── .github/workflows/
+│   ├── incremental-depth-canary.yml
 │   ├── tests.yml
 │   ├── universe-audit.yml
 │   ├── bbo-stream-capture.yml
@@ -136,6 +140,9 @@ See STATUS.md, docs/STRATEGY_SPEC.md and docs/RESEARCH_FINDINGS.md.
 │   ├── audit.py
 │   ├── costs.py
 │   ├── depth_capture.py
+│   ├── depth_protocols.py
+│   ├── incremental_depth_canary.py
+│   ├── orderbook.py
 │   ├── execution.py
 │   ├── profitability.py
 │   ├── stream_capture.py
@@ -147,6 +154,8 @@ See STATUS.md, docs/STRATEGY_SPEC.md and docs/RESEARCH_FINDINGS.md.
 │   ├── test_core.py
 │   ├── test_profitability.py
 │   ├── test_depth_capture.py
+│   ├── test_depth_protocols.py
+│   ├── test_orderbook.py
 │   └── test_stream_capture.py
 ├── pyproject.toml
 └── STATUS.md
