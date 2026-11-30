@@ -1,78 +1,89 @@
 # EXCHANGE-CONVERGENCE
 
-Research and paper-simulation framework for a single-position Bitget–MEXC cross-exchange convergence strategy on the complete common universe of USDT-margined linear perpetual contracts.
+Research and paper-simulation framework for a single-position Bitget–MEXC convergence strategy across the complete common universe of USDT-quoted, USDT-settled linear perpetual contracts.
 
-**Safety boundary:** public market data only. No private endpoints, real orders, deposits, withdrawals or management of other bots.
+**Safety boundary:** unauthenticated public market data only. No private endpoints, real orders, deposits, withdrawals or management of other bots.
 
 ## Current status
 
-**Stage: Foundation.**
+**Stage: public-data audit foundation.**
 
-The repository was initially empty. Version 0.1 establishes the first domain models, canonical universe matching, basic spread calculations, book-walk fills, fee/funding arithmetic and regression tests. It does **not** yet contain exchange ingestion, a historical backtester, a forward data collector or a live paper portfolio.
+The project now has a read-only REST adapter for both venues, a complete current common-universe audit, paired all-ticker spread calculations, and a bounded paired order-book depth diagnostic sample. These components do not yet constitute a continuous collector, strategy, backtest or paper portfolio.
 
 See STATUS.md, docs/STRATEGY_SPEC.md and docs/RESEARCH_FINDINGS.md.
 
 ## Strategy invariants
 
 - Start from **all** USDT-quoted, USDT-settled, linear perpetual contracts listed on both Bitget and MEXC.
-- Construct the complete common universe before applying liquidity, spread-data-quality or order-book-depth filters.
-- Retain all excluded contracts and explicit exclusion reasons.
+- Construct and preserve the complete common universe before applying liquidity, spread-data-quality or order-book-depth filters.
+- Keep unmatched, ambiguous and ineligible instruments auditable with explicit reasons.
 - Maintain at most one active underlying spread: short the rich venue and long the cheap venue.
 - Equal USDT notional on both legs; 2x leverage per leg; no averaging or pyramiding.
 - Select and rotate by expected net value after all frictions.
-- Rebalance exchange capital after closure using explicit simulated transfer states and costs.
-- Keep research/backtests and the independent forward paper ledger auditable and restart-safe.
+- Reconcile exchange balances after closure and model capital movements explicitly.
+- Keep the research and independent paper ledger auditable and restart-safe.
 
-## Important interpretation
+## Signal and execution interpretation
 
-The signal spread is 100 × ln(Bitget_mid / MEXC_mid). It is not a fill price. A Bitget-rich entry sells at the Bitget bid and buys at the MEXC ask; the reverse applies when MEXC is rich. PnL is computed from each leg's executable VWAP, normalized base quantity and actual entry/exit direction. Fee and funding cash flows are explicit ledger items.
+The signal spread is:
 
-Each venue receives at most half of total equity as initial margin allocation. At 2x per leg, the notional of each leg is at most total portfolio equity, so pair gross notional is at most 2x total equity—not 2x the entire portfolio on each venue in addition to the other leg.
+    S = 100 * ln(Bitget_mid / MEXC_mid)
 
-## Feasibility constraint
+It is not a fill price. If Bitget is richer, entry sells Bitget at its bid and buys MEXC at its ask; reverse the venues if MEXC is richer. PnL must be computed from each leg's executable VWAP, normalized base quantity and actual entry/exit direction.
 
-Bitget documents a futures data-download center for historical candles, public trades and depth. The MEXC public docs reviewed here document live depth, historical candles and funding history, but do not establish a matching long-run historical depth archive. Early candle-driven tests can assess signal behavior but must not be described as fully realistic historical execution validation. Forward synchronized order-book capture is required.
+Bitget USDT-M order quantities and its depth quantities are base units. MEXC order-book quantity fields are contract counts; multiply by each contract's contractSize before comparing depth, sizing or constructing normalized OrderBook objects.
+
+Each venue receives at most half of total equity as initial margin allocation. At 2x per leg, each leg's notional is at most total portfolio equity, so pair gross notional is at most 2x total equity.
+
+## Run a public-data audit
+
+~~~bash
+python -m pip install -e ".[dev]"
+python -m exchange_convergence.audit --output-dir audit-output --depth-sample-size 50
+pytest
+~~~
+
+The audit calls aggregate public contract and ticker endpoints for both exchanges. It writes:
+
+- common_universe.csv: every unique currently returned common USDT linear perpetual, regardless of paused/delivering/API-trading status.
+- unmatched_and_quarantined.csv: unmatched listings and ambiguous canonical identities.
+- market_snapshot.csv: paired ticker prices, turnover, timestamp skew, signed log-mid spread and gross executable top-of-book entry edge for every common contract with both tickers.
+- paired_depth.jsonl.gz: paired normalized REST depth snapshots for a configurable diagnostic sample, ranked by the weaker venue's 24-hour turnover.
+- parsed_market_inputs.json.gz and summary.json: parsed inputs, counts, data-quality metrics and failures.
+
+**The depth sample is not the eligible trading universe.** Unsampled instruments remain in common_universe.csv; no liquidity or target-size depth threshold is being presumed. The initial workflow uploads the audit as a GitHub Actions artifact for 30 days.
+
+## Important data limitations
+
+The current audit creates a one-time paired REST snapshot, not a continuous order-book archive. MEXC exposes a bounded latest-depth snapshot endpoint and public incremental WebSocket depth; a long-duration historical MEXC book archive comparable to Bitget's downloadable futures depth has not been verified. A later collector must maintain both venues' order-book sequence/version integrity and persist raw messages before any execution-realism claims are made.
+
+Current endpoint behavior, schema and unit assumptions are recorded in docs/RESEARCH_FINDINGS.md. The audit is a point-in-time current listing, not a historical-universe reconstruction.
 
 ## Project layout
 
 ~~~text
 .
-├── .github/workflows/tests.yml
+├── .github/workflows/
+│   ├── tests.yml
+│   └── universe-audit.yml
 ├── config/research.yaml
 ├── docs/
 │   ├── RESEARCH_FINDINGS.md
 │   └── STRATEGY_SPEC.md
 ├── src/exchange_convergence/
+│   ├── adapters.py
+│   ├── audit.py
 │   ├── costs.py
 │   ├── execution.py
 │   ├── models.py
 │   ├── signals.py
 │   └── universe.py
-├── tests/test_core.py
+├── tests/
+│   ├── test_adapters.py
+│   └── test_core.py
 ├── pyproject.toml
 └── STATUS.md
 ~~~
-
-## Local setup
-
-~~~bash
-python -m venv .venv
-# Windows PowerShell: .venv\Scripts\Activate.ps1
-# Linux/macOS: source .venv/bin/activate
-python -m pip install -e ".[dev]"
-pytest
-~~~
-
-## Planned development sequence
-
-1. **API adapters and schema validation:** public contract metadata, ticker, order-book, candle and funding endpoints; timestamp and unit normalization; retry/rate-limit discipline.
-2. **Universe audit:** full common-universe exports, duplicate mapping quarantine, contract-size/precision compatibility and exclusion reasons.
-3. **Paired market-data capture:** WebSocket-first order-book capture, REST snapshot recovery, timestamp diagnostics, append-only raw data and coverage monitoring.
-4. **Signal research:** absolute log spread, asset-specific Z-score and empirical percentile; chronological event studies and convergence calibration.
-5. **Execution and accounting:** two-leg order-book walks, asynchronous-leg risk, funding settlement, fees, partial fills, capital balances and transfer state machine.
-6. **Historical signal backtest:** strictly distinguish measured historical inputs from modeled fill assumptions; preserve a locked holdout.
-7. **Independent paper simulator:** single position, switching economics, risk exits, persistent ledgers and restart recovery.
-8. **Operational reporting:** universe coverage, opportunity ranking, trade ledger, costs, equity, drawdown and failure diagnostics.
 
 ## Non-goals
 
