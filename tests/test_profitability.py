@@ -3,14 +3,14 @@ from decimal import Decimal as D
 import pytest
 
 from exchange_convergence.execution import BookFill
-from exchange_convergence.models import OrderSide
+from exchange_convergence.models import BookLevel, Exchange, OrderBook, OrderSide
 from exchange_convergence.profitability import (
     FillCostInput,
     TradeFriction,
     build_trade_friction,
     evaluate_profitability,
     execution_shortfall_vs_mid,
-    require_profitable_trade,
+    require_profitable_trade,\n    require_profitable_pair_trade,
 )
 
 
@@ -148,3 +148,65 @@ def test_friction_builder_requires_both_legs_on_both_sides() -> None:
 def test_negative_friction_component_is_rejected() -> None:
     with pytest.raises(ValueError, match="entry_fees_usdt"):
         make_friction(entry_fees_usdt=D("-0.01"))
+
+
+
+def make_execution_book(
+    exchange: Exchange, *, source_ts: int, received_ts: int
+) -> OrderBook:
+    return OrderBook(
+        exchange=exchange,
+        symbol="BTCUSDT" if exchange is Exchange.BITGET else "BTC_USDT",
+        exchange_timestamp_ms=source_ts,
+        received_timestamp_ms=received_ts,
+        bids=(BookLevel(D("99"), D("10")),),
+        asks=(BookLevel(D("101"), D("10")),),
+    )
+
+
+def test_pair_profitability_gate_requires_fresh_synchronized_books() -> None:
+    decision = require_profitable_pair_trade(
+        bitget_book=make_execution_book(
+            Exchange.BITGET, source_ts=99_900, received_ts=99_950
+        ),
+        mexc_book=make_execution_book(
+            Exchange.MEXC, source_ts=99_900, received_ts=99_950
+        ),
+        now_ms=100_000,
+        expected_gross_pnl_usdt=D("12.01"),
+        frictions=make_friction(),
+        minimum_net_profit_usdt=D("1"),
+    )
+    assert decision.approved is True
+
+
+def test_pair_profitability_gate_rejects_stale_receipt() -> None:
+    with pytest.raises(ValueError, match="receipt age"):
+        require_profitable_pair_trade(
+            bitget_book=make_execution_book(
+                Exchange.BITGET, source_ts=79_950, received_ts=80_000
+            ),
+            mexc_book=make_execution_book(
+                Exchange.MEXC, source_ts=99_900, received_ts=99_950
+            ),
+            now_ms=100_000,
+            expected_gross_pnl_usdt=D("100"),
+            frictions=make_friction(),
+            minimum_net_profit_usdt=D("0"),
+        )
+
+
+def test_pair_profitability_gate_rejects_excessive_corrected_source_skew() -> None:
+    with pytest.raises(ValueError, match="timestamp skew"):
+        require_profitable_pair_trade(
+            bitget_book=make_execution_book(
+                Exchange.BITGET, source_ts=90_000, received_ts=99_950
+            ),
+            mexc_book=make_execution_book(
+                Exchange.MEXC, source_ts=101_000, received_ts=101_050
+            ),
+            now_ms=101_100,
+            expected_gross_pnl_usdt=D("100"),
+            frictions=make_friction(),
+            minimum_net_profit_usdt=D("0"),
+        )
