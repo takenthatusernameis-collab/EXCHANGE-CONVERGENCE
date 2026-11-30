@@ -984,8 +984,6 @@ async def run_capture(
         "max_source_skew_ms": max_source_skew_ms,
         "max_receive_skew_ms": max_receive_skew_ms,
         "max_quote_age_ms": max_quote_age_ms,
-        "max_source_skew_ms": max_source_skew_ms,
-        "max_receive_skew_ms": max_receive_skew_ms,
         "observation_interval_ms": observation_interval_ms,
         "selection_mode": (
             "all_shared_qualifying_contracts"
