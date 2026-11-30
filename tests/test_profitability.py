@@ -2,10 +2,10 @@ from decimal import Decimal as D
 
 import pytest
 
-from exchange_convergence.execution import BookFill
+from exchange_convergence.execution import BookFill, build_marketable_pair_entry
 from exchange_convergence.models import BookLevel, Exchange, OrderBook, OrderSide
 from exchange_convergence.profitability import (
-    FillCostInput,
+    AuthorizedPairEntry,\n    FillCostInput,\n    authorize_pair_entry,
     TradeFriction,
     build_trade_friction,
     evaluate_profitability,
@@ -240,4 +240,109 @@ def test_friction_builder_rejects_exit_quantity_mismatch() -> None:
             emergency_exit_reserve_usdt=D("0"),
             model_uncertainty_reserve_usdt=D("0"),
             other_costs_usdt=D("0"),
+        )
+
+
+
+def test_authorized_pair_entry_requires_and_returns_net_profit_approval() -> None:
+    bitget = make_execution_book(
+        Exchange.BITGET, source_ts=99_900, received_ts=99_950
+    )
+    mexc = make_execution_book(
+        Exchange.MEXC, source_ts=99_900, received_ts=99_950
+    )
+    pair = build_marketable_pair_entry(
+        rich_venue="bitget",
+        bitget_book=bitget,
+        mexc_book=mexc,
+        target_notional_per_leg_usdt=D("500"),
+    )
+    entry_costs = (
+        FillCostInput(pair.rich_fill, bitget.mid_price, D("0.001")),
+        FillCostInput(pair.cheap_fill, mexc.mid_price, D("0.001")),
+    )
+    exit_costs = (
+        FillCostInput(
+            make_fill(OrderSide.BUY, qty=str(pair.rich_fill.quantity_base), price="101"),
+            D("100"),
+            D("0.001"),
+        ),
+        FillCostInput(
+            make_fill(OrderSide.SELL, qty=str(pair.cheap_fill.quantity_base), price="99"),
+            D("100"),
+            D("0.001"),
+        ),
+    )
+    authorized = authorize_pair_entry(
+        pair_entry=pair,
+        bitget_book=bitget,
+        mexc_book=mexc,
+        entry_fills=entry_costs,
+        exit_fills=exit_costs,
+        funding_cash_flow_usdt=D("0"),
+        transfer_fees_usdt=D("0"),
+        capital_opportunity_cost_usdt=D("0"),
+        legging_risk_reserve_usdt=D("0"),
+        emergency_exit_reserve_usdt=D("0"),
+        model_uncertainty_reserve_usdt=D("0"),
+        other_costs_usdt=D("0"),
+        now_ms=100_000,
+        bitget_clock_offset_ms=0,
+        mexc_clock_offset_ms=0,
+        expected_gross_pnl_usdt=D("100"),
+        minimum_net_profit_usdt=D("1"),
+    )
+    assert isinstance(authorized, AuthorizedPairEntry)
+    assert authorized.decision.approved is True
+    assert authorized.decision.expected_net_pnl_usdt > D("1")
+
+
+def test_authorized_pair_entry_rejects_insufficient_expected_profit() -> None:
+    bitget = make_execution_book(
+        Exchange.BITGET, source_ts=99_900, received_ts=99_950
+    )
+    mexc = make_execution_book(
+        Exchange.MEXC, source_ts=99_900, received_ts=99_950
+    )
+    pair = build_marketable_pair_entry(
+        rich_venue="bitget",
+        bitget_book=bitget,
+        mexc_book=mexc,
+        target_notional_per_leg_usdt=D("500"),
+    )
+    entry_costs = (
+        FillCostInput(pair.rich_fill, bitget.mid_price, D("0.001")),
+        FillCostInput(pair.cheap_fill, mexc.mid_price, D("0.001")),
+    )
+    exit_costs = (
+        FillCostInput(
+            make_fill(OrderSide.BUY, qty=str(pair.rich_fill.quantity_base), price="101"),
+            D("100"),
+            D("0.001"),
+        ),
+        FillCostInput(
+            make_fill(OrderSide.SELL, qty=str(pair.cheap_fill.quantity_base), price="99"),
+            D("100"),
+            D("0.001"),
+        ),
+    )
+    with pytest.raises(ValueError, match="does not cover cumulative"):
+        authorize_pair_entry(
+            pair_entry=pair,
+            bitget_book=bitget,
+            mexc_book=mexc,
+            entry_fills=entry_costs,
+            exit_fills=exit_costs,
+            funding_cash_flow_usdt=D("0"),
+            transfer_fees_usdt=D("0"),
+            capital_opportunity_cost_usdt=D("0"),
+            legging_risk_reserve_usdt=D("0"),
+            emergency_exit_reserve_usdt=D("0"),
+            model_uncertainty_reserve_usdt=D("0"),
+            other_costs_usdt=D("0"),
+            now_ms=100_000,
+            bitget_clock_offset_ms=0,
+            mexc_clock_offset_ms=0,
+            expected_gross_pnl_usdt=D("10"),
+            minimum_net_profit_usdt=D("0"),
         )
