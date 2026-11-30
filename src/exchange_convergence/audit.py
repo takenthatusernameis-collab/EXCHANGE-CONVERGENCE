@@ -91,6 +91,7 @@ def _contract_inventory_row(
     *,
     common_counterpart: str | None,
     ambiguous_keys: set[tuple[str, str, str, str, bool]],
+    country_overlay: ContractSpec | None = None,
 ) -> dict[str, Any]:
     qualifies = _qualifies_for_strategy_universe(spec)
     if not spec.is_perpetual:
@@ -125,6 +126,11 @@ def _contract_inventory_row(
         "taker_fee_rate": _decimal_text(spec.taker_fee_rate),
         "status": spec.status,
         "api_trading_allowed": spec.api_trading_allowed,
+        "country_overlay_present": country_overlay is not None,
+        "country_overlay_status": country_overlay.status if country_overlay else "",
+        "country_overlay_api_trading_allowed": (
+            country_overlay.api_trading_allowed if country_overlay else ""
+        ),
         "qualified_usdt_linear_perpetual": qualifies,
         "common_counterpart_symbol": common_counterpart or "",
         "qualification_or_matching_status": status,
@@ -294,6 +300,12 @@ def run_audit(
     # per-symbol discovery blind spot at this stage.
     bitget_contracts = bitget.contracts()
     mexc_contracts = mexc.contracts()
+    # Keep the country-aware MEXC listing/permission response separate from
+    # the broader contract catalog; the latter defines universe membership.
+    mexc_country_contracts = mexc.country_contracts()
+    mexc_country_by_symbol = {
+        spec.symbol: spec for spec in mexc_country_contracts
+    }
     bitget_ticker_issues: list[dict[str, str]] = []
     mexc_ticker_issues: list[dict[str, str]] = []
     # Sequential calls were retained after a live comparison showed lower
@@ -321,6 +333,11 @@ def run_audit(
                 else counterpart_by_mexc.get(spec.symbol)
             ),
             ambiguous_keys=ambiguous_keys,
+            country_overlay=(
+                mexc_country_by_symbol.get(spec.symbol)
+                if spec.exchange.value == "mexc"
+                else None
+            ),
         )
         for spec in (*bitget_contracts, *mexc_contracts)
     ]
@@ -476,6 +493,21 @@ def run_audit(
         ],
         qualifying_inventory,
     )
+    country_inventory_rows = [
+        _contract_inventory_row(
+            spec,
+            common_counterpart=counterpart_by_mexc.get(spec.symbol),
+            ambiguous_keys=ambiguous_keys,
+        )
+        for spec in mexc_country_contracts
+    ]
+    _write_csv(
+        output_dir / "mexc_country_contract_inventory.csv",
+        list(country_inventory_rows[0].keys()) if country_inventory_rows else [
+            "exchange", "symbol", "qualified_usdt_linear_perpetual"
+        ],
+        country_inventory_rows,
+    )
     _write_csv(
         output_dir / "common_universe.csv",
         list(common_rows[0].keys()) if common_rows else [
@@ -540,6 +572,15 @@ def run_audit(
         "scope": "all returned USDT-quoted, USDT-settled, linear perpetuals on both venues",
         "bitget_contract_inventory_count": len(bitget_contracts),
         "mexc_contract_inventory_count": len(mexc_contracts),
+        "mexc_country_contract_overlay_count": len(mexc_country_contracts),
+        "mexc_global_catalog_symbols_not_returned_by_country_overlay_count": sum(
+            1 for spec in mexc_contracts
+            if spec.symbol not in mexc_country_by_symbol
+        ),
+        "mexc_country_overlay_symbols_not_in_global_catalog_count": sum(
+            1 for spec in mexc_country_contracts
+            if spec.symbol not in {item.symbol for item in mexc_contracts}
+        ),
         "bitget_qualifying_usdt_linear_perpetual_count": sum(
             _qualifies_for_strategy_universe(spec) for spec in bitget_contracts
         ),
@@ -610,7 +651,8 @@ def run_audit(
     (output_dir / "README.txt").write_text(
         "Public-data audit outputs\n"
         "=========================\n"
-        "all_exchange_contract_inventory.csv: all contract records returned by each venue endpoint.\n"
+        "all_exchange_contract_inventory.csv: all contract records returned by each venue endpoint, with MEXC country overlay fields.\n"
+        "mexc_country_contract_inventory.csv: separate country-aware MEXC contract overlay.\n"
         "qualifying_perpetual_inventory.csv: per-venue USDT-linear perpetuals before intersection.\n"
         "common_universe.csv: complete intersection of qualifying USDT-linear perpetuals.\n"
         "unmatched_and_quarantined.csv: qualifying venue-only listings and ambiguous identities.\n"
