@@ -11,6 +11,7 @@ from exchange_convergence.stream_capture import (
     LiveQuote,
     parse_bitget_ticker_frame,
     parse_mexc_ticker_frame,
+    parse_mexc_tickers_frame,
 )
 
 
@@ -370,3 +371,61 @@ def test_pair_tracker_rejects_stale_quote_even_when_receive_times_are_close(tmp_
     assert rows[0]["data_quality_pass"] is False
     assert "bitget_quote_age_out_of_range" in rows[0]["data_quality_reasons"]
     assert "mexc_quote_age_out_of_range" in rows[0]["data_quality_reasons"]
+
+
+def test_parse_mexc_aggregate_tickers_frame_with_server_timestamp():
+    frame = {
+        "channel": "push.tickers",
+        "ts": 1700000000123,
+        "data": [
+            {
+                "symbol": "BTC_USDT",
+                "lastPrice": 100.5,
+                "bid1": 100,
+                "ask1": 101,
+                "volume24": 1234,
+            },
+            {
+                "symbol": "ETH_USDT",
+                "lastPrice": 50.5,
+                "bid1": 50,
+                "ask1": 51,
+                "volume24": 4321,
+            },
+        ],
+    }
+    parsed = parse_mexc_tickers_frame(
+        json.dumps(frame), received_timestamp_ms=1700000000200
+    )
+    assert parsed.event_type == "push.tickers"
+    assert len(parsed.quotes) == 2
+    assert {quote.symbol for quote in parsed.quotes} == {"BTC_USDT", "ETH_USDT"}
+    assert all(quote.exchange_timestamp_ms == 1700000000123 for quote in parsed.quotes)
+    assert all(quote.received_timestamp_ms == 1700000000200 for quote in parsed.quotes)
+
+
+def test_parse_mexc_aggregate_tickers_quarantines_incomplete_rows():
+    frame = {
+        "channel": "push.tickers",
+        "ts": 1700000000123,
+        "data": [
+            {
+                "symbol": "BTC_USDT",
+                "lastPrice": 100.5,
+                "bid1": 100,
+                "ask1": 101,
+            },
+            {
+                "symbol": "PAUSED_USDT",
+                "lastPrice": 1,
+                "ask1": 1.01,
+            },
+        ],
+    }
+    parsed = parse_mexc_tickers_frame(
+        json.dumps(frame), received_timestamp_ms=1700000000200
+    )
+    assert [quote.symbol for quote in parsed.quotes] == ["BTC_USDT"]
+    assert len(parsed.row_errors) == 1
+    assert parsed.row_errors[0]["symbol"] == "PAUSED_USDT"
+    assert "bid1" in parsed.row_errors[0]["error"]
