@@ -11,6 +11,7 @@ from exchange_convergence.depth_protocols import (
     parse_mexc_depth_update,
     parse_mexc_rest_depth_snapshot,
     parse_mexc_depth_commits,
+    select_mexc_commit_bridge,
 )
 
 
@@ -212,4 +213,28 @@ def test_mexc_depth_commits_are_sorted_and_duplicate_versions_rejected():
             expected_symbol="BTC_USDT",
             timestamp_ms=1000,
             received_timestamp_ms=1010,
+        )
+
+
+def test_mexc_commit_bridge_requires_every_intermediate_version():
+    commits = parse_mexc_depth_commits(
+        {
+            "success": True,
+            "data": [
+                {"version": 13, "bids": [], "asks": []},
+                {"version": 11, "bids": [], "asks": []},
+                {"version": 12, "bids": [], "asks": []},
+            ],
+        },
+        expected_symbol="BTC_USDT",
+        timestamp_ms=1000,
+        received_timestamp_ms=1010,
+    )
+    bridge = select_mexc_commit_bridge(
+        commits, current_version=10, observed_version=14
+    )
+    assert [frame.version for frame in bridge] == [11, 12, 13]
+    with pytest.raises(BookProtocolError, match="do_not_bridge_gap"):
+        select_mexc_commit_bridge(
+            commits[:1], current_version=10, observed_version=14
         )
