@@ -174,6 +174,8 @@ def test_pair_profitability_gate_requires_fresh_synchronized_books() -> None:
             Exchange.MEXC, source_ts=99_900, received_ts=99_950
         ),
         now_ms=100_000,
+        bitget_clock_offset_ms=0,
+        mexc_clock_offset_ms=0,
         expected_gross_pnl_usdt=D("12.01"),
         frictions=make_friction(),
         minimum_net_profit_usdt=D("1"),
@@ -191,6 +193,8 @@ def test_pair_profitability_gate_rejects_stale_receipt() -> None:
                 Exchange.MEXC, source_ts=99_900, received_ts=99_950
             ),
             now_ms=100_000,
+            bitget_clock_offset_ms=0,
+            mexc_clock_offset_ms=0,
             expected_gross_pnl_usdt=D("100"),
             frictions=make_friction(),
             minimum_net_profit_usdt=D("0"),
@@ -207,7 +211,33 @@ def test_pair_profitability_gate_rejects_excessive_corrected_source_skew() -> No
                 Exchange.MEXC, source_ts=101_000, received_ts=101_050
             ),
             now_ms=101_100,
+            bitget_clock_offset_ms=0,
+            mexc_clock_offset_ms=0,
             expected_gross_pnl_usdt=D("100"),
             frictions=make_friction(),
             minimum_net_profit_usdt=D("0"),
+        )
+
+
+
+def test_friction_builder_rejects_exit_quantity_mismatch() -> None:
+    entry = (
+        FillCostInput(make_fill(OrderSide.SELL, qty="1", price="99"), D("100"), D("0.001")),
+        FillCostInput(make_fill(OrderSide.BUY, qty="1", price="101"), D("100"), D("0.001")),
+    )
+    mismatched_exit = (
+        FillCostInput(make_fill(OrderSide.BUY, qty="0.9", price="100"), D("99"), D("0.001")),
+        FillCostInput(make_fill(OrderSide.SELL, qty="1", price="100"), D("101"), D("0.001")),
+    )
+    with pytest.raises(ValueError, match="base quantities must match"):
+        build_trade_friction(
+            entry_fills=entry,
+            exit_fills=mismatched_exit,
+            funding_cash_flow_usdt=D("0"),
+            transfer_fees_usdt=D("0"),
+            capital_opportunity_cost_usdt=D("0"),
+            legging_risk_reserve_usdt=D("0"),
+            emergency_exit_reserve_usdt=D("0"),
+            model_uncertainty_reserve_usdt=D("0"),
+            other_costs_usdt=D("0"),
         )
