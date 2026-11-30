@@ -348,3 +348,27 @@ def test_authorized_pair_entry_rejects_insufficient_expected_profit() -> None:
             expected_gross_pnl_usdt=D("10"),
             minimum_net_profit_usdt=D("0"),
         )
+
+
+
+def test_friction_builder_rejects_exit_side_that_does_not_close_position() -> None:
+    entry = (
+        FillCostInput(make_fill(OrderSide.SELL, qty="1", price="99"), D("100"), D("0.001")),
+        FillCostInput(make_fill(OrderSide.BUY, qty="1", price="101"), D("100"), D("0.001")),
+    )
+    wrong_side_exit = (
+        FillCostInput(make_fill(OrderSide.SELL, qty="1", price="100"), D("100"), D("0.001")),
+        FillCostInput(make_fill(OrderSide.SELL, qty="1", price="100"), D("100"), D("0.001")),
+    )
+    with pytest.raises(ValueError, match="exit side must reverse"):
+        build_trade_friction(
+            entry_fills=entry,
+            exit_fills=wrong_side_exit,
+            funding_cash_flow_usdt=D("0"),
+            transfer_fees_usdt=D("0"),
+            capital_opportunity_cost_usdt=D("0"),
+            legging_risk_reserve_usdt=D("0"),
+            emergency_exit_reserve_usdt=D("0"),
+            model_uncertainty_reserve_usdt=D("0"),
+            other_costs_usdt=D("0"),
+        )
