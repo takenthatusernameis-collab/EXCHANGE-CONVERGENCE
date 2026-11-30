@@ -210,6 +210,31 @@ async def _bitget_shard(
                         "raw_message": text,
                     })
                     try:
+                        envelope = json.loads(text)
+                    except json.JSONDecodeError:
+                        envelope = {}
+                    if envelope.get("event") == "error":
+                        arg = envelope.get("arg") or {}
+                        failed_symbol = str(arg.get("symbol", ""))
+                        if failed_symbol in books:
+                            books[failed_symbol].invalidate(
+                                f"bitget_subscription_error:{envelope.get('code')}:{envelope.get('msg')}"
+                            )
+                            metrics["symbol_subscription_errors"] += 1
+                            raw.write({
+                                "exchange": "bitget",
+                                "shard": shard_id,
+                                "symbol": failed_symbol,
+                                "event": "symbol_subscription_error",
+                                "code": envelope.get("code"),
+                                "message": envelope.get("msg"),
+                                "timestamp_ms": received,
+                            })
+                            continue
+                        raise RuntimeError(
+                            f"bitget_unattributed_subscription_error:{envelope}"
+                        )
+                    try:
                         frame = parse_bitget_uta_books(
                             message, expected_symbol=None, received_timestamp_ms=received
                         )
@@ -308,6 +333,29 @@ async def _mexc_shard(
                             "received_timestamp_ms": received,
                             "raw_message": text,
                         })
+                        try:
+                            envelope = json.loads(text)
+                        except json.JSONDecodeError:
+                            envelope = {}
+                        if envelope.get("channel") == "rs.error":
+                            failed_symbol = str(envelope.get("symbol", ""))
+                            if failed_symbol in books:
+                                books[failed_symbol].invalidate(
+                                    f"mexc_subscription_error:{envelope.get('data')}"
+                                )
+                                metrics["symbol_subscription_errors"] += 1
+                                raw.write({
+                                    "exchange": "mexc",
+                                    "shard": shard_id,
+                                    "symbol": failed_symbol,
+                                    "event": "symbol_subscription_error",
+                                    "message": envelope.get("data"),
+                                    "timestamp_ms": received,
+                                })
+                                continue
+                            raise RuntimeError(
+                                f"mexc_unattributed_subscription_error:{envelope}"
+                            )
                         frame = parse_mexc_depth_update(
                             message, expected_symbol=None, received_timestamp_ms=received
                         )
@@ -481,6 +529,7 @@ def _new_metrics() -> dict[str, Any]:
         "pongs": 0,
         "parse_errors": 0,
         "integrity_failures": 0,
+        "symbol_subscription_errors": 0,
         "symbols_with_snapshot": set(),
         "shard_completed": False,
     }
@@ -684,6 +733,7 @@ async def run_capture(
                 "reconnects": sum(m["reconnects"] for m in bitget_metrics),
                 "pongs": sum(m["pongs"] for m in bitget_metrics),
                 "integrity_failures": sum(m["integrity_failures"] for m in bitget_metrics),
+                "symbol_subscription_errors": sum(m["symbol_subscription_errors"] for m in bitget_metrics),
                 "terminal_shard_errors": shard_errors["bitget"],
             },
             "mexc": {
@@ -698,6 +748,7 @@ async def run_capture(
                 "depth_commit_recoveries": sum(m["depth_commit_recoveries"] for m in mexc_metrics),
                 "depth_commit_updates": sum(m["depth_commit_updates"] for m in mexc_metrics),
                 "snapshot_failures": sum(m["snapshot_failures"] for m in mexc_metrics),
+                "symbol_subscription_errors": sum(m["symbol_subscription_errors"] for m in mexc_metrics),
                 "terminal_shard_errors": shard_errors["mexc"],
             },
             "paired_observations": {
