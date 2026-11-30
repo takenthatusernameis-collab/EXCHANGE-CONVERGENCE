@@ -63,8 +63,9 @@ The current production capture path is still snapshot-only: Bitget Classic v2 `b
 - Preserve the existing separation: 120-second age / 60-second skew is screening-only; 15-second age / 10-second corrected skew remains the stricter initial execution gate.
 
 Official protocol references:
-- Bitget Classic v2 futures WebSocket order book and checksum: https://bitgetlimited.github.io/apidoc/en/mix/
-- Bitget newer UTA depth channel (different subscription/schema generation): https://www.bitget.com/docs/uta/websocket/public/Order-Book-Channel
+- Bitget UTA v3 depth channel and `seq/pseq` semantics: https://www.bitget.com/legacy-docs/uta/websocket/public/Order-Book-Channel
+- Bitget UTA changelog (checksum removal): https://www.bitget.com/docs/uta/changelog/2026-05
+- Bitget Classic v2 / UTA migration guide: https://www.bitget.com/docs/classic/uta-api-upgrade-guide
 - MEXC futures incremental depth and recovery: https://mexcdevelop.github.io/apidocs/contract_v1_en/
 
 ## Low-frequency screening policy
@@ -137,7 +138,7 @@ The two capture artifacts are short forward observations. They do not prove hist
 
 ## Incremental reconstruction implementation checkpoint — 2026-11-30
 
-The repository now contains a pure, deterministic state machine in `src/exchange_convergence/orderbook.py`. It is intentionally not yet wired into either live WebSocket collector. This separation allows the integrity rules to be tested without network timing or exchange availability obscuring correctness.
+The repository now contains a pure, deterministic state machine in `src/exchange_convergence/orderbook.py` and strict protocol parsers in `src/exchange_convergence/depth_protocols.py`. They are intentionally not yet wired into either live WebSocket collector. This separation allows message decoding and integrity rules to be tested without network timing or exchange availability obscuring correctness.
 
 ### Implemented state-machine guarantees
 
@@ -152,20 +153,20 @@ The repository now contains a pure, deterministic state machine in `src/exchange
 - Invalidation clears all local levels. No stale book can be returned by the publication method.
 - MEXC contract-count quantities are converted to base units only when producing the normalized immutable `OrderBook`; native raw quantities remain the state-machine input.
 
-The tests cover snapshot initialization, Bitget first-update bridging and subsequent sequence continuity, sequence gaps, absolute replacement, zero deletion, MEXC version gaps, quantity normalization, malformed/crossed snapshots and recovery by a new snapshot. The first test run passed for the initial engine; the subsequent protocol correction is being revalidated by the current Actions run.
+The tests cover snapshot initialization, Bitget first-update bridging and subsequent sequence continuity, sequence gaps, absolute replacement, zero deletion, MEXC version gaps, quantity normalization, malformed/crossed snapshots, recovery by a new snapshot, strict Bitget UTA and MEXC frame parsing, rejection of Classic-vs-UTA schema mixing, REST snapshot parsing, acknowledgements and subscription errors. The test suite is being revalidated after the latest parser/test changes.
 
 ### Refined next implementation sequence
 
-1. **Protocol-boundary adapters:** add strict parsers for Bitget UTA v3 `books` snapshot/update frames and MEXC `push.depth` frames. Preserve raw decimal text, timestamps, `seq/pseq` or version, and native quantities. Treat subscription errors, unexpected channel names and malformed payloads as explicit failures.
+1. **Protocol-boundary adapters:** completed as a tested first pass in `depth_protocols.py`; still require validation against live frames before production use. Preserve raw decimal text, timestamps, `seq/pseq` or version, and native quantities. Treat subscription errors, unexpected channel names and malformed payloads as explicit failures.
 2. **Bitget live canary before broad rollout:** validate the UTA v3 `instType=usdt-futures/topic=books/symbol` subscription and `seq/pseq` semantics against a small public-symbol canary. Keep the existing Classic v2 `books15` collector unchanged until the canary demonstrates the UTA stream end to end.
 3. **MEXC snapshot synchronization:** subscribe to `sub.depth`, start buffering incoming versioned events, fetch a REST depth snapshot, initialize from its version, discard buffered events at or below that version, and replay only a contiguous chain. If the buffer does not bridge exactly, use recent `depth_commits` only if their ordering and merge semantics can be proven; otherwise fetch a fresh full snapshot and restart the buffer. Do not assume a REST snapshot and WebSocket stream are atomically synchronized.
 4. **Per-symbol recovery controller:** invalidate immediately on disconnect, parse error, sequence/version gap, crossed book or stale state. Reconnect and reinitialize each affected symbol; never publish during recovery. Preserve raw frames and reason codes.
 5. **Durable journal and restart behavior:** append raw events and state transitions with receive timestamps, exchange timestamps, versions/sequences and recovery reasons. Checkpoints must include schema/version metadata and a digest. On restart, revalidate checkpoint integrity and resume only if continuity can be established; otherwise obtain a new snapshot. A journal is not proof of continuity if events were dropped before durable append.
-6. **Canary-to-universe rollout:** test one symbol, then a small diverse batch, then the full 511-contract intersection. Report per-venue/per-symbol initialized time, valid-update counts, sequence/version failures, reconnects, recovery duration, stale time, missing coverage and publication suppression.
+6. **Canary-to-universe rollout:** first run a single-symbol live canary, then a small diverse batch, then the full 511-contract intersection. Report per-venue/per-symbol initialized time, valid-update counts, sequence/version failures, reconnects, recovery duration, stale time, missing coverage and publication suppression.
 7. **Independent BBO cross-check:** compare reconstructed best bid/ask with the separate ticker feed using aligned timestamps and explicit tolerances. Count missing, stale, crossed and discrepant frames; do not silently repair either source. Investigate discrepancies before marking a symbol validated.
 8. **Long-duration observation:** only after integrity and coverage gates pass, run repeated low-frequency paired observations for multiple days. Track capture gaps and coverage by symbol, venue and hour. Keep the 120s/60s screening limits separate from 15s/10s execution freshness requirements.
 9. **Research after data qualification:** build convergence event studies for 1h, 4h, 12h, 24h, 3d and 7d with chronological, untouched holdout periods. Include partial convergence, adverse divergence, fees, funding, executable VWAP, liquidity and capital/legging constraints. No strategy entry authorization until a forecast has passed the repository's existing out-of-sample validation gate.
 
 ### Explicit implementation boundary
 
-The current live collector remains snapshot-only (`books15` on Bitget and `sub.depth.full` on MEXC). The new state machine is not a production feed and has not been used to create paired observations. The next code change should therefore be the protocol-boundary parsers and single-symbol live canary—not enabling the state machine across 511 assets in one step.
+The current live collector remains snapshot-only (`books15` on Bitget and `sub.depth.full` on MEXC). The new parsers and state machine are not a production feed and have not been used to create paired observations. The next code change should be a bounded single-symbol live canary with reconnect and BBO cross-check diagnostics—not enabling the state machine across 511 assets in one step.
