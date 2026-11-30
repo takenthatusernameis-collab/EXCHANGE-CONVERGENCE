@@ -130,6 +130,78 @@ class ParsedFrame:
     event_type: str
     symbol: str
     raw: dict[str, Any]
+    quotes: tuple[LiveQuote, ...] = ()
+    row_errors: tuple[dict[str, str], ...] = ()
+
+
+def parse_mexc_tickers_frame(
+    message: str | bytes, received_timestamp_ms: int
+) -> ParsedFrame:
+    """Parse MEXC's aggregate push.tickers stream for all perpetuals.
+
+    The official channel broadcasts all contract tickers once per second. Its
+    per-message ts is used when individual rows omit their own timestamp.
+    Malformed rows are quarantined independently so one contract cannot discard
+    the rest of the aggregate payload.
+    """
+    text = _decode_message(message)
+    payload = json.loads(text)
+    if not isinstance(payload, dict):
+        raise ValueError("MEXC aggregate ticker frame must be a JSON object")
+
+    channel = str(payload.get("channel", ""))
+    if channel != "push.tickers":
+        return ParsedFrame(None, channel or "other", "", payload)
+
+    rows = payload.get("data")
+    if not isinstance(rows, list):
+        raise ValueError("MEXC push.tickers frame omitted data array")
+    default_timestamp = payload.get("ts")
+    quotes: list[LiveQuote] = []
+    issues: list[dict[str, str]] = []
+    for row in rows:
+        symbol = str(row.get("symbol", "")) if isinstance(row, dict) else ""
+        try:
+            if not isinstance(row, dict):
+                raise ValueError("ticker row must be an object")
+            if not symbol:
+                raise ValueError("ticker row omitted symbol")
+            timestamp = row.get("timestamp") or default_timestamp
+            if timestamp is None:
+                raise ValueError("ticker row and frame omitted timestamp")
+            quotes.append(
+                LiveQuote(
+                    exchange=Exchange.MEXC,
+                    symbol=symbol,
+                    bid=as_decimal(row.get("bid1"), field_name="bid1"),
+                    ask=as_decimal(row.get("ask1"), field_name="ask1"),
+                    last=(
+                        as_decimal(row["lastPrice"], field_name="lastPrice")
+                        if row.get("lastPrice") not in (None, "")
+                        else None
+                    ),
+                    exchange_timestamp_ms=int(timestamp),
+                    received_timestamp_ms=received_timestamp_ms,
+                )
+            )
+        except (ValueError, TypeError) as exc:
+            issues.append(
+                {
+                    "symbol": symbol or "<missing>",
+                    "error": f"{type(exc).__name__}: {exc}",
+                    "available_fields": (
+                        ",".join(sorted(row)) if isinstance(row, dict) else ""
+                    ),
+                }
+            )
+    return ParsedFrame(
+        None,
+        channel,
+        "",
+        payload,
+        quotes=tuple(quotes),
+        row_errors=tuple(issues),
+    )
 
 
 def _decode_message(message: str | bytes) -> str:
@@ -353,6 +425,19 @@ class CaptureState:
                         "connection_id": connection_id,
                         "received_timestamp_ms": received_timestamp_ms,
                         "error": str(frame.raw),
+                    }
+                )
+        if frame and frame.row_errors:
+            self.stats[f"{exchange.value}_ticker_rows_quarantined"] += len(frame.row_errors)
+            for row_error in frame.row_errors:
+                if len(self.errors) >= 500:
+                    break
+                self.errors.append(
+                    {
+                        "exchange": exchange.value,
+                        "connection_id": connection_id,
+                        "received_timestamp_ms": received_timestamp_ms,
+                        **row_error,
                     }
                 )
 
@@ -606,16 +691,14 @@ async def _run_bitget_batch(
             backoff = min(backoff * 2, 15.0)
 
 
-async def _run_mexc_batch(
-    symbols: list[str],
+async def _run_mexc_all_tickers(
     *,
     state: CaptureState,
     deadline: float,
-    connection_number: int,
-    rate_gate: MexcSubscriptionRateGate,
 ) -> None:
+    """Subscribe once to the documented all-contract public ticker channel."""
     loop = asyncio.get_running_loop()
-    connection_id = f"mexc-{connection_number}"
+    connection_id = "mexc-all-tickers"
     backoff = 1.0
 
     while loop.time() < deadline:
@@ -625,22 +708,17 @@ async def _run_mexc_batch(
                 open_timeout=15,
                 close_timeout=3,
                 ping_interval=None,
-                max_size=2**22,
+                max_size=2**23,
                 compression=None,
             ) as websocket:
                 state.stats["mexc_connections_opened"] += 1
-                for symbol in symbols:
-                    await rate_gate.wait()
-                    await websocket.send(
-                        json.dumps(
-                            {"method": "sub.ticker", "param": {"symbol": symbol}},
-                            separators=(",", ":"),
-                        )
+                await websocket.send(
+                    json.dumps(
+                        {"method": "sub.tickers", "param": {}},
+                        separators=(",", ":"),
                     )
-                    state.stats["mexc_symbols_requested"] += 1
-                    if loop.time() >= deadline:
-                        break
-
+                )
+                state.stats["mexc_all_ticker_subscriptions_requested"] += 1
                 next_ping = loop.time() + 15.0
                 backoff = 1.0
 
@@ -657,7 +735,7 @@ async def _run_mexc_batch(
 
                     received = time.time_ns() // 1_000_000
                     try:
-                        frame = parse_mexc_ticker_frame(message, received)
+                        frame = parse_mexc_tickers_frame(message, received)
                     except Exception as exc:
                         state.record_message(
                             exchange=Exchange.MEXC,
@@ -675,9 +753,9 @@ async def _run_mexc_batch(
                         raw_message=message,
                         frame=frame,
                     )
-                    if frame.quote is not None:
+                    for quote in frame.quotes:
                         state.record_quote(
-                            quote=frame.quote,
+                            quote=quote,
                             connection_id=connection_id,
                             raw_payload=frame.raw,
                         )
@@ -837,9 +915,7 @@ async def run_capture(
     bitget_batches = _chunks(bitget_symbols, batch_size)
     # MEXC does not document a channel-subscription maximum per connection.
     # Use the same conservative batch size and globally pace subscribe messages.
-    mexc_batches = _chunks(mexc_symbols, batch_size)
     deadline = asyncio.get_running_loop().time() + duration_seconds
-    rate_gate = MexcSubscriptionRateGate(interval_seconds=0.11)
 
     tasks = [
         asyncio.create_task(
@@ -852,17 +928,13 @@ async def run_capture(
         )
         for index, batch in enumerate(bitget_batches, start=1)
     ]
-    tasks.extend(
+    tasks.append(
         asyncio.create_task(
-            _run_mexc_batch(
-                batch,
+            _run_mexc_all_tickers(
                 state=state,
                 deadline=deadline,
-                connection_number=index,
-                rate_gate=rate_gate,
             )
         )
-        for index, batch in enumerate(mexc_batches, start=1)
     )
     try:
         await asyncio.gather(*tasks)
@@ -887,7 +959,9 @@ async def run_capture(
         "max_symbols_option": max_symbols,
         "batch_size": batch_size,
         "bitget_connection_batch_count": len(bitget_batches),
-        "mexc_connection_batch_count": len(mexc_batches),
+        "mexc_connection_batch_count": 1,
+        "mexc_stream_mode": "single public push.tickers aggregate channel",
+        "mexc_selected_symbol_count": len(mexc_symbols),
         "max_source_skew_ms": max_source_skew_ms,
         "max_receive_skew_ms": max_receive_skew_ms,
         "max_quote_age_ms": max_quote_age_ms,
