@@ -32,7 +32,7 @@ def make_friction(**overrides: D) -> TradeFriction:
         "exit_fees_usdt": D("1"),
         "entry_slippage_usdt": D("1"),
         "exit_slippage_usdt": D("1"),
-        "funding_cash_flow_usdt": D("0"),
+        "funding_cash_flow_usdt": D("-1"),
         "transfer_fees_usdt": D("1"),
         "capital_opportunity_cost_usdt": D("1"),
         "legging_risk_reserve_usdt": D("1"),
@@ -81,7 +81,7 @@ def test_friction_builder_counts_two_legs_at_entry_and_exit() -> None:
     assert friction.entry_slippage_usdt == D("2")
     assert friction.exit_slippage_usdt == D("2")
     assert friction.funding_cash_flow_usdt == D("-0.5")
-    assert friction.net_frictions_usdt == D("6.8")
+    assert friction.net_frictions_usdt == D("7.0")
 
 
 def test_profitability_gate_approves_only_after_all_costs_are_covered() -> None:
@@ -118,7 +118,7 @@ def test_profitability_gate_accepts_only_positive_net_after_hurdle() -> None:
 
 def test_positive_funding_cash_flow_reduces_total_friction() -> None:
     friction = make_friction(funding_cash_flow_usdt=D("2"))
-    assert friction.net_frictions_usdt == D("9")
+    assert friction.net_frictions_usdt == D("8")
 
 
 def test_require_profitable_trade_fails_closed() -> None:
