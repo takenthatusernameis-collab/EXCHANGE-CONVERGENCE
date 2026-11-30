@@ -76,6 +76,18 @@ def _is_mexc_idle_channel_timeout(message: str) -> bool:
     return "more than 60 seconds no response, close the channel" in message
 
 
+def _buffer_mexc_frame_until_snapshot(
+    frame: BookFrame,
+    snapshot_versions: dict[str, int | None],
+    pending_frames: dict[str, list[BookFrame]],
+) -> bool:
+    """Buffer pre-snapshot deltas; return True once a symbol has a snapshot."""
+    if frame.symbol in snapshot_versions:
+        return True
+    pending_frames.setdefault(frame.symbol, []).append(frame)
+    return False
+
+
 def _chunks(items: list[CommonContract], size: int) -> list[list[CommonContract]]:
     return [items[i:i + size] for i in range(0, len(items), size)]
 
@@ -551,8 +563,9 @@ async def _mexc_shard(
                     metrics["updates"] += 1
 
                 async def consume_frame(frame: BookFrame) -> None:
-                    if frame.symbol not in snapshot_versions:
-                        pending_frames.setdefault(frame.symbol, []).append(frame)
+                    if not _buffer_mexc_frame_until_snapshot(
+                        frame, snapshot_versions, pending_frames
+                    ):
                         metrics["max_pending_frames"] = max(
                             metrics.get("max_pending_frames", 0),
                             sum(len(items) for items in pending_frames.values()),
