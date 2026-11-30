@@ -518,7 +518,6 @@ async def _mexc_shard(
                 while not queue.empty():
                     await apply_frame(queue.get_nowait())
 
-                next_ping = loop.time() + 15
                 while loop.time() < deadline:
                     if reader_task.done():
                         await reader_task
