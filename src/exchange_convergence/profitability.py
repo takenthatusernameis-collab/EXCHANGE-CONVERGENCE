@@ -116,7 +116,7 @@ class TradeFriction:
     execution_delay_cost_usdt: Decimal
     capital_lockup_cost_usdt: Decimal
     cancel_replace_costs_usdt: Decimal
-    legging_risk_reserve_usdt
+    legging_risk_reserve_usdt: Decimal
     emergency_exit_reserve_usdt: Decimal
     model_uncertainty_reserve_usdt: Decimal
     other_costs_usdt: Decimal
