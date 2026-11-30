@@ -89,3 +89,11 @@ Corrections now in the current implementation:
 5. The next full-universe run uses a six-minute push validation window; the scheduled workflow remains ten minutes every 15 minutes.
 
 These fixes have unit coverage and must still pass live full-universe validation before the incremental service can be called operational.
+
+
+Third full-universe attempt — run 46535105142 (6-minute capture):
+- Bitget: 511/511 snapshots, 1,628,576 updates, 169 pongs, zero reconnects or integrity failures.
+- MEXC: 511/511 REST snapshots, 61,682 updates and 112 pongs; REST code-510 failures were eliminated. However, 14 reconnects occurred across the 13 shards, including 13 simultaneous abrupt connection closures and one pong timeout. Only 162 MEXC books remained valid at completion, and only 357/511 contracts had a quality-passing paired observation. Operational acceptance still failed.
+- This isolated the remaining bottleneck to MEXC WebSocket fan-out/subscription handling rather than REST snapshot rate limiting or Bitget reconstruction.
+
+Current correction: MEXC subscription requests are now globally serialized across all MEXC shards at 10 requests/second, rather than sending 40 requests on each of 13 sockets concurrently. The new full-universe run will validate whether the aggregate subscription burst was responsible for the simultaneous socket closures.
