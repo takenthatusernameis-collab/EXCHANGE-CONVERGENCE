@@ -67,6 +67,15 @@ def _now_ms() -> int:
     return time.time_ns() // 1_000_000
 
 
+def _snapshot_covers_mexc_update(frame_version: int, snapshot_version: int) -> bool:
+    """A REST snapshot already contains every version at or below its version."""
+    return frame_version <= snapshot_version
+
+
+def _is_mexc_idle_channel_timeout(message: str) -> bool:
+    return "more than 60 seconds no response, close the channel" in message
+
+
 def _chunks(items: list[CommonContract], size: int) -> list[list[CommonContract]]:
     return [items[i:i + size] for i in range(0, len(items), size)]
 
@@ -393,7 +402,7 @@ async def _mexc_shard(
                             envelope = {}
                         if envelope.get("channel") == "rs.error":
                             error_message = str(envelope.get("data", ""))
-                            if "more than 60 seconds no response, close the channel" in error_message:
+                            if _is_mexc_idle_channel_timeout(error_message):
                                 metrics["idle_channel_timeouts"] += 1
                                 raw.write({
                                     "exchange": "mexc",
@@ -535,7 +544,9 @@ async def _mexc_shard(
                     if frame.version is None or book.last_version is None:
                         raise RuntimeError(f"mexc_missing_version:{symbol}")
                     snapshot_version = snapshot_versions.get(symbol)
-                    if snapshot_version is not None and frame.version <= snapshot_version:
+                    if snapshot_version is not None and _snapshot_covers_mexc_update(
+                        frame.version, snapshot_version
+                    ):
                         metrics["buffered_covered_by_snapshot"] += 1
                         return
                     expected = book.last_version + 1
