@@ -217,8 +217,9 @@ def run_audit(
     # per-symbol discovery blind spot at this stage.
     bitget_contracts = bitget.contracts()
     mexc_contracts = mexc.contracts()
-    bitget_tickers = bitget.tickers()
-    mexc_tickers = mexc.tickers()
+    ticker_parse_issues: list[dict[str, str]] = []
+    bitget_tickers = bitget.tickers(ticker_parse_issues)
+    mexc_tickers = mexc.tickers(ticker_parse_issues)
 
     universe: UniverseBuild = build_common_universe(bitget_contracts, mexc_contracts)
     common_rows = [_contract_row(pair) for pair in universe.common]
@@ -358,6 +359,11 @@ def run_audit(
         ],
         snapshot_rows,
     )
+    _write_csv(
+        output_dir / "ticker_parse_issues.csv",
+        ["exchange", "symbol", "error", "available_fields"],
+        ticker_parse_issues,
+    )
 
     # Keep raw exchange payloads only in the normalized/parsed form here. The
     # raw book responses are embedded in paired_depth.jsonl.gz for sampled rows.
@@ -392,6 +398,8 @@ def run_audit(
         "mexc_parsed_contract_count": len(mexc_contracts),
         "bitget_ticker_count": len(bitget_tickers),
         "mexc_ticker_count": len(mexc_tickers),
+        "ticker_parse_issue_count": len(ticker_parse_issues),
+        "ticker_parse_issue_sample": ticker_parse_issues[:25],
         "common_universe_count": len(universe.common),
         "unmatched_bitget_count": len(universe.unmatched_bitget),
         "unmatched_mexc_count": len(universe.unmatched_mexc),
@@ -439,6 +447,7 @@ def run_audit(
         "=========================\n"
         "common_universe.csv: complete unique common USDT linear-perpetual universe.\n"
         "unmatched_and_quarantined.csv: unmatched listings and ambiguous canonical identities.\n"
+        "ticker_parse_issues.csv: per-symbol ticker rows missing required fields or failing validation.\n"
         "market_snapshot.csv: paired all-ticker snapshot; log-mid spread and gross top-of-book entry edge.\n"
         "paired_depth.jsonl.gz: one-time REST depth sample; quantities normalized to base units.\n"
         "parsed_market_inputs.json.gz: parsed contract and ticker inputs for reproducibility.\n"
