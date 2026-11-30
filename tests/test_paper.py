@@ -7,10 +7,25 @@ from exchange_convergence.models import BookLevel, Exchange, OrderBook, OrderSid
 from exchange_convergence.paper import PaperLedger
 from exchange_convergence.profitability import (
     ConvergenceForecast,
+    ForecastValidationEvidence,
     ForecastScenario,
     FillCostInput,
     authorize_pair_entry,
 )
+
+
+def validation_evidence() -> ForecastValidationEvidence:
+    return ForecastValidationEvidence(
+        holdout_id="independent-holdout",
+        report_sha256="b" * 64,
+        training_data_end_ms=1_000,
+        holdout_start_ms=1_001,
+        holdout_end_ms=2_000,
+        validated_at_ms=2_001,
+        holdout_observation_count=100,
+        probability_calibration_error=D("0.05"),
+        maximum_calibration_error=D("0.10"),
+    )
 
 
 def book(exchange: Exchange) -> OrderBook:
@@ -52,6 +67,7 @@ def make_authorization():
         holdout_id="independent-holdout",
         out_of_sample_validated=True,
         calibration_observation_count=100,
+        validation_evidence=validation_evidence(),
         scenarios=(
             ForecastScenario("convergence", D("0.9"), D("100")),
             ForecastScenario("adverse", D("0.1"), D("-20")),
