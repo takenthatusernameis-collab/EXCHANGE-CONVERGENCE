@@ -9,7 +9,7 @@
 - Full-universe BBO and multi-level depth capture workflows.
 - One-minute paired screening observations with 120-second book-age and 60-second source-skew tolerances; failed observations remain flagged.
 - MEXC contract-count to base-asset quantity normalization.
-- Fail-closed cumulative round-trip profitability gate with explicit entry/exit fees, mid-relative VWAP shortfall, signed funding, transfer fees, capital opportunity cost, legging risk, emergency-exit reserve, model-uncertainty reserve and other costs.
+- Fail-closed cumulative round-trip profitability gate with explicit entry/exit fees, mid-relative VWAP shortfall, signed funding, transfer fees, capital opportunity cost, execution delay, capital lockup, cancel/replace costs, legging risk, emergency-exit reserve, model-uncertainty reserve and other costs.
 - The gate enforces 15-second local book-receipt age and 10-second clock-corrected source-timestamp skew before approval. Expected net profit must strictly exceed the configured hurdle.
 - Unit tests cover fill-side slippage, two-leg fee accounting, funding direction, friction coverage, equality rejection, stale books and excessive timestamp skew.
 - GitHub Actions workflows for tests, full-universe inventory audit, BBO capture and depth capture.
