@@ -311,6 +311,7 @@ async def _mexc_shard(
     loop = asyncio.get_running_loop()
     for attempt in range(max_reconnects + 1):
         reader_task: asyncio.Task[None] | None = None
+        heartbeat_task: asyncio.Task[None] | None = None
         queue: asyncio.Queue[BookFrame] = asyncio.Queue(maxsize=100_000)
         try:
             async with connect(
@@ -323,9 +324,17 @@ async def _mexc_shard(
             ) as websocket:
                 metrics["connections"] += 1
 
+                last_pong = loop.time()
+
                 async def reader() -> None:
+                    nonlocal last_pong
                     while True:
-                        message = await websocket.recv()
+                        try:
+                            message = await asyncio.wait_for(websocket.recv(), timeout=1.0)
+                        except TimeoutError:
+                            if loop.time() - last_pong > 45:
+                                raise RuntimeError("mexc_pong_timeout")
+                            continue
                         received = _now_ms()
                         text = message.decode("utf-8", errors="replace") if isinstance(message, bytes) else message
                         if text == "ping":
@@ -382,9 +391,16 @@ async def _mexc_shard(
                             if str(ack.get("channel", "")).startswith("rs.sub.depth"):
                                 metrics["subscription_acks"] += 1
                             if ack.get("channel") == "pong":
+                                last_pong = loop.time()
                                 metrics["pongs"] += 1
 
+                async def heartbeat() -> None:
+                    while True:
+                        await asyncio.sleep(15)
+                        await websocket.send('{"method":"ping"}')
+
                 reader_task = asyncio.create_task(reader())
+                heartbeat_task = asyncio.create_task(heartbeat())
                 for symbol in symbols:
                     await websocket.send(json.dumps({
                         "method": "sub.depth",
@@ -433,6 +449,10 @@ async def _mexc_shard(
                             "error": f"{type(exc).__name__}: {exc}",
                             "timestamp_ms": _now_ms(),
                         })
+
+                if reader_task.done():
+                    await reader_task
+                    raise RuntimeError("mexc_websocket_reader_stopped_during_snapshot_initialization")
 
                 async def apply_frame(frame: BookFrame) -> None:
                     symbol = frame.symbol
@@ -503,28 +523,38 @@ async def _mexc_shard(
                     if reader_task.done():
                         await reader_task
                         raise RuntimeError("mexc_websocket_reader_stopped")
+                    if heartbeat_task is not None and heartbeat_task.done():
+                        await heartbeat_task
+                        raise RuntimeError("mexc_heartbeat_task_stopped")
                     try:
                         frame = await asyncio.wait_for(queue.get(), timeout=0.5)
                     except TimeoutError:
-                        if loop.time() >= next_ping:
-                            await websocket.send('{"method":"ping"}')
-                            next_ping = loop.time() + 15
                         continue
                     await apply_frame(frame)
                 reader_task.cancel()
                 await asyncio.gather(reader_task, return_exceptions=True)
                 reader_task = None
+                if heartbeat_task is not None:
+                    heartbeat_task.cancel()
+                    await asyncio.gather(heartbeat_task, return_exceptions=True)
+                    heartbeat_task = None
             metrics["shard_completed"] = True
             return
         except asyncio.CancelledError:
             if reader_task is not None:
                 reader_task.cancel()
                 await asyncio.gather(reader_task, return_exceptions=True)
+            if heartbeat_task is not None:
+                heartbeat_task.cancel()
+                await asyncio.gather(heartbeat_task, return_exceptions=True)
             raise
         except Exception as exc:
             if reader_task is not None:
                 reader_task.cancel()
                 await asyncio.gather(reader_task, return_exceptions=True)
+            if heartbeat_task is not None:
+                heartbeat_task.cancel()
+                await asyncio.gather(heartbeat_task, return_exceptions=True)
             metrics["reconnects"] += 1
             raw.write({
                 "exchange": "mexc",
