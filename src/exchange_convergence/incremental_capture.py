@@ -19,7 +19,7 @@ from typing import Any
 
 from websockets.asyncio.client import connect
 
-from .adapters import BitgetPublicAdapter, MexcPublicAdapter
+from .adapters import BitgetPublicAdapter, MexcPublicAdapter, PublicRestClient
 from .depth_protocols import (
     BookFrame,
     parse_bitget_uta_books,
@@ -720,7 +720,12 @@ async def run_capture(
         "restart_policy": "fresh_exchange_snapshots_required_on_every_run",
     })
     bitget_adapter = BitgetPublicAdapter()
-    mexc_adapter = MexcPublicAdapter()
+    mexc_adapter = MexcPublicAdapter(PublicRestClient(
+        base_url="https://contract.mexc.com",
+        timeout_seconds=10.0,
+        min_request_interval_seconds=0.13,
+        max_retries=1,
+    ))
     rest_lock = asyncio.Lock()
     try:
         bitget_contracts = await asyncio.to_thread(bitget_adapter.contracts)
