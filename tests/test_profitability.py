@@ -503,3 +503,47 @@ def test_forecast_rejects_missing_adverse_loss_scenario() -> None:
                 ForecastScenario("flat", D("0.5"), D("0")),
             ),
         )
+
+def test_validation_evidence_rejects_holdout_overlap() -> None:
+    with pytest.raises(ValueError, match="strictly after"):
+        ForecastValidationEvidence(
+            holdout_id="holdout",
+            report_sha256="c" * 64,
+            training_data_end_ms=2_000,
+            holdout_start_ms=2_000,
+            holdout_end_ms=3_000,
+            validated_at_ms=3_001,
+            holdout_observation_count=100,
+            probability_calibration_error=D("0.05"),
+            maximum_calibration_error=D("0.10"),
+        )
+
+
+def test_validation_evidence_rejects_calibration_error_above_limit() -> None:
+    with pytest.raises(ValueError, match="exceeds its allowed maximum"):
+        ForecastValidationEvidence(
+            holdout_id="holdout",
+            report_sha256="c" * 64,
+            training_data_end_ms=1_000,
+            holdout_start_ms=1_001,
+            holdout_end_ms=2_000,
+            validated_at_ms=2_001,
+            holdout_observation_count=100,
+            probability_calibration_error=D("0.15"),
+            maximum_calibration_error=D("0.10"),
+        )
+
+
+def test_validation_evidence_rejects_invalid_report_digest() -> None:
+    with pytest.raises(ValueError, match="SHA-256"):
+        ForecastValidationEvidence(
+            holdout_id="holdout",
+            report_sha256="not-a-digest",
+            training_data_end_ms=1_000,
+            holdout_start_ms=1_001,
+            holdout_end_ms=2_000,
+            validated_at_ms=2_001,
+            holdout_observation_count=100,
+            probability_calibration_error=D("0.05"),
+            maximum_calibration_error=D("0.10"),
+        )
