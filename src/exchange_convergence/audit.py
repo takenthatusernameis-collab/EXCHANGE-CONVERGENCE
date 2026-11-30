@@ -77,6 +77,60 @@ def _contract_row(pair: CommonContract) -> dict[str, Any]:
     }
 
 
+def _qualifies_for_strategy_universe(spec: ContractSpec) -> bool:
+    return (
+        spec.is_perpetual
+        and spec.is_linear
+        and spec.quote_asset.upper() == "USDT"
+        and spec.settle_asset.upper() == "USDT"
+    )
+
+
+def _contract_inventory_row(
+    spec: ContractSpec,
+    *,
+    common_counterpart: str | None,
+    ambiguous_keys: set[tuple[str, str, str, str, bool]],
+) -> dict[str, Any]:
+    qualifies = _qualifies_for_strategy_universe(spec)
+    if not spec.is_perpetual:
+        status = "not_perpetual"
+    elif not spec.is_linear:
+        status = "not_linear"
+    elif spec.quote_asset.upper() != "USDT":
+        status = "quote_not_USDT"
+    elif spec.settle_asset.upper() != "USDT":
+        status = "settlement_not_USDT"
+    elif spec.canonical_key in ambiguous_keys:
+        status = "ambiguous_identity_quarantined"
+    elif common_counterpart is None:
+        status = "qualifies_on_this_venue_but_not_shared"
+    else:
+        status = "shared_common_universe"
+    return {
+        "exchange": spec.exchange.value,
+        "symbol": spec.symbol,
+        "base_asset": spec.base_asset,
+        "quote_asset": spec.quote_asset,
+        "settle_asset": spec.settle_asset,
+        "is_perpetual": spec.is_perpetual,
+        "is_linear": spec.is_linear,
+        "quantity_unit": spec.quantity_unit.value,
+        "contract_size_base": _decimal_text(spec.contract_size_base),
+        "min_order_qty_native": _decimal_text(spec.min_order_qty),
+        "qty_step_native": _decimal_text(spec.qty_step),
+        "min_notional_usdt": _decimal_text(spec.min_notional_usdt),
+        "tick_size": _decimal_text(spec.tick_size),
+        "maker_fee_rate": _decimal_text(spec.maker_fee_rate),
+        "taker_fee_rate": _decimal_text(spec.taker_fee_rate),
+        "status": spec.status,
+        "api_trading_allowed": spec.api_trading_allowed,
+        "qualified_usdt_linear_perpetual": qualifies,
+        "common_counterpart_symbol": common_counterpart or "",
+        "qualification_or_matching_status": status,
+    }
+
+
 def _ticker_row(
     pair: CommonContract,
     b: TickerSnapshot | None,
@@ -222,9 +276,9 @@ def run_audit(
     *,
     output_dir: Path,
     depth_sample_size: int = 50,
-    max_ticker_skew_ms: int = 1_500,
-    max_book_age_ms: int = 1_500,
-    max_book_skew_ms: int = 1_500,
+    max_ticker_skew_ms: int = 60_000,
+    max_book_age_ms: int = 120_000,
+    max_book_skew_ms: int = 60_000,
 ) -> dict[str, Any]:
     if depth_sample_size < 0 or depth_sample_size > 500:
         raise ValueError("depth_sample_size must be between 0 and 500")
@@ -251,6 +305,29 @@ def run_audit(
 
     universe: UniverseBuild = build_common_universe(bitget_contracts, mexc_contracts)
     common_rows = [_contract_row(pair) for pair in universe.common]
+    counterpart_by_bitget = {
+        pair.bitget.symbol: pair.mexc.symbol for pair in universe.common
+    }
+    counterpart_by_mexc = {
+        pair.mexc.symbol: pair.bitget.symbol for pair in universe.common
+    }
+    ambiguous_keys = set(universe.ambiguous_keys)
+    all_contract_inventory = [
+        _contract_inventory_row(
+            spec,
+            common_counterpart=(
+                counterpart_by_bitget.get(spec.symbol)
+                if spec.exchange.value == "bitget"
+                else counterpart_by_mexc.get(spec.symbol)
+            ),
+            ambiguous_keys=ambiguous_keys,
+        )
+        for spec in (*bitget_contracts, *mexc_contracts)
+    ]
+    qualifying_inventory = [
+        row for row in all_contract_inventory
+        if row["qualified_usdt_linear_perpetual"]
+    ]
 
     unmatched_rows: list[dict[str, Any]] = []
     for exchange, rows in (
@@ -386,6 +463,20 @@ def run_audit(
                 depth_errors.append({"base_asset": base, "error": "; ".join(errors)})
 
     _write_csv(
+        output_dir / "all_exchange_contract_inventory.csv",
+        list(all_contract_inventory[0].keys()) if all_contract_inventory else [
+            "exchange", "symbol", "qualified_usdt_linear_perpetual"
+        ],
+        all_contract_inventory,
+    )
+    _write_csv(
+        output_dir / "qualifying_perpetual_inventory.csv",
+        list(qualifying_inventory[0].keys()) if qualifying_inventory else [
+            "exchange", "symbol", "qualified_usdt_linear_perpetual"
+        ],
+        qualifying_inventory,
+    )
+    _write_csv(
         output_dir / "common_universe.csv",
         list(common_rows[0].keys()) if common_rows else [
             "base_asset", "bitget_symbol", "mexc_symbol"
@@ -447,13 +538,21 @@ def run_audit(
         "started_at_utc": started_at,
         "completed_at_utc": _iso_utc(),
         "scope": "all returned USDT-quoted, USDT-settled, linear perpetuals on both venues",
-        "bitget_parsed_contract_count": len(bitget_contracts),
-        "mexc_parsed_contract_count": len(mexc_contracts),
+        "bitget_contract_inventory_count": len(bitget_contracts),
+        "mexc_contract_inventory_count": len(mexc_contracts),
+        "bitget_qualifying_usdt_linear_perpetual_count": sum(
+            _qualifies_for_strategy_universe(spec) for spec in bitget_contracts
+        ),
+        "mexc_qualifying_usdt_linear_perpetual_count": sum(
+            _qualifies_for_strategy_universe(spec) for spec in mexc_contracts
+        ),
         "bitget_ticker_count": len(bitget_tickers),
         "mexc_ticker_count": len(mexc_tickers),
         "ticker_parse_issue_count": len(ticker_parse_issues),
         "ticker_parse_issue_sample": ticker_parse_issues[:25],
         "common_universe_count": len(universe.common),
+        "unmatched_qualifying_bitget_count": len(universe.unmatched_bitget),
+        "unmatched_qualifying_mexc_count": len(universe.unmatched_mexc),
         "unmatched_bitget_count": len(universe.unmatched_bitget),
         "unmatched_mexc_count": len(universe.unmatched_mexc),
         "ambiguous_identity_count": len(universe.ambiguous_keys),
@@ -472,6 +571,10 @@ def run_audit(
         ),
         "depth_sample_selection": (
             "top common contracts by weaker-venue 24h turnover; diagnostic only"
+        ),
+        "inventory_policy": (
+            "complete exchange-specific contract inventories are recorded first; "
+            "only qualifying USDT-linear perpetuals are intersected for strategy use"
         ),
         "depth_sample_requested": depth_sample_size,
         "depth_sample_captured": len(sample_bases),
@@ -507,8 +610,10 @@ def run_audit(
     (output_dir / "README.txt").write_text(
         "Public-data audit outputs\n"
         "=========================\n"
-        "common_universe.csv: complete unique common USDT linear-perpetual universe.\n"
-        "unmatched_and_quarantined.csv: unmatched listings and ambiguous canonical identities.\n"
+        "all_exchange_contract_inventory.csv: all contract records returned by each venue endpoint.\n"
+        "qualifying_perpetual_inventory.csv: per-venue USDT-linear perpetuals before intersection.\n"
+        "common_universe.csv: complete intersection of qualifying USDT-linear perpetuals.\n"
+        "unmatched_and_quarantined.csv: qualifying venue-only listings and ambiguous identities.\n"
         "ticker_parse_issues.csv: per-symbol ticker rows missing required fields or failing validation.\n"
         "market_snapshot.csv: paired all-ticker snapshot; log-mid spread and gross top-of-book entry edge.\n"
         "paired_depth.jsonl.gz: one-time REST depth sample; quantities normalized to base units.\n"
@@ -552,9 +657,9 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output-dir", type=Path, default=Path("audit-output"))
     parser.add_argument("--depth-sample-size", type=int, default=50)
-    parser.add_argument("--max-ticker-skew-ms", type=int, default=1_500)
-    parser.add_argument("--max-book-age-ms", type=int, default=1_500)
-    parser.add_argument("--max-book-skew-ms", type=int, default=1_500)
+    parser.add_argument("--max-ticker-skew-ms", type=int, default=60_000)
+    parser.add_argument("--max-book-age-ms", type=int, default=120_000)
+    parser.add_argument("--max-book-skew-ms", type=int, default=60_000)
     args = parser.parse_args(argv)
     try:
         summary = run_audit(
