@@ -1,41 +1,80 @@
 # API and data-feasibility findings
 
-**Research checked:** 2026-11-30. These findings are based on current public exchange documentation and should be rechecked whenever adapters are changed. API response fixtures are tested locally; live response validation is performed by the public-universe audit workflow.
+**Research checked:** 2026-11-30. Findings are based on current public exchange documentation and should be rechecked whenever adapters are changed. Live response validation is performed by GitHub Actions.
+
+## Strategy universe boundary
+
+The research universe is the full set of USDT-quoted, USDT-settled linear perpetuals on each venue, followed by their intersection. The system must not construct this universe from a preselected list, top-volume ranking or diagnostic sample.
+
+The inventory pipeline has three outputs:
+1. The complete contract catalog returned by each venue endpoint.
+2. The qualifying USDT-linear perpetual subset on each venue, retaining status and non-qualification reasons.
+3. The common intersection of qualifying contracts on both venues.
+
+The Bitget adapter queries its complete USDT-FUTURES product catalog. The MEXC adapter uses its current full contract-info endpoint, which returns contract data across product types. Non-USDT or non-linear products are retained in the MEXC source inventory and excluded only from the strategy-qualified set. Bitget's selected product endpoint is explicitly the USDT-FUTURES catalog; this project is not claiming to enumerate Bitget's separate COIN-FUTURES or USDC-FUTURES catalogs.
+
+A contract remains in the source inventory even when paused, offline, delivery-only, hidden, API-restricted, malformed or unmatched. Such fields affect qualification or current observability, not source-inventory membership. Ambiguous canonical matches are quarantined. No top-N or turnover filter can truncate the common-universe dataset.
 
 ## Bitget
 
-- **Contract metadata:** GET /api/v2/mix/market/contracts?productType=USDT-FUTURES. The response contains baseCoin, quoteCoin, supportMarginCoins, minTradeNum, sizeMultiplier, priceEndStep, pricePlace, symbolType, minTradeUSDT, symbolStatus, makerFeeRate and takerFeeRate. The parser accepts only USDT-quoted/margined linear perpetuals into the canonical common universe. Status is preserved rather than used to delete a contract from the membership record.
-- **All tickers:** GET /api/v2/mix/market/tickers?productType=USDT-FUTURES. The parser uses bidPr, askPr, bidSz, askSz, quoteVolume and ts. quoteVolume is used as the venue's reported 24-hour quote turnover.
-- **Merged depth:** GET /api/v2/mix/market/merge-depth with productType, symbol, precision=scale0 and a requested limit. The response contains price/quantity arrays and matching-engine timestamp ts. For USDT-M futures, depth quantities are base-asset quantities; they are not multiplied by a contract size.
-- **REST market limits and history:** the official market API also documents futures candles and funding-rate endpoints. Historical query windows and endpoint limits differ; pagination and actual source coverage must be measured rather than assumed.
-- **Historical depth:** the Bitget market-depth endpoint explicitly points to the Data Download Center for historical futures depth downloads. Availability, format, symbol coverage and retention must be independently tested before using it as a complete paired archive.
-- **WebSocket depth:** Bitget documents the USDT-futures public books/books50 depth channels. A first snapshot is followed by incremental updates. The seq/pseq relationship is required for packet-loss detection; a broken sequence must invalidate the local book and trigger snapshot recovery.
+- **Contract metadata:** GET /api/v2/mix/market/contracts?productType=USDT-FUTURES. The response contains baseCoin, quoteCoin, supportMarginCoins, minTradeNum, sizeMultiplier, priceEndStep, pricePlace, symbolType, minTradeUSDT, symbolStatus, makerFeeRate and takerFeeRate. The source catalog is the venue's USDT-FUTURES product group.
+- **All tickers:** GET /api/v2/mix/market/tickers?productType=USDT-FUTURES. The parser uses bidPr, askPr, bidSz, askSz, quoteVolume and ts.
+- **Merged depth REST:** GET /api/v2/mix/market/merge-depth with productType, symbol, precision=scale0 and a requested limit. For USDT-M futures, depth quantities are base-asset quantities.
+- **Classic v2 WebSocket depth:** books15 is a 15-level snapshot channel. The collector uses Classic v2 subscription fields instType=USDT-FUTURES, channel=books15, instId=symbol. The collector shards symbols into 40-symbol connections. A future transition to the full books or books50 channel must implement snapshot/update sequence continuity and pseq recovery; the current collector stores repeated full snapshots and does not claim incremental reconstruction.
+- **Historical depth:** the Bitget market-depth documentation points to the Data Download Center for historical futures depth downloads. Availability, format, symbol coverage and retention still require independent verification.
 
 ## MEXC
 
-- **Contract metadata:** GET /api/v1/contract/detail. Relevant fields include baseCoin, quoteCoin, settleCoin, futureType (1 perpetual, 2 daily in the documented schema), contractSize, priceUnit, volUnit, minVol, state, apiAllowed, and maker/taker fees. USDT quote plus USDT settlement is treated as linear; the public schema does not expose a separate inverse flag. minNotionalUSDT is not supplied in the legacy contract-detail response, so the adapter leaves it unknown; a notional minimum can only be evaluated from minVol * contractSize * current executable price, not from a guessed fixed constant.
-- **All tickers:** GET /api/v1/contract/ticker. bid1, ask1, lastPrice, amount24 and timestamp are used. amount24 is retained as the venue-reported 24-hour turnover for USDT-quoted pairs; the raw parsed inputs are retained for audit.
-- **REST depth:** GET /api/v1/contract/depth/{symbol} returns bid/ask levels and a timestamp. Each level's second element is contract volume; convert to base units using contractSize before comparing to Bitget depth. The third array element is order count, not volume.
-- **Bounded recent depth snapshots:** GET /api/v1/contract/depth_commits/{symbol}/{limit} returns a limited number of latest depth snapshots. This is useful for recovery and short recent inspection, but it does not establish a long-history archive comparable to Bitget's data download offering.
-- **WebSocket depth:** the public endpoint is wss://contract.mexc.com/edge. Subscribe to sub.depth for incremental depth; messages carry a version. The documented recovery process uses a REST full depth snapshot and recent depth commits. New message versions must be continuous; on a gap, rebuild the book rather than applying updates to a potentially corrupted state.
-- **API trading availability:** apiAllowed and contract state are retained as metadata. They are not used to remove a contract from the complete common-universe inventory. Whether a contract is currently tradable is a separate eligibility decision.
+- **Current contract metadata:** GET /api/v1/contract/detail/country. The current documentation specifies fields including baseCoin, quoteCoin, settleCoin, futureType (1 perpetual, 2 delivery), contractSize, priceUnit, volUnit, minVol, fees, state, apiAllowed, isHidden and other market-configuration fields. The adapter parses core economic and sizing fields into ContractSpec; the all-contract inventory preserves all returned parsed contract entries. The endpoint documentation gives a rate limit of 10 requests per 2 seconds.
+- **Contract qualification:** USDT quote plus USDT settlement and futureType=1 is required for the current strategy's linear USDT-margined perp set. MEXC's API state and apiAllowed are retained separately; they do not automatically remove an asset from the source inventory.
+- **All-contract tickers:** GET /api/v1/contract/ticker. The parser uses bid1, ask1, lastPrice, amount24 and timestamp where supplied. Incomplete per-symbol ticker rows are quarantined and reported rather than aborting the entire inventory.
+- **REST depth:** GET /api/v1/contract/depth/{symbol}. Each level's second element is contract volume; convert to base units using contractSize before comparing to Bitget depth. The third array element is order count, not volume.
+- **Full-depth WebSocket:** sub.depth.full supports a selected depth limit of 5, 10 or 20 (20 by default). The collector subscribes at a conservative 110ms interval per contract and records rs.* acknowledgements/errors. Each MEXC level quantity is multiplied by that contract's contractSize.
+- **Incremental depth:** MEXC also documents sub.depth incremental depth with a version field and REST snapshot/depth-commit recovery. Sequence/version-aware reconstruction is a subsequent engineering task; the current collector stores full-depth snapshots and does not claim an incremental book is sequence-verified.
+- **Server time:** the public contract ping endpoint is used for clock calibration.
 
-## Current adapter and audit behavior
+## Low-frequency screening policy
 
-- All contract and ticker endpoints are called at aggregate/universe scope; discovery does not depend on symbol suffixes or a preselected list.
-- The complete common universe is retained separately from unmatched and ambiguous identity rows.
-- The ticker audit computes 100 * ln(Bitget_mid / MEXC_mid), gross top-of-book executable entry edge, each venue's turnover and cross-venue timestamp skew.
-- The paired depth diagnostic sample is selected by the weaker venue's 24-hour turnover. This is only a data diagnostic to test both book schemas and unit normalization. It is not a final liquidity filter, not a trading universe and does not remove any unsampled contract.
-- No minimum turnover threshold or target-size depth threshold is hard-coded. Those values must be determined by later strategy-size and cost research.
-- The first audit artifact is a point-in-time view of current API listings. It cannot reconstruct expired, delisted or renamed instruments that the current APIs no longer return.
-- The current REST sample is not a continuous collector. Do not treat its snapshots as historical fill evidence or a performance backtest.
+This strategy is not designed for high-frequency execution. Initial screening defaults are:
+- Paired screening observation cadence: 60 seconds per underlying.
+- Maximum screening book age: 120 seconds.
+- Maximum cross-venue source timestamp skew: 60 seconds.
+- Observations outside these tolerances remain recorded with failure flags, rather than silently removed from inventories or raw data.
+- Delivery latency, local receipt-time skew, source-time skew and age of an unchanged last-known book are distinct metrics.
+
+These settings govern discovery and descriptive convergence research only. They are not fill assumptions. Before a simulated entry or exit, the system must request or receive a fresh paired executable-book view; initial execution-time maximums are 15 seconds of book age per venue and 10 seconds of pair timestamp skew. A failed gate means no simulated fill.
+
+Do not assume the largest divergences converge in seconds or minutes. Estimate partial/full convergence and adverse divergence across hours and days (initial study horizons: 1h, 4h, 12h, 24h, 3d and 7d). These are measured research horizons, not hard-coded exit times.
+
+## Current collector behavior and audit outputs
+
+- all_exchange_contract_inventory.csv: every parsed contract record returned by each configured venue product endpoint, with product qualification, native symbol, economics, size increments, fees, status and common-counterpart mapping.
+- qualifying_perpetual_inventory.csv: all qualifying USDT-linear perpetuals per venue before intersection.
+- common_universe.csv: the full intersection; paused/API-restricted assets remain listed.
+- unmatched_and_quarantined.csv: qualifying venue-only and ambiguous canonical identities.
+- market_snapshot.csv: all common contracts with available paired ticker data.
+- venue_contract_inventory.csv: depth-capture copy of both contract inventories and current common-match status.
+- paired_depth_observations.jsonl: at-most-once-per-interval screening observations; not independent trade fills.
+- depth_snapshots.jsonl and raw_depth_events.jsonl: repeated full-depth snapshot messages and raw WebSocket events.
+- summary.json: total inventory, qualifying counts, intersection counts, subscription acknowledgements, data coverage and quality distributions.
+
+The default depth capture subscribes to the entire current common universe. A positive --max-symbols value is diagnostic top-N only and must be clearly labelled in its artifact. The common universe and source inventories remain complete in either mode.
+
+## Important limits
+
+- These APIs are current listings, not historical listing archives. They cannot by themselves reconstruct past expired/delisted instruments.
+- A failed subscription is a coverage failure for that symbol, not a reason to remove the contract from the common universe.
+- Current depth collection stores repeated snapshots, not a sequence-verified local book across incremental updates.
+- The system has not yet calibrated minimum turnover or target-notional depth thresholds. Do not invent them.
+- No strategy profitability is established by a short live-data capture. Historical fills cannot be validated without suitable historical paired order-book evidence or forward paper measurement.
 
 ## Official sources
 
 - Bitget Classic futures market endpoints: https://www.bitget.com/docs/catalog/classic-contract-market/classic-contract-market
-- Bitget order-book depth channel: https://www.bitget.com/legacy-docs/uta/websocket/public/Order-Book-Channel
+- Bitget Classic v2 / UTA migration guide: https://www.bitget.com/docs/classic/uta-api-upgrade-guide
+- Bitget depth channel documentation: https://www.bitget.cloud/docs/uta/websocket/public/Order-Book-Channel
 - Bitget data download center: https://www.bitget.com/legacy-docs/uta/data-download-center
-- MEXC Contract API, including REST, depth commits and WebSocket depth maintenance: https://mexcdevelop.github.io/apidocs/contract_v1_en/
 - MEXC current contract info: https://www.mexc.io/api-docs/futures/market-endpoints/get-contract-info
+- MEXC legacy public contract API and WebSocket channels: https://mexcdevelop.github.io/apidocs/contract_v1_en/
 - MEXC ticker: https://www.mexc.io/api-docs/futures/market-endpoints/get-ticker-contract-market-data
 - MEXC order-book depth: https://www.mexc.io/api-docs/futures/market-endpoints/get-contract-order-book-depth
