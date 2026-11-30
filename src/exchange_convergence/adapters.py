@@ -513,6 +513,18 @@ class MexcPublicAdapter:
         return result
 
     def contracts(self) -> tuple[ContractSpec, ...]:
+        """Return the broad public perpetual-contract catalog.
+
+        The legacy /detail endpoint has previously returned a larger contract
+        catalog than the country-aware detail/country endpoint. Both sources
+        are kept separately by the audit so regional restrictions never
+        silently narrow source-universe membership.
+        """
+        payload = self.client.get_json("/api/v1/contract/detail")
+        return parse_mexc_contracts(payload)
+
+    def country_contracts(self) -> tuple[ContractSpec, ...]:
+        """Return the current country-aware contract configuration overlay."""
         payload = self.client.get_json("/api/v1/contract/detail/country")
         return parse_mexc_contracts(payload)
 
