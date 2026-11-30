@@ -230,3 +230,6 @@ The MEXC pipeline now:
 The source and test workflows pass (116 tests on the latest main revision). The revised live run is still the acceptance test; full-universe operational status remains pending until artifact evidence verifies all 511 books on both venues and quality-passing paired observations for all 511 contracts.
 
 Bitget protocol note: the current UTA v3 JSON depth channel uses seq/pseq continuity. Bitget's May 19, 2026 change log says the checksum field was removed from UTA depth channels and directs clients to use seq and pseq for consistency verification. Do not apply the legacy Classic v2 CRC32 checksum rules to the UTA v3 feed.
+
+
+The per-symbol MEXC snapshot loop also uses a bounded drain operation (maximum 2,000 queued frames per invocation). This prevents continuous market updates from keeping a drain-until-empty loop alive indefinitely and starving subsequent REST snapshots. The reader queue uses non-blocking writes; a full queue is a recorded terminal condition rather than a silent reader stall.
