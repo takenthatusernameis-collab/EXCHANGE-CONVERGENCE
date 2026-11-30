@@ -15,6 +15,7 @@ import gzip
 import json
 import statistics
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict
 from datetime import datetime, timezone
 from decimal import Decimal
@@ -217,9 +218,14 @@ def run_audit(
     # per-symbol discovery blind spot at this stage.
     bitget_contracts = bitget.contracts()
     mexc_contracts = mexc.contracts()
-    ticker_parse_issues: list[dict[str, str]] = []
-    bitget_tickers = bitget.tickers(ticker_parse_issues)
-    mexc_tickers = mexc.tickers(ticker_parse_issues)
+    bitget_ticker_issues: list[dict[str, str]] = []
+    mexc_ticker_issues: list[dict[str, str]] = []
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        bitget_ticker_future = pool.submit(bitget.tickers, bitget_ticker_issues)
+        mexc_ticker_future = pool.submit(mexc.tickers, mexc_ticker_issues)
+        bitget_tickers = bitget_ticker_future.result()
+        mexc_tickers = mexc_ticker_future.result()
+    ticker_parse_issues = bitget_ticker_issues + mexc_ticker_issues
 
     universe: UniverseBuild = build_common_universe(bitget_contracts, mexc_contracts)
     common_rows = [_contract_row(pair) for pair in universe.common]
