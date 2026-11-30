@@ -31,11 +31,11 @@ jobs:
           python-version: "3.12"
       - name: Install project
         run: python -m pip install -e .
-      - name: Fetch complete common universe and paired diagnostic depth sample
+      - name: Fetch complete venue inventories and common-universe intersection
         run: >-
           python -m exchange_convergence.audit
           --output-dir audit-output
-          --depth-sample-size 50
+          --depth-sample-size 0
           --max-ticker-skew-ms 60000
           --max-book-age-ms 120000
           --max-book-skew-ms 60000
