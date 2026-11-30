@@ -3,53 +3,42 @@
 **As of:** 2026-11-30
 
 ## Completed
-- Independent repository and public-data-only safety boundary.
-- Formal strategy specification updated for complete per-exchange inventories, common intersection and slower convergence horizons.
-- Read-only HTTPS adapters for Bitget USDT-FUTURES and MEXC broad contract catalog.
-- Separate MEXC country-aware availability/configuration overlay; it does not silently restrict broad-universe membership.
-- Full per-venue contract inventory and qualification exports, plus shared common-universe, unmatched and ambiguous files.
-- Current complete common-universe audit and per-symbol ticker issue quarantine.
-- Venue-native quantity units preserved; MEXC contract quantities normalized to base-asset units using contractSize.
-- Paired ticker and depth capture defaults changed to the full shared universe (max_symbols=0).
-- BBO paired observations decimated to one per underlying per minute; raw stream frames remain available.
-- Depth paired screening observations decimated to one per underlying per minute; raw events and each depth snapshot remain persisted.
-- Screening defaults relaxed to 120-second maximum book age and 60-second maximum source timestamp skew. Failed observations remain visible with quality flags.
-- Separate stricter execution-time freshness requirements documented: 15-second book age per venue and 10-second pair timestamp skew. Actual fill engine still needs implementation.
-- GitHub Actions workflows for tests, full-universe audit, BBO capture and depth capture.
+- Public unauthenticated Bitget and MEXC market-data adapters; no private trading endpoints.
+- Independent full contract inventories, per-venue qualification and canonical shared-universe intersection.
+- Separate MEXC country-aware availability overlay.
+- Full-universe BBO and multi-level depth capture workflows.
+- One-minute paired screening observations with 120-second book-age and 60-second source-skew tolerances; failed observations remain flagged.
+- MEXC contract-count to base-asset quantity normalization.
+- Fail-closed cumulative round-trip profitability gate with explicit entry/exit fees, mid-relative VWAP shortfall, signed funding, transfer fees, capital opportunity cost, legging risk, emergency-exit reserve, model-uncertainty reserve and other costs.
+- The gate enforces 15-second local book-receipt age and 10-second clock-corrected source-timestamp skew before approval. Expected net profit must strictly exceed the configured hurdle.
+- Unit tests cover fill-side slippage, two-leg fee accounting, funding direction, friction coverage, equality rejection, stale books and excessive timestamp skew.
+- GitHub Actions workflows for tests, full-universe inventory audit, BBO capture and depth capture.
 
 ## Latest verified inventory audit
-- GitHub Actions tests: passed on commit 152aafdee44e8a10e90f55e1377e6cb374f8b021.
-- Full inventory audit: passed on commit 452f0da934e6287188e044c5ad69c9e96211b462d.
-- Bitget USDT-FUTURES contract inventory: **902**; qualifying USDT-linear perpetuals: **902**.
-- MEXC broad contract inventory (/api/v1/contract/detail): **1,179**; qualifying USDT-linear perpetuals: **1,097**.
-- MEXC country-aware overlay (/api/v1/contract/detail/country): **702**; 477 broad-catalog symbols were absent from this overlay. No cause is assumed; it remains a separate dataset.
-- Common qualifying intersection: **511**.
-- Qualified unmatched: Bitget **391**, MEXC **586**; ambiguous common identities **0**.
-- Usable paired ticker rows: **511/511** common contracts.
-- Nine other MEXC ticker rows lacked bid1; they were quarantined from ticker-spread observations, not removed from inventory.
-- Median source timestamp skew: **1,732 ms**; median local response-receipt skew: **611 ms**. None of the 511 common pairs exceeded the provisional 60-second screening tolerance.
+- Bitget USDT-FUTURES inventory: **902**, all 902 qualified as USDT-linear perpetuals.
+- MEXC broad inventory: **1,179**; qualifying USDT-linear perpetuals: **1,097**.
+- MEXC country-aware overlay: **702**; 477 broad-catalog symbols were absent from this overlay. No cause is assumed.
+- Common qualifying intersection: **511**; unmatched qualifying Bitget: **391**; unmatched qualifying MEXC: **586**; ambiguous identities: **0**.
+- Usable paired ticker rows: **511/511**. Median source skew: **1,732 ms**; median local receipt skew: **611 ms**.
 
-## Full-universe depth capture
-- An earlier full-universe run used the country-aware-only MEXC catalog and is not accepted as the final broader 511-contract capture result.
-- The current depth collector now queries the broad MEXC catalog and separately exports the country-aware overlay.
-- Full-universe depth run using broad catalog: all 511 common contracts selected; Bitget acknowledged 511 subscriptions and emitted 439,333 snapshots. MEXC made 3,475 subscription requests across eight reconnects, but delivered no depth snapshots. The failure was traced to the collector not sending the MEXC-required ping while it was still subscribing (the warm-up took about 56 seconds). This run is classified as failed for paired coverage, despite the Bitget success.
-- The collector now sends a heartbeat every 15 seconds during subscription warm-up and counts MEXC's symbol-less subscription acknowledgements separately from per-symbol snapshot coverage. A corrected 511-contract run is queued; its success is not yet verified.
-- The previous five-contract smoke run (BTC, ETH, SOXL, XAU, EVAA) demonstrated public depth connectivity and unit normalization only. It is not full-universe coverage.
-- No sequence-verified persistent incremental book reconstruction yet.
+## Verified full-universe capture runs
+- **Depth run 46507098451**, commit `de2671d`: all **511/511** common contracts selected; all 511 observed on Bitget and MEXC; 468,854 Bitget and 76,404 MEXC depth snapshots; **2,044** paired observations, **2,043** passing screening quality. Median book ages: Bitget 1,924 ms, MEXC 2,041 ms; median source skew 1,301 ms.
+- **BBO run 46508167424**, commit `b3eb238`: all **511/511** common contracts selected and paired; **2,555** paired observations, all 2,555 passing screening quality. Median quote ages: Bitget 100 ms, MEXC 1,872 ms; median clock-corrected source skew 2,870 ms.
+- An earlier depth attempt failed because the MEXC heartbeat was not sent during the 56-second subscription warm-up. The collector was corrected to ping every 15 seconds; the full-universe run above verifies that the correction works.
+- These short capture windows prove connectivity and coverage, not persistent local-book reconstruction, realistic historical fills or profitability.
 
 ## Not yet completed
-- Successful, audited full-universe paired depth capture using the broad common set, including per-symbol subscriptions/coverage and failure reasons.
-- Long-duration repeated collection and capture-gap monitoring across the entire common universe.
-- Persistent incremental order-book reconstruction, sequence/version continuity checks, snapshot recovery and reconnect-gap detection.
-- Empirically calibrated liquidity, spread-data-quality and target-notional depth eligibility thresholds.
+- A complete paper-trade state machine that invokes the new profitability gate before recording any simulated fill.
+- Long-duration repeated collection and capture-gap monitoring across the common universe.
+- Persistent incremental order-book reconstruction with sequence/version continuity, snapshot recovery and reconnect-gap detection.
+- Empirically calibrated liquidity, turnover, target-notional depth and fee assumptions.
 - Historical universe membership for expired/delisted instruments.
-- Event-study and conditional convergence estimation across hours and days; adverse-divergence/time-to-convergence distributions.
-- Full execution state machine and strict fresh-book gate before simulated entry/exit.
-- Funding ledger, legging-risk model and simulated capital-transfer state machine.
-- Historical backtest with independent chronological holdout, independent paper portfolio, restart recovery and equity/drawdown reports.
+- Probability-calibrated convergence/adverse-divergence event studies across 1h, 4h, 12h, 24h, 3d and 7d.
+- Funding ledger, sequential-leg execution simulation, legging-risk model and simulated capital-transfer state machine.
+- Historical backtest with independent chronological holdout, restart-safe paper ledger and equity/drawdown reports.
 
-## Critical data limitation
-The current depth collector stores repeated full-depth snapshots. It does not yet reconstruct a persistent incremental local book or enforce sequence/version continuity and recovery. No profitability or actual historical fill realism is established.
+## Critical limitation
+The new profitability gate is a tested authorization primitive, not yet integrated into a complete paper portfolio or event-driven simulator. No profitability claim is established. The current depth collector stores repeated full-depth snapshots and does not reconstruct a sequence-verified persistent book.
 
 ## Safety boundary
 Public unauthenticated market-data endpoints only. No trading credentials, private endpoints, real orders, deposits, withdrawals or external bot control are implemented.
