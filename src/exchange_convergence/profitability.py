@@ -38,6 +38,62 @@ class FillCostInput:
             raise ValueError("fill quantities, notional and price must be finite and positive")
 
 
+
+@dataclass(frozen=True, slots=True)
+class ForecastScenario:
+    """One mutually exclusive horizon outcome, before execution frictions."""
+
+    name: str
+    probability: Decimal
+    gross_pnl_usdt: Decimal
+
+    def __post_init__(self) -> None:
+        if not self.name.strip():
+            raise ValueError("forecast scenario name cannot be empty")
+        if (
+            not self.probability.is_finite()
+            or self.probability < ZERO
+            or self.probability > Decimal("1")
+        ):
+            raise ValueError("scenario probability must be between zero and one")
+        if not self.gross_pnl_usdt.is_finite():
+            raise ValueError("scenario gross PnL must be finite")
+
+
+@dataclass(frozen=True, slots=True)
+class ConvergenceForecast:
+    """Out-of-sample-validated probability-weighted gross PnL forecast."""
+
+    horizon: str
+    model_id: str
+    holdout_id: str
+    out_of_sample_validated: bool
+    calibration_observation_count: int
+    scenarios: tuple[ForecastScenario, ...]
+
+    def __post_init__(self) -> None:
+        if self.horizon not in {"1h", "4h", "12h", "24h", "3d", "7d"}:
+            raise ValueError("forecast horizon must be one of the configured research horizons")
+        if not self.model_id.strip() or not self.holdout_id.strip():
+            raise ValueError("model_id and holdout_id are required for forecast auditability")
+        if not self.out_of_sample_validated:
+            raise ValueError("uncalibrated or unvalidated forecasts cannot authorize trades")
+        if self.calibration_observation_count <= 0:
+            raise ValueError("calibration_observation_count must be positive")
+        if len(self.scenarios) < 2:
+            raise ValueError("at least two outcome scenarios are required")
+        probability_sum = sum((s.probability for s in self.scenarios), ZERO)
+        if abs(probability_sum - Decimal("1")) > Decimal("0.00000001"):
+            raise ValueError("mutually exclusive scenario probabilities must sum to one")
+
+    @property
+    def expected_gross_pnl_usdt(self) -> Decimal:
+        return sum(
+            (scenario.probability * scenario.gross_pnl_usdt for scenario in self.scenarios),
+            ZERO,
+        )
+
+
 @dataclass(frozen=True, slots=True)
 class TradeFriction:
     """Complete round-trip friction budget; funding cash flow is signed.
@@ -308,9 +364,10 @@ def require_profitable_pair_trade(
 
 @dataclass(frozen=True, slots=True)
 class AuthorizedPairEntry:
-    """A modeled pair entry that has passed freshness and net-profit gates."""
+    """A modeled pair entry that has passed forecast, freshness and net-profit gates."""
 
     pair_entry: PairEntry
+    forecast: ConvergenceForecast
     frictions: TradeFriction
     decision: ProfitabilityDecision
 
@@ -332,7 +389,7 @@ def authorize_pair_entry(
     now_ms: int,
     bitget_clock_offset_ms: int,
     mexc_clock_offset_ms: int,
-    expected_gross_pnl_usdt: Decimal,
+    forecast: ConvergenceForecast,
     minimum_net_profit_usdt: Decimal,
 ) -> AuthorizedPairEntry:
     """Authorize a modeled entry only after a complete two-leg round-trip check.
@@ -383,12 +440,13 @@ def authorize_pair_entry(
         now_ms=now_ms,
         bitget_clock_offset_ms=bitget_clock_offset_ms,
         mexc_clock_offset_ms=mexc_clock_offset_ms,
-        expected_gross_pnl_usdt=expected_gross_pnl_usdt,
+        expected_gross_pnl_usdt=forecast.expected_gross_pnl_usdt,
         frictions=frictions,
         minimum_net_profit_usdt=minimum_net_profit_usdt,
     )
     return AuthorizedPairEntry(
         pair_entry=pair_entry,
+        forecast=forecast,
         frictions=frictions,
         decision=decision,
     )
