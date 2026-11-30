@@ -352,7 +352,7 @@ async def _mexc_shard(
     contracts: list[CommonContract],
     books: dict[str, IncrementalOrderBook],
     adapter: MexcPublicAdapter,
-    rest_lock: asyncio.Lock,
+    rest_semaphore: asyncio.Semaphore,
     subscribe_lock: asyncio.Lock,
     raw: JsonlGzipLog,
     deadline: float,
@@ -485,7 +485,7 @@ async def _mexc_shard(
                 async def mexc_rest_get_json(path: str) -> Any:
                     payload: Any = None
                     for rate_attempt in range(3):
-                        async with rest_lock:
+                        async with rest_semaphore:
                             payload = await asyncio.to_thread(adapter.client.get_json, path)
                         if (
                             isinstance(payload, dict)
@@ -648,7 +648,7 @@ async def _mexc_shard(
                             "param": {"symbol": symbol, "compress": False},
                         }, separators=(",", ":")))
                         metrics["subscription_requests"] += 1
-                        await asyncio.sleep(0.10)
+                        await asyncio.sleep(0.05)
                     try:
                         payload = await mexc_rest_get_json(
                             f"/api/v1/contract/depth/{symbol}"
@@ -855,7 +855,7 @@ async def run_capture(
         min_request_interval_seconds=0.30,
         max_retries=1,
     ))
-    rest_lock = asyncio.Lock()
+    rest_semaphore = asyncio.Semaphore(8)
     mexc_subscribe_lock = asyncio.Lock()
     try:
         bitget_contracts = await asyncio.to_thread(bitget_adapter.contracts)
@@ -900,7 +900,7 @@ async def run_capture(
         ]
         tasks.extend(
             asyncio.create_task(_mexc_shard(
-                i, shard, mexc_books, mexc_adapter, rest_lock, mexc_subscribe_lock,
+                i, shard, mexc_books, mexc_adapter, rest_semaphore, mexc_subscribe_lock,
                 raw, deadline, mexc_metrics[i], max_reconnects,
             ))
             for i, shard in enumerate(mexc_shards)
