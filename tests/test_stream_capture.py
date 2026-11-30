@@ -513,3 +513,17 @@ def test_bbo_pair_observations_are_decimated_to_one_per_minute(tmp_path):
     ]
     assert len(rows) == 2
     assert rows[1]["observed_at_local_ms"] - rows[0]["observed_at_local_ms"] >= 60_000
+
+
+
+def test_parse_mexc_symbol_ticker_subscription_ack():
+    frame = {
+        "channel": "rs.sub.ticker",
+        "data": "success",
+        "ts": "1700000000000",
+    }
+    parsed = parse_mexc_ticker_frame(
+        json.dumps(frame), received_timestamp_ms=1700000000050
+    )
+    assert parsed.event_type == "rs.sub.ticker"
+    assert parsed.quote is None
