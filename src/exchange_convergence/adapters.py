@@ -133,7 +133,13 @@ def _decimal(record: dict[str, Any], key: str, *, required: bool = True) -> Deci
     return as_decimal(value, field_name=key)
 
 
-def _integer(record: dict[str, Any], key: str, *, required: bool = True) -> int | None:
+def _integer(
+    record: dict[str, Any],
+    key: str,
+    *,
+    required: bool = True,
+    allow_zero: bool = False,
+) -> int | None:
     value = record.get(key)
     if value is None or value == "":
         if required:
@@ -143,8 +149,9 @@ def _integer(record: dict[str, Any], key: str, *, required: bool = True) -> int 
         result = int(value)
     except (TypeError, ValueError) as exc:
         raise ValueError(f"API field {key!r} must be an integer") from exc
-    if result <= 0:
-        raise ValueError(f"API field {key!r} must be positive")
+    if result < 0 or (result == 0 and not allow_zero):
+        qualifier = "non-negative" if allow_zero else "positive"
+        raise ValueError(f"API field {key!r} must be {qualifier}")
     return result
 
 
@@ -194,7 +201,7 @@ def parse_bitget_contracts(payload: Any) -> tuple[ContractSpec, ...]:
             raise ValueError("Bitget contract row omitted symbol/baseCoin/quoteCoin")
 
         price_end_step = _decimal(row, "priceEndStep")
-        price_place = _integer(row, "pricePlace")
+        price_place = _integer(row, "pricePlace", allow_zero=True)
         assert price_end_step is not None and price_place is not None
         tick_size = price_end_step.scaleb(-price_place)
         status = str(row.get("symbolStatus", "unknown"))
