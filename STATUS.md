@@ -11,7 +11,8 @@
 - MEXC contract-count to base-asset quantity normalization.
 - Fail-closed cumulative round-trip profitability gate with explicit entry/exit fees, mid-relative VWAP shortfall, signed funding, transfer fees, capital opportunity cost, execution delay, capital lockup, cancel/replace costs, legging risk, emergency-exit reserve, model-uncertainty reserve and other costs.
 - The gate requires an out-of-sample-validated probability-weighted forecast with model/holdout IDs, calibration observation count, profitable and adverse scenarios, and scenario probabilities summing to one. It enforces 15-second local book-receipt age and 10-second clock-corrected source-timestamp skew. Expected net profit must strictly exceed the configured hurdle.
-- Unit tests cover probability-weighted forecasts, adverse scenarios, unvalidated-model rejection, fill-side slippage, two-leg fee accounting, funding direction, delay/capital/cancel-replace costs, matched exit quantities and sides, hurdle equality, stale books and excessive timestamp skew.
+- Append-only paper entry ledger accepts only a validated `AuthorizedPairEntry`, persists the model/holdout, scenario, two-leg fill and complete friction audit, rejects duplicate IDs and a second concurrent open spread, and restores open entries after restart. It has no exchange connectivity.
+- Unit tests cover authorized ledger persistence/restart and rejection of raw fills, alongside probability-weighted forecasts, adverse scenarios, unvalidated-model rejection, fill-side slippage, two-leg fee accounting, funding direction, delay/capital/cancel-replace costs, matched exit quantities and sides, hurdle equality, stale books and excessive timestamp skew.
 - GitHub Actions workflows for tests, full-universe inventory audit, BBO capture and depth capture.
 
 ## Latest verified inventory audit
@@ -28,7 +29,7 @@
 - These short capture windows prove connectivity and coverage, not persistent local-book reconstruction, realistic historical fills or profitability.
 
 ## Not yet completed
-- A complete paper-trade state machine that invokes the new profitability gate before recording any simulated fill.
+- Paper exit/close events, realized PnL/funding reconciliation and capital-transfer state transitions; the current ledger safely books authorized entries but does not yet close or recycle positions.
 - Long-duration repeated collection and capture-gap monitoring across the common universe.
 - Persistent incremental order-book reconstruction with sequence/version continuity, snapshot recovery and reconnect-gap detection.
 - Empirically calibrated liquidity, turnover, target-notional depth and fee assumptions.
@@ -38,7 +39,7 @@
 - Historical backtest with independent chronological holdout, restart-safe paper ledger and equity/drawdown reports.
 
 ## Critical limitation
-The new profitability gate is a tested authorization primitive, not yet integrated into a complete paper portfolio or event-driven simulator. No validated forecast model currently exists, so no opportunity can yet be authorized through a production research workflow. No profitability claim is established. The current depth collector stores repeated full-depth snapshots and does not reconstruct a sequence-verified persistent book.
+The profitability gate is now enforced at the paper-entry ledger boundary: raw modeled fills cannot be booked. The ledger currently supports authorized entry persistence only, not a complete close/reopen portfolio lifecycle. No validated forecast model currently exists, so no opportunity can yet be authorized through a production research workflow. No profitability claim is established. The current depth collector stores repeated full-depth snapshots and does not reconstruct a sequence-verified persistent book.
 
 ## Safety boundary
 Public unauthenticated market-data endpoints only. No trading credentials, private endpoints, real orders, deposits, withdrawals or external bot control are implemented.
