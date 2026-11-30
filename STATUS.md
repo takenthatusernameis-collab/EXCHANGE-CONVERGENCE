@@ -18,7 +18,8 @@
 - GitHub Actions workflows for tests, full-universe audit, BBO capture and depth capture.
 
 ## Latest verified inventory audit
-- GitHub Actions tests and full inventory audit: passed on commit 452f0da934e6287188e044c5ad69c9e96211b462d.
+- GitHub Actions tests: passed on commit 152aafdee44e8a10e90f55e1377e6cb374f8b021.
+- Full inventory audit: passed on commit 452f0da934e6287188e044c5ad69c9e96211b462d.
 - Bitget USDT-FUTURES contract inventory: **902**; qualifying USDT-linear perpetuals: **902**.
 - MEXC broad contract inventory (/api/v1/contract/detail): **1,179**; qualifying USDT-linear perpetuals: **1,097**.
 - MEXC country-aware overlay (/api/v1/contract/detail/country): **702**; 477 broad-catalog symbols were absent from this overlay. No cause is assumed; it remains a separate dataset.
@@ -31,7 +32,8 @@
 ## Full-universe depth capture
 - An earlier full-universe run used the country-aware-only MEXC catalog and is not accepted as the final broader 511-contract capture result.
 - The current depth collector now queries the broad MEXC catalog and separately exports the country-aware overlay.
-- A fresh full-universe paired depth run using the broad common set is required after the latest adapter and capture changes.
+- Full-universe depth run using broad catalog: all 511 common contracts selected; Bitget acknowledged 511 subscriptions and emitted 439,333 snapshots. MEXC made 3,475 subscription requests across eight reconnects, but delivered no depth snapshots. The failure was traced to the collector not sending the MEXC-required ping while it was still subscribing (the warm-up took about 56 seconds). This run is classified as failed for paired coverage, despite the Bitget success.
+- The collector now sends a heartbeat every 15 seconds during subscription warm-up and counts MEXC's symbol-less subscription acknowledgements separately from per-symbol snapshot coverage. A corrected 511-contract run is queued; its success is not yet verified.
 - The previous five-contract smoke run (BTC, ETH, SOXL, XAU, EVAA) demonstrated public depth connectivity and unit normalization only. It is not full-universe coverage.
 - No sequence-verified persistent incremental book reconstruction yet.
 
