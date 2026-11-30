@@ -71,3 +71,21 @@ Public unauthenticated market-data endpoints only. No trading credentials, priva
 - Checkpoints are audit evidence, not trusted continuity anchors. Every scheduled run reacquires fresh exchange-native snapshots and rebuilds the books from a new sequence/version chain.
 - Workflow incremental-universe-capture.yml is scheduled every 15 minutes for a 10-minute capture and retains evidence artifacts for 90 days. GitHub scheduled execution is periodic and may be delayed; it is not a permanently resident daemon.
 - Deployment status: code, tests and schedule are present. Full-universe live operational acceptance remains pending until a run demonstrates the complete common intersection initialized and fresh on both venues, with paired observations and no terminal shard failures.
+
+
+## First full-universe live incremental attempts — 2026-12-01
+
+The first live runs exposed MEXC-specific operational limits; they are retained as failed evidence rather than described as successful deployment.
+
+- Run 46532623301 (10-minute capture): Bitget initialized 511/511 symbols and applied 2,690,903 incremental updates with zero reconnects or integrity failures. MEXC initialized 510 snapshots and received 718,522 updates, but had 285 REST snapshot responses with code 510, zero recorded pongs, 52 socket connections/reconnect attempts, and terminal subscription timeouts. Operational acceptance failed.
+- Run 46534096642 (3-minute push validation): Bitget initialized 511/511 and applied 838,950 updates, with 91 pongs and zero reconnects. MEXC initialized 457 snapshots, applied 500,931 updates and recorded 98 pongs, but 75 REST snapshot calls returned code 510; one shard encountered a stale lower version after the REST snapshot. Only 106 MEXC books remained valid at completion. Operational acceptance failed.
+- The second attempt showed that MEXC heartbeat messages were working, but REST snapshot rate pressure and delayed pre-snapshot WebSocket versions still needed correction.
+
+Corrections now in the current implementation:
+1. One independent MEXC heartbeat task sends a ping every 15 seconds throughout subscription and REST snapshot synchronization; the reader tracks pong receipt and fails the shard after a 45-second pong timeout.
+2. MEXC REST requests are serialized at 0.30-second minimum intervals (about 3.3 requests/second, below the official depth/depth_commits limit of 20 requests per 2 seconds). Application-level code-510 responses are retried with bounded backoff.
+3. Any MEXC update whose version is less than or equal to the REST snapshot version is treated as already represented by that snapshot, regardless of its local receive timestamp. Updates newer than the snapshot must still be contiguous.
+4. The documented MEXC 60-second idle-channel notice is recorded separately rather than automatically invalidating every symbol in a shard; actual socket termination, version gaps and freshness failures remain fail-closed.
+5. The next full-universe run uses a six-minute push validation window; the scheduled workflow remains ten minutes every 15 minutes.
+
+These fixes have unit coverage and must still pass live full-universe validation before the incremental service can be called operational.
