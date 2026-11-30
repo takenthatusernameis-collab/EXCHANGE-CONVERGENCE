@@ -109,3 +109,33 @@ def test_bitget_depth_parser_ignores_subscription_ack():
     assert event == "subscribe"
     assert symbol == "BTCUSDT"
     assert book is None
+
+
+def test_parse_bitget_depth_heartbeat_without_json_error():
+    event, symbol, book, raw = parse_bitget_books15(
+        "pong", received_timestamp_ms=1700000000120,
+        pair_by_symbol={"BTCUSDT": make_pair()},
+    )
+    assert event == "pong"
+    assert book is None
+
+
+def test_mexc_matching_engine_timestamp_takes_precedence_over_outer_timestamp():
+    pair = make_pair()
+    frame = {
+        "channel": "push.depth.full",
+        "symbol": "BTC_USDT",
+        "ts": 1700000000100,
+        "data": {
+            "cts": 1700000000090,
+            "asks": [[101, 2000, 3]],
+            "bids": [[100, 4000, 4]],
+            "version": 12345,
+        },
+    }
+    _, _, book, _ = parse_mexc_depth_full(
+        json.dumps(frame), received_timestamp_ms=1700000000120,
+        pair_by_symbol={"BTC_USDT": pair},
+    )
+    assert book is not None
+    assert book.exchange_timestamp_ms == 1700000000090
