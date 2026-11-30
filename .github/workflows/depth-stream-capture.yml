@@ -1,6 +1,12 @@
 name: depth-stream-capture
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - "src/exchange_convergence/depth_capture.py"
+      - "tests/test_depth_capture.py"
+      - ".github/workflows/depth-stream-capture.yml"
   workflow_dispatch:
     inputs:
       duration-seconds:
@@ -34,8 +40,8 @@ jobs:
         run: python -m pip install -e .
       - name: Capture public multi-level order books
         env:
-          DURATION_SECONDS: "${{ inputs.duration-seconds }}"
-          MAX_SYMBOLS: "${{ inputs.max-symbols }}"
+          DURATION_SECONDS: "${{ inputs.duration-seconds || '60' }}"
+          MAX_SYMBOLS: "${{ inputs.max-symbols || '5' }}"
         run: >-
           python -m exchange_convergence.depth_capture
           --output-dir depth-capture-output
