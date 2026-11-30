@@ -5,7 +5,9 @@ import pytest
 from exchange_convergence.execution import BookFill, build_marketable_pair_entry
 from exchange_convergence.models import BookLevel, Exchange, OrderBook, OrderSide
 from exchange_convergence.profitability import (
-    AuthorizedPairEntry,\n    FillCostInput,\n    authorize_pair_entry,
+    AuthorizedPairEntry,
+    FillCostInput,
+    authorize_pair_entry,
     TradeFriction,
     build_trade_friction,
     evaluate_profitability,
