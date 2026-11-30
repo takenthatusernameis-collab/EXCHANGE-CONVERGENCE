@@ -370,6 +370,10 @@ async def _mexc_shard(
                         if text == "ping":
                             await websocket.send("pong")
                             continue
+                        if text == "pong":
+                            last_pong = loop.time()
+                            metrics["pongs"] += 1
+                            continue
                         try:
                             heartbeat = json.loads(text)
                         except json.JSONDecodeError:
