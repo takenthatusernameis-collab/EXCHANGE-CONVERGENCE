@@ -770,6 +770,22 @@ async def _consume_mexc_symbol_tickers(
             )
 
 
+async def _mexc_ticker_heartbeat(
+    websocket: Any,
+    *,
+    state: CaptureState,
+    deadline: float,
+) -> None:
+    """Keep the MEXC futures socket alive for the entire capture window."""
+    loop = asyncio.get_running_loop()
+    while loop.time() < deadline:
+        await asyncio.sleep(min(15.0, max(0.0, deadline - loop.time())))
+        if loop.time() >= deadline:
+            return
+        await websocket.send('{"method":"ping"}')
+        state.stats["mexc_heartbeat_pings"] += 1
+
+
 async def _run_mexc_symbol_tickers(
     *,
     state: CaptureState,
@@ -783,6 +799,7 @@ async def _run_mexc_symbol_tickers(
 
     while loop.time() < deadline:
         reader_task: asyncio.Task[None] | None = None
+        heartbeat_task: asyncio.Task[None] | None = None
         try:
             async with connect(
                 MEXC_WS_URL,
@@ -802,11 +819,16 @@ async def _run_mexc_symbol_tickers(
                         connection_id=connection_id,
                     )
                 )
-                # MEXC disconnects a futures socket if it receives no ping
-                # within one minute. Subscribe at a conservative 110ms pace,
-                # keep the reader draining acknowledgements/data concurrently,
-                # and send heartbeats every 15 seconds during warm-up.
-                next_ping = loop.time() + 15.0
+                heartbeat_task = asyncio.create_task(
+                    _mexc_ticker_heartbeat(
+                        websocket,
+                        state=state,
+                        deadline=deadline,
+                    )
+                )
+                # Keep the reader draining acknowledgements/data while the
+                # subscription loop runs. Heartbeats continue independently
+                # throughout warm-up and the full collection window.
                 for symbol in symbols:
                     if loop.time() >= deadline:
                         break
@@ -822,13 +844,7 @@ async def _run_mexc_symbol_tickers(
                         state.stats.get("mexc_symbol_subscription_requests", 0) + 1
                     )
                     await asyncio.sleep(0.11)
-                    if loop.time() >= next_ping:
-                        await websocket.send('{"method":"ping"}')
-                        state.stats["mexc_heartbeat_pings"] = (
-                            state.stats.get("mexc_heartbeat_pings", 0) + 1
-                        )
-                        next_ping = loop.time() + 15.0
-                await reader_task
+                await asyncio.gather(reader_task, heartbeat_task)
         except asyncio.CancelledError:
             raise
         except Exception as exc:
@@ -844,9 +860,14 @@ async def _run_mexc_symbol_tickers(
             await asyncio.sleep(min(backoff, max(0.0, deadline - loop.time())))
             backoff = min(backoff * 2, 15.0)
         finally:
-            if reader_task is not None and not reader_task.done():
-                reader_task.cancel()
-                await asyncio.gather(reader_task, return_exceptions=True)
+            pending_tasks = [
+                task for task in (reader_task, heartbeat_task)
+                if task is not None and not task.done()
+            ]
+            for task in pending_tasks:
+                task.cancel()
+            if pending_tasks:
+                await asyncio.gather(*pending_tasks, return_exceptions=True)
 
 
 
