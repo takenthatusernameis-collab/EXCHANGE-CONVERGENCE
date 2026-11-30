@@ -207,9 +207,15 @@ async def _run_mexc(
                         next_ping = loop.time() + 15
                     continue
                 assert frame.version is not None and book.last_version is not None
-                if frame.version <= book.last_version:
+                if (
+                    frame.received_timestamp_ms <= snapshot_received_ms
+                    and snapshot.version is not None
+                    and frame.version <= snapshot.version
+                ):
                     buffered_ignored_as_pre_snapshot += 1
                     continue
+                # Every other event must be the exact next version. A duplicate
+                # arriving after snapshot completion is not silently discarded.
                 frame.apply_to(book)
                 updates += 1
                 if frame.received_timestamp_ms <= snapshot_received_ms:
