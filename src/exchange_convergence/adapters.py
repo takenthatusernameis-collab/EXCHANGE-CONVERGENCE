@@ -313,47 +313,73 @@ def _rows_from_tickers(payload: Any, exchange: Exchange) -> list[dict[str, Any]]
     return rows
 
 
-def parse_bitget_tickers(payload: Any, received_timestamp_ms: int) -> dict[str, TickerSnapshot]:
+def parse_bitget_tickers(
+    payload: Any,
+    received_timestamp_ms: int,
+    issues: list[dict[str, str]] | None = None,
+) -> dict[str, TickerSnapshot]:
     result: dict[str, TickerSnapshot] = {}
     for row in _rows_from_tickers(payload, Exchange.BITGET):
         symbol = str(row.get("symbol", ""))
-        if not symbol:
-            continue
-        bid_qty = _decimal(row, "bidSz", required=False)
-        ask_qty = _decimal(row, "askSz", required=False)
-        ticker = TickerSnapshot(
-            exchange=Exchange.BITGET,
-            symbol=symbol,
-            bid=_decimal(row, "bidPr"),
-            ask=_decimal(row, "askPr"),
-            last=_decimal(row, "lastPr", required=False),
-            turnover_24h_usdt=_decimal(row, "quoteVolume"),
-            timestamp_ms=_integer(row, "ts"),
-            received_timestamp_ms=received_timestamp_ms,
-            bid_qty_native=bid_qty,
-            ask_qty_native=ask_qty,
-        )
-        result[symbol] = ticker
+        try:
+            if not symbol:
+                raise ValueError("ticker row omitted symbol")
+            bid_qty = _decimal(row, "bidSz", required=False)
+            ask_qty = _decimal(row, "askSz", required=False)
+            ticker = TickerSnapshot(
+                exchange=Exchange.BITGET,
+                symbol=symbol,
+                bid=_decimal(row, "bidPr"),
+                ask=_decimal(row, "askPr"),
+                last=_decimal(row, "lastPr", required=False),
+                turnover_24h_usdt=_decimal(row, "quoteVolume"),
+                timestamp_ms=_integer(row, "ts"),
+                received_timestamp_ms=received_timestamp_ms,
+                bid_qty_native=bid_qty,
+                ask_qty_native=ask_qty,
+            )
+            result[symbol] = ticker
+        except (ValueError, TypeError) as exc:
+            if issues is not None:
+                issues.append({
+                    "exchange": "bitget",
+                    "symbol": symbol or "<missing>",
+                    "error": str(exc),
+                    "available_fields": ",".join(sorted(row)),
+                })
     return result
 
 
-def parse_mexc_tickers(payload: Any, received_timestamp_ms: int) -> dict[str, TickerSnapshot]:
+def parse_mexc_tickers(
+    payload: Any,
+    received_timestamp_ms: int,
+    issues: list[dict[str, str]] | None = None,
+) -> dict[str, TickerSnapshot]:
     result: dict[str, TickerSnapshot] = {}
     for row in _rows_from_tickers(payload, Exchange.MEXC):
         symbol = str(row.get("symbol", ""))
-        if not symbol:
-            continue
-        ticker = TickerSnapshot(
-            exchange=Exchange.MEXC,
-            symbol=symbol,
-            bid=_decimal(row, "bid1"),
-            ask=_decimal(row, "ask1"),
-            last=_decimal(row, "lastPrice", required=False),
-            turnover_24h_usdt=_decimal(row, "amount24"),
-            timestamp_ms=_integer(row, "timestamp"),
-            received_timestamp_ms=received_timestamp_ms,
-        )
-        result[symbol] = ticker
+        try:
+            if not symbol:
+                raise ValueError("ticker row omitted symbol")
+            ticker = TickerSnapshot(
+                exchange=Exchange.MEXC,
+                symbol=symbol,
+                bid=_decimal(row, "bid1"),
+                ask=_decimal(row, "ask1"),
+                last=_decimal(row, "lastPrice", required=False),
+                turnover_24h_usdt=_decimal(row, "amount24"),
+                timestamp_ms=_integer(row, "timestamp"),
+                received_timestamp_ms=received_timestamp_ms,
+            )
+            result[symbol] = ticker
+        except (ValueError, TypeError) as exc:
+            if issues is not None:
+                issues.append({
+                    "exchange": "mexc",
+                    "symbol": symbol or "<missing>",
+                    "error": str(exc),
+                    "available_fields": ",".join(sorted(row)),
+                })
     return result
 
 
