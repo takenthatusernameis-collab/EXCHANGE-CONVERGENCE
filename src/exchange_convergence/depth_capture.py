@@ -421,9 +421,13 @@ class DepthState:
         self.last_emitted_ms: dict[str, int] = {}
         self.per_symbol_stats: dict[str, dict[str, int]] = {}
         self.bitget_subscription_acks: set[str] = set()
-        self.mexc_subscription_acks: set[str] = set()
+        # MEXC's documented rs.sub.depth.full ACK is connection-level and
+        # does not carry a symbol; count ACK frames, do not misattribute them.
+        self.mexc_subscription_ack_frames = 0
+        self.mexc_subscription_error_frames = 0
         self.bitget_subscription_errors: set[str] = set()
         self.mexc_subscription_errors: set[str] = set()
+        self.per_symbol_capture_stats: dict[str, dict[str, int]] = {}
         self.bitget_pairs = {p.bitget.symbol: p for p in pairs}
         self.mexc_pairs = {p.mexc.symbol: p for p in pairs}
         self.latest: dict[tuple[Exchange, str], DepthSnapshot] = {}
@@ -457,20 +461,18 @@ class DepthState:
         key = f"{exchange.value}_{event}"
         self.stats[key] = self.stats.get(key, 0) + 1
 
-        if event in {"subscribe", "rs.sub.depth.full", "rs.sub.depth"} and symbol:
-            target = (
-                self.bitget_subscription_acks
-                if exchange is Exchange.BITGET
-                else self.mexc_subscription_acks
-            )
-            target.add(symbol)
-        if event in {"error", "rs.error"} and symbol:
-            target = (
-                self.bitget_subscription_errors
-                if exchange is Exchange.BITGET
-                else self.mexc_subscription_errors
-            )
-            target.add(symbol)
+        if exchange is Exchange.BITGET:
+            if event == "subscribe" and symbol:
+                self.bitget_subscription_acks.add(symbol)
+            if event in {"error", "rs.error"} and symbol:
+                self.bitget_subscription_errors.add(symbol)
+        else:
+            if event == "rs.sub.depth.full":
+                self.mexc_subscription_ack_frames += 1
+            if event == "rs.error":
+                self.mexc_subscription_error_frames += 1
+                if symbol:
+                    self.mexc_subscription_errors.add(symbol)
 
         if book is None:
             return
@@ -482,6 +484,22 @@ class DepthState:
         key = f"{exchange.value}_depth_snapshots"
         self.stats[key] = self.stats.get(key, 0) + 1
         self.latest[(exchange, symbol)] = book
+        pair = (
+            self.bitget_pairs.get(symbol)
+            if exchange is Exchange.BITGET
+            else self.mexc_pairs.get(symbol)
+        )
+        if pair is not None:
+            per_symbol = self.per_symbol_capture_stats.setdefault(
+                pair.base_asset,
+                {"bitget_depth_snapshots": 0, "mexc_depth_snapshots": 0},
+            )
+            key = (
+                "bitget_depth_snapshots"
+                if exchange is Exchange.BITGET
+                else "mexc_depth_snapshots"
+            )
+            per_symbol[key] += 1
 
     def emit_due(self, now_ms: int) -> None:
         """Emit at most one paired screening observation per asset per interval."""
@@ -619,15 +637,28 @@ class DepthState:
             },
             "selected_pair_count": len(self.pairs),
             "bitget_subscription_ack_count": len(self.bitget_subscription_acks),
-            "mexc_subscription_ack_count": len(self.mexc_subscription_acks),
+            "mexc_subscription_ack_frames": self.mexc_subscription_ack_frames,
+            "mexc_subscription_error_frames": self.mexc_subscription_error_frames,
+            "mexc_subscription_ack_scope": (
+                "MEXC rs.sub.depth.full ACK is not symbol-scoped in the documented response; "
+                "per-symbol depth snapshot reception is the coverage indicator"
+            ),
             "bitget_subscription_error_count": len(self.bitget_subscription_errors),
-            "mexc_subscription_error_count": len(self.mexc_subscription_errors),
-            "bitget_subscription_unconfirmed_symbols": sorted(
-                set(self.bitget_pairs) - self.bitget_subscription_acks
+            "mexc_subscription_error_symbols": sorted(self.mexc_subscription_errors),
+            "mexc_observed_depth_symbols": sorted(
+                base for base, values in self.per_symbol_capture_stats.items()
+                if values["mexc_depth_snapshots"] > 0
             ),
-            "mexc_subscription_unconfirmed_symbols": sorted(
-                set(self.mexc_pairs) - self.mexc_subscription_acks
+            "bitget_observed_depth_symbols": sorted(
+                base for base, values in self.per_symbol_capture_stats.items()
+                if values["bitget_depth_snapshots"] > 0
             ),
+            "paired_depth_capture_symbols": sorted(
+                base for base, values in self.per_symbol_capture_stats.items()
+                if values["bitget_depth_snapshots"] > 0
+                and values["mexc_depth_snapshots"] > 0
+            ),
+            "per_symbol_depth_snapshot_counts": self.per_symbol_capture_stats,
             "per_symbol_observations": self.per_symbol_stats,
         }
 
@@ -729,6 +760,10 @@ async def _run_mexc(
                 max_size=2**23,
                 compression=None,
             ) as websocket:
+                # The MEXC contract WS disconnects after 60s without a ping.
+                # Subscribing all common contracts at 110ms each takes about
+                # 56s; heartbeat pings must run during this subscription phase.
+                next_ping = loop.time() + 15
                 for symbol in symbols:
                     await websocket.send(json.dumps({
                         "method": "sub.depth.full",
@@ -738,7 +773,12 @@ async def _run_mexc(
                         state.stats.get("mexc_subscription_requests", 0) + 1
                     )
                     await asyncio.sleep(0.11)
-                next_ping = loop.time() + 15
+                    if loop.time() >= next_ping:
+                        await websocket.send('{"method":"ping"}')
+                        state.stats["mexc_heartbeat_pings"] = (
+                            state.stats.get("mexc_heartbeat_pings", 0) + 1
+                        )
+                        next_ping = loop.time() + 15
                 while loop.time() < deadline:
                     try:
                         timeout = min(
