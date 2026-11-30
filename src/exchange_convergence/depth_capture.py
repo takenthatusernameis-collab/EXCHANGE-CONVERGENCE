@@ -163,9 +163,11 @@ def _write_universe_files(
     *,
     bitget_contracts: tuple[Any, ...],
     mexc_contracts: tuple[Any, ...],
+    mexc_country_contracts: tuple[Any, ...],
     universe: UniverseBuild,
     selected: tuple[CommonContract, ...],
 ) -> None:
+    country_by_symbol = {spec.symbol: spec for spec in mexc_country_contracts}
     common_by_bitget = {p.bitget.symbol: p.mexc.symbol for p in universe.common}
     common_by_mexc = {p.mexc.symbol: p.bitget.symbol for p in universe.common}
     ambiguous = set(universe.ambiguous_keys)
@@ -174,7 +176,8 @@ def _write_universe_files(
         "is_perpetual", "is_linear", "quantity_unit", "contract_size_base",
         "min_order_qty_native", "qty_step_native", "min_notional_usdt",
         "tick_size", "maker_fee_rate", "taker_fee_rate", "status",
-        "api_trading_allowed", "qualified_usdt_linear_perpetual",
+        "api_trading_allowed", "country_overlay_present", "country_overlay_status",
+        "country_overlay_api_trading_allowed", "qualified_usdt_linear_perpetual",
         "common_counterpart_symbol", "qualification_or_matching_status",
     ]
     inventory_rows: list[dict[str, Any]] = []
@@ -199,6 +202,11 @@ def _write_universe_files(
             reason = "qualifies_on_this_venue_but_not_shared"
         else:
             reason = "shared_common_universe"
+        country_overlay = (
+            country_by_symbol.get(spec.symbol)
+            if spec.exchange is Exchange.MEXC
+            else None
+        )
         inventory_rows.append({
             "exchange": spec.exchange.value,
             "symbol": spec.symbol,
@@ -221,6 +229,15 @@ def _write_universe_files(
             "taker_fee_rate": str(spec.taker_fee_rate),
             "status": spec.status,
             "api_trading_allowed": spec.api_trading_allowed,
+            "country_overlay_present": country_overlay is not None,
+            "country_overlay_status": (
+                country_overlay.status if country_overlay is not None else ""
+            ),
+            "country_overlay_api_trading_allowed": (
+                country_overlay.api_trading_allowed
+                if country_overlay is not None
+                else ""
+            ),
             "qualified_usdt_linear_perpetual": qualifies,
             "common_counterpart_symbol": counterpart or "",
             "qualification_or_matching_status": reason,
@@ -231,6 +248,32 @@ def _write_universe_files(
         writer = csv.DictWriter(handle, fieldnames=fields)
         writer.writeheader()
         writer.writerows(inventory_rows)
+
+    country_rows = []
+    global_symbols = {spec.symbol for spec in mexc_contracts}
+    for spec in mexc_country_contracts:
+        country_rows.append({
+            "symbol": spec.symbol,
+            "base_asset": spec.base_asset,
+            "quote_asset": spec.quote_asset,
+            "settle_asset": spec.settle_asset,
+            "is_perpetual": spec.is_perpetual,
+            "is_linear": spec.is_linear,
+            "status": spec.status,
+            "api_trading_allowed": spec.api_trading_allowed,
+            "present_in_global_catalog": spec.symbol in global_symbols,
+        })
+    with (output_dir / "mexc_country_contract_inventory.csv").open(
+        "w", encoding="utf-8", newline=""
+    ) as handle:
+        country_fields = [
+            "symbol", "base_asset", "quote_asset", "settle_asset",
+            "is_perpetual", "is_linear", "status", "api_trading_allowed",
+            "present_in_global_catalog",
+        ]
+        writer = csv.DictWriter(handle, fieldnames=country_fields)
+        writer.writeheader()
+        writer.writerows(country_rows)
 
     selected_symbols = {p.bitget.symbol for p in selected}
     common_fields = [
@@ -758,6 +801,7 @@ async def run_depth_capture(
     bitget, mexc = BitgetPublicAdapter(), MexcPublicAdapter()
     bitget_contracts = bitget.contracts()
     mexc_contracts = mexc.contracts()
+    mexc_country_contracts = mexc.country_contracts()
     bitget_tickers, mexc_tickers = bitget.tickers(), mexc.tickers()
     universe = build_common_universe(bitget_contracts, mexc_contracts)
     bitget_clock = measure_clock_calibration(bitget, Exchange.BITGET)
@@ -787,6 +831,7 @@ async def run_depth_capture(
         output_dir,
         bitget_contracts=bitget_contracts,
         mexc_contracts=mexc_contracts,
+        mexc_country_contracts=mexc_country_contracts,
         universe=universe,
         selected=selected,
     )
@@ -843,6 +888,15 @@ async def run_depth_capture(
         "selection_mode": selection_mode,
         "bitget_exchange_contract_inventory_count": len(bitget_contracts),
         "mexc_exchange_contract_inventory_count": len(mexc_contracts),
+        "mexc_country_contract_overlay_count": len(mexc_country_contracts),
+        "mexc_global_catalog_symbols_not_returned_by_country_overlay_count": sum(
+            spec.symbol not in {item.symbol for item in mexc_country_contracts}
+            for spec in mexc_contracts
+        ),
+        "mexc_country_overlay_symbols_not_in_global_catalog_count": sum(
+            spec.symbol not in {item.symbol for item in mexc_contracts}
+            for spec in mexc_country_contracts
+        ),
         "bitget_qualifying_usdt_linear_perpetual_count": sum(
             _qualifies(spec) for spec in bitget_contracts
         ),
@@ -879,7 +933,8 @@ async def run_depth_capture(
     (output_dir / "README.txt").write_text(
         "Public depth capture outputs\n"
         "============================\n"
-        "venue_contract_inventory.csv: all returned venue contracts, qualification and counterpart status.\n"
+        "venue_contract_inventory.csv: global returned venue contracts, qualification, overlay status and counterpart.\n"
+        "mexc_country_contract_inventory.csv: separate country-aware MEXC catalog overlay.\n"
         "common_universe.csv: complete intersection of qualifying USDT-linear perpetuals.\n"
         "unmatched_and_ambiguous.csv: qualifying venue-only or ambiguous contracts.\n"
         "raw_depth_events.jsonl: raw public depth frames, subscription acknowledgements and errors.\n"
