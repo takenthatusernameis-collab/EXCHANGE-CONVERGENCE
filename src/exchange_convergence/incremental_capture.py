@@ -207,6 +207,7 @@ async def _bitget_shard(
     symbols: list[str],
     books: dict[str, IncrementalOrderBook],
     raw: JsonlGzipLog,
+    raw_frames: JsonlGzipLog | None,
     deadline: float,
     metrics: dict[str, Any],
     max_reconnects: int,
@@ -355,6 +356,7 @@ async def _mexc_shard(
     rest_semaphore: asyncio.Semaphore,
     subscribe_lock: asyncio.Lock,
     raw: JsonlGzipLog,
+    raw_frames: JsonlGzipLog | None,
     deadline: float,
     metrics: dict[str, Any],
     max_reconnects: int,
@@ -404,12 +406,13 @@ async def _mexc_shard(
                         if heartbeat.get("method") == "ping":
                             await websocket.send(json.dumps({"method": "pong"}))
                             continue
-                        raw.write({
-                            "exchange": "mexc",
-                            "shard": shard_id,
-                            "received_timestamp_ms": received,
-                            "raw_message": text,
-                        })
+                        if raw_frames is not None:
+                            raw_frames.write({
+                                "exchange": "mexc",
+                                "shard": shard_id,
+                                "received_timestamp_ms": received,
+                                "raw_message": text,
+                            })
                         try:
                             envelope = json.loads(text)
                         except json.JSONDecodeError:
@@ -827,6 +830,7 @@ async def run_capture(
     max_symbols: int = 0,
     shard_size: int = SHARD_SIZE,
     max_reconnects: int = 3,
+    record_raw_frames: bool = False,
 ) -> dict[str, Any]:
     if not 60 <= duration_seconds <= 1800:
         raise ValueError("duration_seconds must be between 60 and 1800")
@@ -836,7 +840,11 @@ async def run_capture(
         raise ValueError("max_symbols and max_reconnects cannot be negative")
 
     output_dir.mkdir(parents=True, exist_ok=True)
-    raw = JsonlGzipLog(output_dir / "raw_incremental_events.jsonl.gz")
+    raw = JsonlGzipLog(output_dir / "protocol_events.jsonl.gz")
+    raw_frames = (
+        JsonlGzipLog(output_dir / "raw_websocket_frames.jsonl.gz")
+        if record_raw_frames else None
+    )
     paired = JsonlGzipLog(output_dir / "paired_observations.jsonl.gz")
     started = _now_ms()
     _atomic_json(output_dir / "run_started.json", {
@@ -847,12 +855,13 @@ async def run_capture(
         "max_symbols": max_symbols,
         "shard_size": shard_size,
         "restart_policy": "fresh_exchange_snapshots_required_on_every_run",
+        "record_raw_frames": record_raw_frames,
     })
     bitget_adapter = BitgetPublicAdapter()
     mexc_adapter = MexcPublicAdapter(PublicRestClient(
         base_url="https://contract.mexc.com",
         timeout_seconds=10.0,
-        min_request_interval_seconds=0.30,
+        min_request_interval_seconds=0.11,
         max_retries=1,
     ))
     rest_semaphore = asyncio.Semaphore(8)
@@ -894,14 +903,14 @@ async def run_capture(
         tasks = [
             asyncio.create_task(_bitget_shard(
                 i, [item.bitget.symbol for item in shard], bitget_books,
-                raw, deadline, bitget_metrics[i], max_reconnects,
+                raw, raw_frames, deadline, bitget_metrics[i], max_reconnects,
             ))
             for i, shard in enumerate(bitget_shards)
         ]
         tasks.extend(
             asyncio.create_task(_mexc_shard(
                 i, shard, mexc_books, mexc_adapter, rest_semaphore, mexc_subscribe_lock,
-                raw, deadline, mexc_metrics[i], max_reconnects,
+                raw, raw_frames, deadline, mexc_metrics[i], max_reconnects,
             ))
             for i, shard in enumerate(mexc_shards)
         )
@@ -985,6 +994,11 @@ async def run_capture(
             "started_at_utc_ms": started,
             "completed_at_utc_ms": completed_at,
             "duration_seconds_requested": duration_seconds,
+            "record_raw_frames": record_raw_frames,
+            "event_journal_mode": (
+                "full_wire_frames_and_protocol_events"
+                if record_raw_frames else "protocol_events_only"
+            ),
             "github_run_id": os.getenv("GITHUB_RUN_ID"),
             "github_sha": os.getenv("GITHUB_SHA"),
             "universe": {
@@ -1110,6 +1124,8 @@ async def run_capture(
         return summary
     finally:
         raw.close()
+        if raw_frames is not None:
+            raw_frames.close()
         paired.close()
 
 
@@ -1121,6 +1137,11 @@ def main(argv: list[str] | None = None) -> int:
                         help="Diagnostic subset only; 0 means the complete common universe.")
     parser.add_argument("--shard-size", type=int, default=SHARD_SIZE)
     parser.add_argument("--max-reconnects", type=int, default=3)
+    parser.add_argument(
+        "--record-raw-frames",
+        action="store_true",
+        help="Persist every raw WebSocket frame; use for short diagnostic captures only.",
+    )
     args = parser.parse_args(argv)
     try:
         summary = asyncio.run(run_capture(
@@ -1129,6 +1150,7 @@ def main(argv: list[str] | None = None) -> int:
             max_symbols=args.max_symbols,
             shard_size=args.shard_size,
             max_reconnects=args.max_reconnects,
+            record_raw_frames=args.record_raw_frames,
         ))
     except Exception as exc:
         args.output_dir.mkdir(parents=True, exist_ok=True)
