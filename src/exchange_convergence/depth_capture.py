@@ -1,13 +1,9 @@
-"""Read-only synchronized multi-level order-book capture for Bitget and MEXC.
-
-Uses Bitget Classic v2 books15 full snapshots and MEXC full-depth WebSocket
-snapshots. This first depth collector deliberately avoids incremental book
-reconstruction; every accepted message must contain both bid and ask arrays.
-"""
+"""Read-only, low-frequency depth screening across the complete shared universe."""
 from __future__ import annotations
 
 import argparse
 import asyncio
+import csv
 import json
 import statistics
 import time
@@ -21,7 +17,7 @@ from websockets.asyncio.client import connect
 from .adapters import BitgetPublicAdapter, MexcPublicAdapter, PublicApiError
 from .models import Exchange, QuantityUnit, as_decimal
 from .stream_capture import ClockCalibration, measure_clock_calibration
-from .universe import CommonContract, build_common_universe
+from .universe import CommonContract, UniverseBuild, build_common_universe
 
 BITGET_WS_URL = "wss://ws.bitget.com/v2/ws/public"
 MEXC_WS_URL = "wss://contract.mexc.com/edge"
@@ -47,7 +43,9 @@ class DepthSnapshot:
     action: str
 
 
-def _levels(rows: Any, contract: CommonContract, exchange: Exchange) -> tuple[Level, ...]:
+def _levels(
+    rows: Any, contract: CommonContract, exchange: Exchange
+) -> tuple[Level, ...]:
     if not isinstance(rows, list) or not rows:
         raise ValueError(f"{exchange.value} depth side is empty or malformed")
     spec = contract.bitget if exchange is Exchange.BITGET else contract.mexc
@@ -135,8 +133,6 @@ def parse_mexc_depth_full(
     data = payload.get("data")
     if not isinstance(data, dict):
         raise ValueError("MEXC full-depth frame omitted data object")
-    # MEXC added cts as the matching-engine timestamp; prefer it to the
-    # outer stream-server timestamp when present.
     timestamp = data.get("cts") or data.get("timestamp") or payload.get("ts")
     if timestamp is None:
         raise ValueError("MEXC depth frame omitted timestamp")
@@ -153,16 +149,170 @@ def parse_mexc_depth_full(
     return "depth", symbol, snapshot, payload
 
 
+def _qualifies(spec: Any) -> bool:
+    return (
+        spec.is_perpetual
+        and spec.is_linear
+        and spec.quote_asset.upper() == "USDT"
+        and spec.settle_asset.upper() == "USDT"
+    )
+
+
+def _write_universe_files(
+    output_dir: Path,
+    *,
+    bitget_contracts: tuple[Any, ...],
+    mexc_contracts: tuple[Any, ...],
+    universe: UniverseBuild,
+    selected: tuple[CommonContract, ...],
+) -> None:
+    common_by_bitget = {p.bitget.symbol: p.mexc.symbol for p in universe.common}
+    common_by_mexc = {p.mexc.symbol: p.bitget.symbol for p in universe.common}
+    ambiguous = set(universe.ambiguous_keys)
+    fields = [
+        "exchange", "symbol", "base_asset", "quote_asset", "settle_asset",
+        "is_perpetual", "is_linear", "quantity_unit", "contract_size_base",
+        "min_order_qty_native", "qty_step_native", "min_notional_usdt",
+        "tick_size", "maker_fee_rate", "taker_fee_rate", "status",
+        "api_trading_allowed", "qualified_usdt_linear_perpetual",
+        "common_counterpart_symbol", "qualification_or_matching_status",
+    ]
+    inventory_rows: list[dict[str, Any]] = []
+    for spec in (*bitget_contracts, *mexc_contracts):
+        qualifies = _qualifies(spec)
+        counterpart = (
+            common_by_bitget.get(spec.symbol)
+            if spec.exchange is Exchange.BITGET
+            else common_by_mexc.get(spec.symbol)
+        )
+        if not spec.is_perpetual:
+            reason = "not_perpetual"
+        elif not spec.is_linear:
+            reason = "not_linear"
+        elif spec.quote_asset.upper() != "USDT":
+            reason = "quote_not_USDT"
+        elif spec.settle_asset.upper() != "USDT":
+            reason = "settlement_not_USDT"
+        elif spec.canonical_key in ambiguous:
+            reason = "ambiguous_identity_quarantined"
+        elif counterpart is None:
+            reason = "qualifies_on_this_venue_but_not_shared"
+        else:
+            reason = "shared_common_universe"
+        inventory_rows.append({
+            "exchange": spec.exchange.value,
+            "symbol": spec.symbol,
+            "base_asset": spec.base_asset,
+            "quote_asset": spec.quote_asset,
+            "settle_asset": spec.settle_asset,
+            "is_perpetual": spec.is_perpetual,
+            "is_linear": spec.is_linear,
+            "quantity_unit": spec.quantity_unit.value,
+            "contract_size_base": str(spec.contract_size_base),
+            "min_order_qty_native": str(spec.min_order_qty),
+            "qty_step_native": str(spec.qty_step),
+            "min_notional_usdt": (
+                str(spec.min_notional_usdt)
+                if spec.min_notional_usdt is not None
+                else ""
+            ),
+            "tick_size": str(spec.tick_size),
+            "maker_fee_rate": str(spec.maker_fee_rate),
+            "taker_fee_rate": str(spec.taker_fee_rate),
+            "status": spec.status,
+            "api_trading_allowed": spec.api_trading_allowed,
+            "qualified_usdt_linear_perpetual": qualifies,
+            "common_counterpart_symbol": counterpart or "",
+            "qualification_or_matching_status": reason,
+        })
+    with (output_dir / "venue_contract_inventory.csv").open(
+        "w", encoding="utf-8", newline=""
+    ) as handle:
+        writer = csv.DictWriter(handle, fieldnames=fields)
+        writer.writeheader()
+        writer.writerows(inventory_rows)
+
+    selected_symbols = {p.bitget.symbol for p in selected}
+    common_fields = [
+        "base_asset", "quote_asset", "settle_asset", "bitget_symbol",
+        "mexc_symbol", "bitget_status", "mexc_status",
+        "bitget_api_trading_allowed", "mexc_api_trading_allowed",
+        "selected_for_capture",
+    ]
+    with (output_dir / "common_universe.csv").open(
+        "w", encoding="utf-8", newline=""
+    ) as handle:
+        writer = csv.DictWriter(handle, fieldnames=common_fields)
+        writer.writeheader()
+        for pair in universe.common:
+            writer.writerow({
+                "base_asset": pair.base_asset,
+                "quote_asset": pair.quote_asset,
+                "settle_asset": pair.settle_asset,
+                "bitget_symbol": pair.bitget.symbol,
+                "mexc_symbol": pair.mexc.symbol,
+                "bitget_status": pair.bitget.status,
+                "mexc_status": pair.mexc.status,
+                "bitget_api_trading_allowed": pair.bitget.api_trading_allowed,
+                "mexc_api_trading_allowed": pair.mexc.api_trading_allowed,
+                "selected_for_capture": pair.bitget.symbol in selected_symbols,
+            })
+
+    unmatched_fields = [
+        "exchange", "symbol", "base_asset", "quote_asset", "settle_asset",
+        "status", "reason",
+    ]
+    unmatched_rows = []
+    for venue, rows in (
+        ("bitget", universe.unmatched_bitget),
+        ("mexc", universe.unmatched_mexc),
+    ):
+        for spec in rows:
+            unmatched_rows.append({
+                "exchange": venue,
+                "symbol": spec.symbol,
+                "base_asset": spec.base_asset,
+                "quote_asset": spec.quote_asset,
+                "settle_asset": spec.settle_asset,
+                "status": spec.status,
+                "reason": "qualifying perpetual has no unique matching contract on other venue",
+            })
+    for key in universe.ambiguous_keys:
+        unmatched_rows.append({
+            "exchange": "both",
+            "symbol": "",
+            "base_asset": key[0],
+            "quote_asset": key[1],
+            "settle_asset": key[2],
+            "status": "",
+            "reason": "ambiguous canonical identity; quarantined",
+        })
+    with (output_dir / "unmatched_and_ambiguous.csv").open(
+        "w", encoding="utf-8", newline=""
+    ) as handle:
+        writer = csv.DictWriter(handle, fieldnames=unmatched_fields)
+        writer.writeheader()
+        writer.writerows(unmatched_rows)
+
+
 class Jsonl:
-    def __init__(self, path: Path) -> None:
+    def __init__(self, path: Path, flush_every: int = 50) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
         self.handle = path.open("a", encoding="utf-8")
+        self.flush_every = flush_every
+        self.pending = 0
 
     def write(self, row: dict[str, Any]) -> None:
-        self.handle.write(json.dumps(row, separators=(",", ":"), default=str) + "\n")
-        self.handle.flush()
+        self.handle.write(
+            json.dumps(row, separators=(",", ":"), default=str) + "\n"
+        )
+        self.pending += 1
+        if self.pending >= self.flush_every:
+            self.handle.flush()
+            self.pending = 0
 
     def close(self) -> None:
+        self.handle.flush()
         self.handle.close()
 
 
@@ -174,17 +324,29 @@ def _serialize_book(book: DepthSnapshot) -> dict[str, Any]:
         "received_timestamp_ms": book.received_timestamp_ms,
         "sequence": book.sequence,
         "action": book.action,
-        "bids": [[str(x.price), str(x.quantity_native), str(x.quantity_base)] for x in book.bids],
-        "asks": [[str(x.price), str(x.quantity_native), str(x.quantity_base)] for x in book.asks],
+        "bids": [
+            [str(x.price), str(x.quantity_native), str(x.quantity_base)]
+            for x in book.bids
+        ],
+        "asks": [
+            [str(x.price), str(x.quantity_native), str(x.quantity_base)]
+            for x in book.asks
+        ],
     }
 
 
 def _book_valid(book: DepthSnapshot) -> bool:
     if not book.bids or not book.asks or book.bids[0].price >= book.asks[0].price:
         return False
-    if any(book.bids[i].price < book.bids[i + 1].price for i in range(len(book.bids) - 1)):
+    if any(
+        book.bids[i].price < book.bids[i + 1].price
+        for i in range(len(book.bids) - 1)
+    ):
         return False
-    if any(book.asks[i].price > book.asks[i + 1].price for i in range(len(book.asks) - 1)):
+    if any(
+        book.asks[i].price > book.asks[i + 1].price
+        for i in range(len(book.asks) - 1)
+    ):
         return False
     return True
 
@@ -200,14 +362,25 @@ class DepthState:
         mexc_clock: ClockCalibration,
         max_age_ms: int,
         max_skew_ms: int,
+        observation_interval_ms: int,
     ) -> None:
         self.pairs = pairs
         self.raw = raw
         self.snapshots = snapshots
         self.paired = paired
-        self.clocks = {Exchange.BITGET: bitget_clock, Exchange.MEXC: mexc_clock}
+        self.clocks = {
+            Exchange.BITGET: bitget_clock,
+            Exchange.MEXC: mexc_clock,
+        }
         self.max_age_ms = max_age_ms
         self.max_skew_ms = max_skew_ms
+        self.observation_interval_ms = observation_interval_ms
+        self.last_emitted_ms: dict[str, int] = {}
+        self.per_symbol_stats: dict[str, dict[str, int]] = {}
+        self.bitget_subscription_acks: set[str] = set()
+        self.mexc_subscription_acks: set[str] = set()
+        self.bitget_subscription_errors: set[str] = set()
+        self.mexc_subscription_errors: set[str] = set()
         self.bitget_pairs = {p.bitget.symbol: p for p in pairs}
         self.mexc_pairs = {p.mexc.symbol: p for p in pairs}
         self.latest: dict[tuple[Exchange, str], DepthSnapshot] = {}
@@ -215,186 +388,438 @@ class DepthState:
         self.age: dict[str, list[int]] = {"bitget": [], "mexc": []}
         self.skew: list[int] = []
 
-    def record(self, exchange: Exchange, event: str, symbol: str, received: int,
-               raw_message: str | bytes, book: DepthSnapshot | None, error: str | None = None) -> None:
-        raw_text = raw_message.decode("utf-8", errors="replace") if isinstance(raw_message, bytes) else raw_message
-        self.raw.write({"exchange": exchange.value, "event": event, "symbol": symbol,
-                        "received_timestamp_ms": received, "parse_error": error, "raw_message": raw_text})
+    def record(
+        self,
+        exchange: Exchange,
+        event: str,
+        symbol: str,
+        received: int,
+        raw_message: str | bytes,
+        book: DepthSnapshot | None,
+        error: str | None = None,
+    ) -> None:
+        raw_text = (
+            raw_message.decode("utf-8", errors="replace")
+            if isinstance(raw_message, bytes)
+            else raw_message
+        )
+        self.raw.write({
+            "exchange": exchange.value,
+            "event": event,
+            "symbol": symbol,
+            "received_timestamp_ms": received,
+            "parse_error": error,
+            "raw_message": raw_text,
+        })
         key = f"{exchange.value}_{event}"
         self.stats[key] = self.stats.get(key, 0) + 1
+
+        if event in {"subscribe", "rs.sub.depth.full", "rs.sub.depth"} and symbol:
+            target = (
+                self.bitget_subscription_acks
+                if exchange is Exchange.BITGET
+                else self.mexc_subscription_acks
+            )
+            target.add(symbol)
+        if event in {"error", "rs.error"} and symbol:
+            target = (
+                self.bitget_subscription_errors
+                if exchange is Exchange.BITGET
+                else self.mexc_subscription_errors
+            )
+            target.add(symbol)
+
         if book is None:
             return
         if not _book_valid(book):
-            self.stats[f"{exchange.value}_invalid_books"] = self.stats.get(f"{exchange.value}_invalid_books", 0) + 1
+            key = f"{exchange.value}_invalid_books"
+            self.stats[key] = self.stats.get(key, 0) + 1
             return
         self.snapshots.write(_serialize_book(book))
-        self.stats[f"{exchange.value}_depth_snapshots"] = self.stats.get(f"{exchange.value}_depth_snapshots", 0) + 1
+        key = f"{exchange.value}_depth_snapshots"
+        self.stats[key] = self.stats.get(key, 0) + 1
         self.latest[(exchange, symbol)] = book
-        pair = self.bitget_pairs.get(symbol) if exchange is Exchange.BITGET else self.mexc_pairs.get(symbol)
-        if pair is None:
-            return
-        b = self.latest.get((Exchange.BITGET, pair.bitget.symbol))
-        m = self.latest.get((Exchange.MEXC, pair.mexc.symbol))
-        if b is None or m is None:
-            return
-        b_event = self.clocks[Exchange.BITGET].to_local_time_ms(b.exchange_timestamp_ms)
-        m_event = self.clocks[Exchange.MEXC].to_local_time_ms(m.exchange_timestamp_ms)
-        b_age = b.received_timestamp_ms - b_event
-        m_age = m.received_timestamp_ms - m_event
-        skew = abs(b_event - m_event)
-        receive_skew = abs(b.received_timestamp_ms - m.received_timestamp_ms)
-        self.age["bitget"].append(b_age)
-        self.age["mexc"].append(m_age)
-        self.skew.append(skew)
-        reasons = []
-        if abs(b_age) > self.max_age_ms + self.clocks[Exchange.BITGET].uncertainty_ms:
-            reasons.append("bitget_quote_age")
-        if abs(m_age) > self.max_age_ms + self.clocks[Exchange.MEXC].uncertainty_ms:
-            reasons.append("mexc_quote_age")
-        if skew > self.max_skew_ms:
-            reasons.append("source_timestamp_skew")
-        mid_b = (b.bids[0].price + b.asks[0].price) / 2
-        mid_m = (m.bids[0].price + m.asks[0].price) / 2
-        signed_spread = Decimal(100) * (mid_b / mid_m).ln()
-        self.paired.write({
-            "observed_at_local_ms": received,
-            "base_asset": pair.base_asset,
-            "bitget_symbol": b.symbol,
-            "mexc_symbol": m.symbol,
-            "bitget_event_local_ms": b_event,
-            "mexc_event_local_ms": m_event,
-            "bitget_quote_age_ms": b_age,
-            "mexc_quote_age_ms": m_age,
-            "source_timestamp_skew_ms": skew,
-            "receive_timestamp_skew_ms": receive_skew,
-            "signed_log_mid_spread_pct": str(signed_spread),
-            "bitget_best_bid": str(b.bids[0].price),
-            "bitget_best_ask": str(b.asks[0].price),
-            "mexc_best_bid": str(m.bids[0].price),
-            "mexc_best_ask": str(m.asks[0].price),
-            "bitget_bid_depth_base_top15": str(sum(x.quantity_base for x in b.bids[:15])),
-            "bitget_ask_depth_base_top15": str(sum(x.quantity_base for x in b.asks[:15])),
-            "mexc_bid_depth_base_top20": str(sum(x.quantity_base for x in m.bids[:20])),
-            "mexc_ask_depth_base_top20": str(sum(x.quantity_base for x in m.asks[:20])),
-            "bitget_bid_depth_usdt_top15": str(sum(x.notional_usdt for x in b.bids[:15])),
-            "bitget_ask_depth_usdt_top15": str(sum(x.notional_usdt for x in b.asks[:15])),
-            "mexc_bid_depth_usdt_top20": str(sum(x.notional_usdt for x in m.bids[:20])),
-            "mexc_ask_depth_usdt_top20": str(sum(x.notional_usdt for x in m.asks[:20])),
-            "data_quality_pass": not reasons,
-            "data_quality_reasons": reasons,
-        })
-        self.stats["paired_depth_observations"] = self.stats.get("paired_depth_observations", 0) + 1
-        if not reasons:
-            self.stats["paired_depth_quality_pass"] = self.stats.get("paired_depth_quality_pass", 0) + 1
-        else:
-            self.stats["paired_depth_quality_fail"] = self.stats.get("paired_depth_quality_fail", 0) + 1
+
+    def emit_due(self, now_ms: int) -> None:
+        """Emit at most one paired screening observation per asset per interval."""
+        for pair in self.pairs:
+            base = pair.base_asset
+            previous = self.last_emitted_ms.get(base, 0)
+            if previous and now_ms - previous < self.observation_interval_ms:
+                continue
+            bitget = self.latest.get((Exchange.BITGET, pair.bitget.symbol))
+            mexc = self.latest.get((Exchange.MEXC, pair.mexc.symbol))
+            if bitget is None or mexc is None:
+                continue
+
+            bitget_clock = self.clocks[Exchange.BITGET]
+            mexc_clock = self.clocks[Exchange.MEXC]
+            bitget_event = bitget_clock.to_local_time_ms(
+                bitget.exchange_timestamp_ms
+            )
+            mexc_event = mexc_clock.to_local_time_ms(
+                mexc.exchange_timestamp_ms
+            )
+            # Age is calculated at observation time, not just at message receipt.
+            bitget_age = now_ms - bitget_event
+            mexc_age = now_ms - mexc_event
+            bitget_delivery_lag = bitget.received_timestamp_ms - bitget_event
+            mexc_delivery_lag = mexc.received_timestamp_ms - mexc_event
+            source_skew = abs(bitget_event - mexc_event)
+            receive_skew = abs(
+                bitget.received_timestamp_ms - mexc.received_timestamp_ms
+            )
+            self.age["bitget"].append(bitget_age)
+            self.age["mexc"].append(mexc_age)
+            self.skew.append(source_skew)
+
+            reasons: list[str] = []
+            if (
+                bitget_age > self.max_age_ms
+                or bitget_age < -bitget_clock.uncertainty_ms
+            ):
+                reasons.append("bitget_screening_book_age_outside_tolerance")
+            if (
+                mexc_age > self.max_age_ms
+                or mexc_age < -mexc_clock.uncertainty_ms
+            ):
+                reasons.append("mexc_screening_book_age_outside_tolerance")
+            if source_skew > self.max_skew_ms:
+                reasons.append("screening_pair_timestamp_skew_outside_tolerance")
+
+            bitget_mid = (bitget.bids[0].price + bitget.asks[0].price) / 2
+            mexc_mid = (mexc.bids[0].price + mexc.asks[0].price) / 2
+            spread = Decimal(100) * (bitget_mid / mexc_mid).ln()
+            self.paired.write({
+                "observed_at_local_ms": now_ms,
+                "base_asset": base,
+                "bitget_symbol": bitget.symbol,
+                "mexc_symbol": mexc.symbol,
+                "bitget_event_local_ms": bitget_event,
+                "mexc_event_local_ms": mexc_event,
+                "bitget_snapshot_received_ms": bitget.received_timestamp_ms,
+                "mexc_snapshot_received_ms": mexc.received_timestamp_ms,
+                "bitget_quote_age_ms": bitget_age,
+                "mexc_quote_age_ms": mexc_age,
+                "bitget_delivery_lag_ms": bitget_delivery_lag,
+                "mexc_delivery_lag_ms": mexc_delivery_lag,
+                "source_timestamp_skew_ms": source_skew,
+                "receive_timestamp_skew_ms": receive_skew,
+                "bitget_sequence": bitget.sequence,
+                "mexc_version": mexc.sequence,
+                "bitget_best_bid": str(bitget.bids[0].price),
+                "bitget_best_ask": str(bitget.asks[0].price),
+                "mexc_best_bid": str(mexc.bids[0].price),
+                "mexc_best_ask": str(mexc.asks[0].price),
+                "signed_log_mid_spread_pct": str(spread),
+                "bitget_bid_depth_base_top15": str(
+                    sum(x.quantity_base for x in bitget.bids[:15])
+                ),
+                "bitget_ask_depth_base_top15": str(
+                    sum(x.quantity_base for x in bitget.asks[:15])
+                ),
+                "mexc_bid_depth_base_top20": str(
+                    sum(x.quantity_base for x in mexc.bids[:20])
+                ),
+                "mexc_ask_depth_base_top20": str(
+                    sum(x.quantity_base for x in mexc.asks[:20])
+                ),
+                "bitget_bid_depth_usdt_top15": str(
+                    sum(x.notional_usdt for x in bitget.bids[:15])
+                ),
+                "bitget_ask_depth_usdt_top15": str(
+                    sum(x.notional_usdt for x in bitget.asks[:15])
+                ),
+                "mexc_bid_depth_usdt_top20": str(
+                    sum(x.notional_usdt for x in mexc.bids[:20])
+                ),
+                "mexc_ask_depth_usdt_top20": str(
+                    sum(x.notional_usdt for x in mexc.asks[:20])
+                ),
+                "data_quality_pass": not reasons,
+                "data_quality_reasons": reasons,
+            })
+            self.last_emitted_ms[base] = now_ms
+            stats = self.per_symbol_stats.setdefault(
+                base, {"observations": 0, "quality_pass": 0, "quality_fail": 0}
+            )
+            stats["observations"] += 1
+            stats["quality_pass" if not reasons else "quality_fail"] += 1
+            self.stats["paired_depth_observations"] = (
+                self.stats.get("paired_depth_observations", 0) + 1
+            )
+            stat_key = (
+                "paired_depth_quality_pass" if not reasons
+                else "paired_depth_quality_fail"
+            )
+            self.stats[stat_key] = self.stats.get(stat_key, 0) + 1
 
     def summary(self) -> dict[str, Any]:
         return {
             "stats": self.stats,
-            "median_bitget_quote_age_ms": statistics.median(self.age["bitget"]) if self.age["bitget"] else None,
-            "median_mexc_quote_age_ms": statistics.median(self.age["mexc"]) if self.age["mexc"] else None,
-            "median_source_timestamp_skew_ms": statistics.median(self.skew) if self.skew else None,
+            "median_bitget_book_age_ms": (
+                statistics.median(self.age["bitget"]) if self.age["bitget"] else None
+            ),
+            "median_mexc_book_age_ms": (
+                statistics.median(self.age["mexc"]) if self.age["mexc"] else None
+            ),
+            "median_source_timestamp_skew_ms": (
+                statistics.median(self.skew) if self.skew else None
+            ),
             "clock_calibrations": {
-                key.value: {"offset_ms": value.offset_ms, "rtt_ms": value.round_trip_ms,
-                            "uncertainty_ms": value.uncertainty_ms}
+                key.value: {
+                    "offset_ms": value.offset_ms,
+                    "rtt_ms": value.round_trip_ms,
+                    "uncertainty_ms": value.uncertainty_ms,
+                }
                 for key, value in self.clocks.items()
             },
+            "selected_pair_count": len(self.pairs),
+            "bitget_subscription_ack_count": len(self.bitget_subscription_acks),
+            "mexc_subscription_ack_count": len(self.mexc_subscription_acks),
+            "bitget_subscription_error_count": len(self.bitget_subscription_errors),
+            "mexc_subscription_error_count": len(self.mexc_subscription_errors),
+            "bitget_subscription_unconfirmed_symbols": sorted(
+                set(self.bitget_pairs) - self.bitget_subscription_acks
+            ),
+            "mexc_subscription_unconfirmed_symbols": sorted(
+                set(self.mexc_pairs) - self.mexc_subscription_acks
+            ),
+            "per_symbol_observations": self.per_symbol_stats,
         }
 
 
-async def _run_bitget(pairs: tuple[CommonContract, ...], state: DepthState, deadline: float) -> None:
-    symbols = [p.bitget.symbol for p in pairs]
-    while asyncio.get_running_loop().time() < deadline:
+def _chunks(items: list[str], size: int) -> list[list[str]]:
+    return [items[index:index + size] for index in range(0, len(items), size)]
+
+
+async def _run_bitget_batch(
+    symbols: list[str],
+    state: DepthState,
+    deadline: float,
+    connection_number: int,
+) -> None:
+    loop = asyncio.get_running_loop()
+    connection_id = f"bitget-depth-{connection_number}"
+    while loop.time() < deadline:
         try:
-            async with connect(BITGET_WS_URL, open_timeout=15, close_timeout=3,
-                               ping_interval=None, max_size=2**23, compression=None) as ws:
-                args = [{"instType": "USDT-FUTURES", "channel": "books15", "instId": s} for s in symbols]
-                await ws.send(json.dumps({"op": "subscribe", "args": args}, separators=(",", ":")))
-                next_ping = asyncio.get_running_loop().time() + 25
-                while asyncio.get_running_loop().time() < deadline:
+            async with connect(
+                BITGET_WS_URL,
+                open_timeout=15,
+                close_timeout=3,
+                ping_interval=None,
+                max_size=2**23,
+                compression=None,
+            ) as websocket:
+                args = [
+                    {
+                        "instType": "USDT-FUTURES",
+                        "channel": "books15",
+                        "instId": symbol,
+                    }
+                    for symbol in symbols
+                ]
+                await websocket.send(
+                    json.dumps({"op": "subscribe", "args": args}, separators=(",", ":"))
+                )
+                state.stats["bitget_subscription_requests"] = (
+                    state.stats.get("bitget_subscription_requests", 0) + len(symbols)
+                )
+                next_ping = loop.time() + 25
+                while loop.time() < deadline:
                     try:
-                        message = await asyncio.wait_for(ws.recv(), timeout=min(1, max(.05, next_ping - asyncio.get_running_loop().time())))
+                        timeout = min(
+                            1.0,
+                            max(0.05, next_ping - loop.time()),
+                            max(0.05, deadline - loop.time()),
+                        )
+                        message = await asyncio.wait_for(websocket.recv(), timeout=timeout)
                     except TimeoutError:
-                        if asyncio.get_running_loop().time() >= next_ping:
-                            await ws.send("ping")
-                            next_ping = asyncio.get_running_loop().time() + 25
+                        if loop.time() >= next_ping:
+                            await websocket.send("ping")
+                            next_ping = loop.time() + 25
                         continue
                     received = time.time_ns() // 1_000_000
                     try:
-                        event, symbol, book, raw = parse_bitget_books15(message, received_timestamp_ms=received, pair_by_symbol=state.bitget_pairs)
-                        state.record(Exchange.BITGET, event, symbol, received, message, book)
+                        event, symbol, book, _ = parse_bitget_books15(
+                            message,
+                            received_timestamp_ms=received,
+                            pair_by_symbol=state.bitget_pairs,
+                        )
+                        state.record(
+                            Exchange.BITGET, event, symbol, received, message, book
+                        )
                     except Exception as exc:
-                        state.record(Exchange.BITGET, "parse_error", "", received, message, None, f"{type(exc).__name__}: {exc}")
+                        state.record(
+                            Exchange.BITGET, "parse_error", "", received, message,
+                            None, f"{type(exc).__name__}: {exc}",
+                        )
         except asyncio.CancelledError:
             raise
         except Exception as exc:
-            state.stats["bitget_connection_errors"] = state.stats.get("bitget_connection_errors", 0) + 1
-            state.raw.write({"exchange": "bitget", "event": "connection_error", "error": str(exc)})
-            await asyncio.sleep(1)
+            state.stats["bitget_connection_errors"] = (
+                state.stats.get("bitget_connection_errors", 0) + 1
+            )
+            state.raw.write({
+                "exchange": "bitget",
+                "event": "connection_error",
+                "connection": connection_id,
+                "error": str(exc),
+            })
+            await asyncio.sleep(min(2.0, max(0.0, deadline - loop.time())))
 
 
-async def _run_mexc(pairs: tuple[CommonContract, ...], state: DepthState, deadline: float) -> None:
-    symbols = [p.mexc.symbol for p in pairs]
-    while asyncio.get_running_loop().time() < deadline:
+async def _run_mexc(
+    pairs: tuple[CommonContract, ...],
+    state: DepthState,
+    deadline: float,
+) -> None:
+    symbols = [pair.mexc.symbol for pair in pairs]
+    loop = asyncio.get_running_loop()
+    while loop.time() < deadline:
         try:
-            async with connect(MEXC_WS_URL, open_timeout=15, close_timeout=3,
-                               ping_interval=None, max_size=2**23, compression=None) as ws:
+            async with connect(
+                MEXC_WS_URL,
+                open_timeout=15,
+                close_timeout=3,
+                ping_interval=None,
+                max_size=2**23,
+                compression=None,
+            ) as websocket:
                 for symbol in symbols:
-                    await ws.send(json.dumps({"method": "sub.depth.full", "param": {"symbol": symbol, "limit": 20}},
-                                              separators=(",", ":")))
-                    await asyncio.sleep(.11)
-                next_ping = asyncio.get_running_loop().time() + 15
-                while asyncio.get_running_loop().time() < deadline:
+                    await websocket.send(json.dumps({
+                        "method": "sub.depth.full",
+                        "param": {"symbol": symbol, "limit": 20},
+                    }, separators=(",", ":")))
+                    state.stats["mexc_subscription_requests"] = (
+                        state.stats.get("mexc_subscription_requests", 0) + 1
+                    )
+                    await asyncio.sleep(0.11)
+                next_ping = loop.time() + 15
+                while loop.time() < deadline:
                     try:
-                        message = await asyncio.wait_for(ws.recv(), timeout=min(1, max(.05, next_ping - asyncio.get_running_loop().time())))
+                        timeout = min(
+                            1.0,
+                            max(0.05, next_ping - loop.time()),
+                            max(0.05, deadline - loop.time()),
+                        )
+                        message = await asyncio.wait_for(websocket.recv(), timeout=timeout)
                     except TimeoutError:
-                        if asyncio.get_running_loop().time() >= next_ping:
-                            await ws.send('{"method":"ping"}')
-                            next_ping = asyncio.get_running_loop().time() + 15
+                        if loop.time() >= next_ping:
+                            await websocket.send('{"method":"ping"}')
+                            next_ping = loop.time() + 15
                         continue
                     received = time.time_ns() // 1_000_000
                     try:
-                        event, symbol, book, raw = parse_mexc_depth_full(message, received_timestamp_ms=received, pair_by_symbol=state.mexc_pairs)
-                        state.record(Exchange.MEXC, event, symbol, received, message, book)
+                        event, symbol, book, _ = parse_mexc_depth_full(
+                            message,
+                            received_timestamp_ms=received,
+                            pair_by_symbol=state.mexc_pairs,
+                        )
+                        state.record(
+                            Exchange.MEXC, event, symbol, received, message, book
+                        )
                     except Exception as exc:
-                        state.record(Exchange.MEXC, "parse_error", "", received, message, None, f"{type(exc).__name__}: {exc}")
+                        state.record(
+                            Exchange.MEXC, "parse_error", "", received, message,
+                            None, f"{type(exc).__name__}: {exc}",
+                        )
         except asyncio.CancelledError:
             raise
         except Exception as exc:
-            state.stats["mexc_connection_errors"] = state.stats.get("mexc_connection_errors", 0) + 1
-            state.raw.write({"exchange": "mexc", "event": "connection_error", "error": str(exc)})
-            await asyncio.sleep(1)
+            state.stats["mexc_connection_errors"] = (
+                state.stats.get("mexc_connection_errors", 0) + 1
+            )
+            state.raw.write({
+                "exchange": "mexc",
+                "event": "connection_error",
+                "error": str(exc),
+            })
+            await asyncio.sleep(min(2.0, max(0.0, deadline - loop.time())))
 
 
-async def run_depth_capture(output_dir: Path, duration_seconds: int = 60,
-                            max_symbols: int = 10, max_age_ms: int = 1500,
-                            max_skew_ms: int = 1500) -> dict[str, Any]:
-    if duration_seconds < 10 or max_symbols < 1:
-        raise ValueError("duration_seconds must be >=10 and max_symbols >=1")
+async def run_depth_capture(
+    output_dir: Path,
+    duration_seconds: int = 300,
+    max_symbols: int = 0,
+    max_age_ms: int = 120_000,
+    max_skew_ms: int = 60_000,
+    observation_interval_ms: int = 60_000,
+) -> dict[str, Any]:
+    if duration_seconds < 10 or max_symbols < 0:
+        raise ValueError(
+            "duration_seconds must be >=10 and max_symbols must be 0 (all) or positive"
+        )
+    if min(max_age_ms, max_skew_ms) < 0 or observation_interval_ms < 1:
+        raise ValueError("screening tolerances must be non-negative and interval positive")
+
     output_dir.mkdir(parents=True, exist_ok=True)
     started = time.time_ns() // 1_000_000
     bitget, mexc = BitgetPublicAdapter(), MexcPublicAdapter()
-    b_contracts, m_contracts = bitget.contracts(), mexc.contracts()
-    b_tickers, m_tickers = bitget.tickers(), mexc.tickers()
-    universe = build_common_universe(b_contracts, m_contracts)
-    b_clock = measure_clock_calibration(bitget, Exchange.BITGET)
-    m_clock = measure_clock_calibration(mexc, Exchange.MEXC)
-    ranked = []
+    bitget_contracts = bitget.contracts()
+    mexc_contracts = mexc.contracts()
+    bitget_tickers, mexc_tickers = bitget.tickers(), mexc.tickers()
+    universe = build_common_universe(bitget_contracts, mexc_contracts)
+    bitget_clock = measure_clock_calibration(bitget, Exchange.BITGET)
+    mexc_clock = measure_clock_calibration(mexc, Exchange.MEXC)
+
+    ranked: list[tuple[Decimal, CommonContract]] = []
     for pair in universe.common:
-        bt = b_tickers.get(pair.bitget.symbol)
-        mt = m_tickers.get(pair.mexc.symbol)
-        if bt and mt:
-            ranked.append((min(bt.turnover_24h_usdt, mt.turnover_24h_usdt), pair))
-    ranked.sort(key=lambda x: x[0], reverse=True)
-    selected = tuple(pair for _, pair in ranked[:max_symbols])
+        bitget_ticker = bitget_tickers.get(pair.bitget.symbol)
+        mexc_ticker = mexc_tickers.get(pair.mexc.symbol)
+        if bitget_ticker is not None and mexc_ticker is not None:
+            ranked.append((
+                min(
+                    bitget_ticker.turnover_24h_usdt,
+                    mexc_ticker.turnover_24h_usdt,
+                ),
+                pair,
+            ))
+    ranked.sort(key=lambda item: item[0], reverse=True)
+    if max_symbols == 0:
+        selected = tuple(universe.common)
+        selection_mode = "all_shared_qualifying_contracts"
+    else:
+        selected = tuple(pair for _, pair in ranked[:max_symbols])
+        selection_mode = "explicit_diagnostic_top_n_by_weaker_venue_turnover"
+
+    _write_universe_files(
+        output_dir,
+        bitget_contracts=bitget_contracts,
+        mexc_contracts=mexc_contracts,
+        universe=universe,
+        selected=selected,
+    )
     raw = Jsonl(output_dir / "raw_depth_events.jsonl")
     snapshots = Jsonl(output_dir / "depth_snapshots.jsonl")
     paired = Jsonl(output_dir / "paired_depth_observations.jsonl")
-    state = DepthState(selected, raw, snapshots, paired, b_clock, m_clock, max_age_ms, max_skew_ms)
-    deadline = asyncio.get_running_loop().time() + duration_seconds
-    tasks = [asyncio.create_task(_run_bitget(selected, state, deadline)),
-             asyncio.create_task(_run_mexc(selected, state, deadline))]
+    state = DepthState(
+        selected, raw, snapshots, paired, bitget_clock, mexc_clock,
+        max_age_ms, max_skew_ms, observation_interval_ms,
+    )
+
+    # MEXC requires one full-depth subscription per contract; allow its
+    # conservative 110ms subscription pacing to finish before ending capture.
+    mexc_warmup_seconds = len(selected) * 0.11
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + duration_seconds + mexc_warmup_seconds
+    bitget_batches = _chunks([pair.bitget.symbol for pair in selected], 40)
+    tasks = [
+        asyncio.create_task(
+            _run_bitget_batch(batch, state, deadline, index)
+        )
+        for index, batch in enumerate(bitget_batches, start=1)
+    ]
+    tasks.append(asyncio.create_task(_run_mexc(selected, state, deadline)))
+
+    async def periodic_sampler() -> None:
+        next_sample = loop.time() + observation_interval_ms / 1000
+        while loop.time() < deadline:
+            await asyncio.sleep(max(0.0, next_sample - loop.time()))
+            state.emit_due(time.time_ns() // 1_000_000)
+            next_sample += observation_interval_ms / 1000
+
+    tasks.append(asyncio.create_task(periodic_sampler()))
     try:
         await asyncio.gather(*tasks)
     finally:
@@ -405,36 +830,96 @@ async def run_depth_capture(output_dir: Path, duration_seconds: int = 60,
         raw.close()
         snapshots.close()
         paired.close()
+
     completed = time.time_ns() // 1_000_000
     summary = {
         "started_at_utc_ms": started,
         "completed_at_utc_ms": completed,
         "elapsed_seconds": round((completed - started) / 1000, 3),
-        "data_scope": "public full-depth WebSocket snapshots; Bitget books15 and MEXC depth.full limit20",
+        "data_scope": (
+            "full returned USDT-linear perpetual inventory on each venue; "
+            "depth subscriptions only for the common intersection"
+        ),
+        "selection_mode": selection_mode,
+        "bitget_exchange_contract_inventory_count": len(bitget_contracts),
+        "mexc_exchange_contract_inventory_count": len(mexc_contracts),
+        "bitget_qualifying_usdt_linear_perpetual_count": sum(
+            _qualifies(spec) for spec in bitget_contracts
+        ),
+        "mexc_qualifying_usdt_linear_perpetual_count": sum(
+            _qualifies(spec) for spec in mexc_contracts
+        ),
         "common_universe_count": len(universe.common),
+        "unmatched_qualifying_bitget_count": len(universe.unmatched_bitget),
+        "unmatched_qualifying_mexc_count": len(universe.unmatched_mexc),
+        "ambiguous_common_identity_count": len(universe.ambiguous_keys),
         "selected_symbol_count": len(selected),
-        "selected_symbols": [p.base_asset for p in selected],
-        "max_quote_age_ms": max_age_ms,
-        "max_source_skew_ms": max_skew_ms,
+        "unselected_common_count": len(universe.common) - len(selected),
+        "selected_symbols": [pair.base_asset for pair in selected],
+        "bitget_connection_batch_count": len(bitget_batches),
+        "mexc_subscriptions_requested": len(selected),
+        "mexc_subscription_warmup_seconds": round(mexc_warmup_seconds, 2),
+        "screening_max_book_age_ms": max_age_ms,
+        "screening_max_source_timestamp_skew_ms": max_skew_ms,
+        "screening_observation_interval_ms": observation_interval_ms,
         **state.summary(),
-        "limitation": "Snapshot depth only; no order placement, no simulated fills, no incremental MEXC book reconstruction.",
+        "execution_freshness_rule": (
+            "screening tolerances do not authorize a simulated fill; "
+            "execution must use a separately refreshed paired executable-book snapshot"
+        ),
+        "limitation": (
+            "Full-depth snapshots only. No incremental book reconstruction, "
+            "sequence continuity enforcement or simulated fills are implemented yet."
+        ),
     }
-    (output_dir / "summary.json").write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
+    (output_dir / "summary.json").write_text(
+        json.dumps(summary, indent=2) + "\n",
+        encoding="utf-8",
+    )
+    (output_dir / "README.txt").write_text(
+        "Public depth capture outputs\n"
+        "============================\n"
+        "venue_contract_inventory.csv: all returned venue contracts, qualification and counterpart status.\n"
+        "common_universe.csv: complete intersection of qualifying USDT-linear perpetuals.\n"
+        "unmatched_and_ambiguous.csv: qualifying venue-only or ambiguous contracts.\n"
+        "raw_depth_events.jsonl: raw public depth frames, subscription acknowledgements and errors.\n"
+        "depth_snapshots.jsonl: parsed full-depth snapshots with native and normalized quantities.\n"
+        "paired_depth_observations.jsonl: at-most-once-per-interval paired screening observations.\n"
+        "summary.json: complete inventory, subscription, coverage and quality counts.\n\n"
+        "Default selection captures every contract in common_universe.csv. Set --max-symbols only\n"
+        "for an explicitly diagnostic top-N run. Screening freshness tolerances are 120 seconds\n"
+        "for quote/book age and 60 seconds for cross-venue source timestamp skew. These are not\n"
+        "execution fill tolerances. No trading credentials, private endpoints or orders are used.\n",
+        encoding="utf-8",
+    )
     return summary
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output-dir", type=Path, default=Path("depth-capture-output"))
-    parser.add_argument("--duration-seconds", type=int, default=60)
-    parser.add_argument("--max-symbols", type=int, default=5)
-    parser.add_argument("--max-quote-age-ms", type=int, default=1500)
-    parser.add_argument("--max-source-skew-ms", type=int, default=1500)
+    parser.add_argument("--duration-seconds", type=int, default=300)
+    parser.add_argument(
+        "--max-symbols",
+        type=int,
+        default=0,
+        help="0 captures all shared qualifying contracts; positive values enable diagnostic top-N",
+    )
+    parser.add_argument("--max-quote-age-ms", type=int, default=120_000)
+    parser.add_argument("--max-source-skew-ms", type=int, default=60_000)
+    parser.add_argument("--observation-interval-seconds", type=int, default=60)
     args = parser.parse_args(argv)
     try:
-        summary = asyncio.run(run_depth_capture(args.output_dir, args.duration_seconds,
-                                                args.max_symbols, args.max_quote_age_ms,
-                                                args.max_source_skew_ms))
+        summary = asyncio.run(
+            run_depth_capture(
+                args.output_dir,
+                args.duration_seconds,
+                args.max_symbols,
+                args.max_quote_age_ms,
+                args.max_source_skew_ms,
+                args.observation_interval_seconds * 1000,
+            )
+        )
     except (PublicApiError, ValueError, OSError, TimeoutError) as exc:
         print(f"DEPTH_CAPTURE_FAILED: {type(exc).__name__}: {exc}")
         return 1
