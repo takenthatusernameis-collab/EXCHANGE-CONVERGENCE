@@ -7,8 +7,10 @@ from types import SimpleNamespace
 
 import pytest
 
+from exchange_convergence.depth_protocols import BookFrame
 from exchange_convergence.incremental_capture import (
     JsonlGzipLog,
+    _buffer_mexc_frame_until_snapshot,
     _book_flags,
     _checkpoint,
     _chunks,
@@ -135,3 +137,24 @@ def test_mexc_idle_channel_notice_is_classified_without_disconnecting_shard():
         "more than 60 seconds no response, close the channel"
     )
     assert not _is_mexc_idle_channel_timeout("Contract doesn't exist!")
+
+
+
+def test_mexc_deltas_are_buffered_until_their_symbol_snapshot_is_ready():
+    frame = BookFrame(
+        exchange=Exchange.MEXC,
+        symbol="BTC_USDT",
+        action="update",
+        bids=(("100", "1"),),
+        asks=(),
+        timestamp_ms=1_800_000_000_000,
+        received_timestamp_ms=1_800_000_000_001,
+        version=201,
+    )
+    snapshots = {}
+    pending = {}
+    assert not _buffer_mexc_frame_until_snapshot(frame, snapshots, pending)
+    assert pending == {"BTC_USDT": [frame]}
+    snapshots["BTC_USDT"] = 200
+    assert _buffer_mexc_frame_until_snapshot(frame, snapshots, pending)
+    assert pending == {"BTC_USDT": [frame]}
