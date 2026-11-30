@@ -13,12 +13,25 @@ portfolio:
   initial_capital_usdt: null # Set only after the user specifies the desired research capital.
 
 universe:
+  source_inventory: complete_per_venue_usdt_futures_catalog
   required_quote_asset: USDT
   required_settlement_asset: USDT
   required_contract_type: perpetual
   required_structure: linear
-  starting_universe: complete_common_universe
-  preserve_excluded_rows: true
+  inventory_per_exchange_before_matching: true
+  starting_universe: full_intersection_of_qualifying_perpetuals
+  symbol_suffix_matching_only: false
+  preserve_unmatched_ambiguous_and_inactive_rows: true
+  top_n_universe_cutoff: null
+
+screening:
+  strategy_frequency: low_frequency_convergence
+  observation_interval_seconds: 60
+  max_screening_book_age_seconds: 120
+  max_cross_venue_source_timestamp_skew_seconds: 60
+  retain_failed_quality_observations_with_flags: true
+  stale_or_unchanged_book_is_not_removed_from_inventory: true
+  convergence_horizons: ["1h", "4h", "12h", "24h", "3d", "7d"]
 
 eligibility:
   min_turnover_24h_usdt_per_venue: null # Research parameter; calibrate, do not guess.
@@ -27,7 +40,7 @@ eligibility:
   min_depth_notional_usdt_per_venue: null # Must scale with target trade size.
 
 audit:
-  depth_sample_size: 0 # 0 = full common universe; positive values are diagnostic top-N only.
+  depth_sample_size: 0 # 0 disables diagnostic REST depth sampling; never truncates the universe.
   max_ticker_skew_ms: 60000
   max_book_age_ms: 120000
   max_book_skew_ms: 60000
@@ -37,7 +50,11 @@ signals:
   signed_spread: "100 * ln(bitget_mid / mexc_mid)"
   compare: [absolute_log_spread, rolling_zscore, historical_percentile]
   lookbacks: ["24h", "72h", "7d", "14d"]
+  convergence_horizons: ["1h", "4h", "12h", "24h", "3d", "7d"]
   use_future_data: false
+  assume_instant_convergence: false
+  evaluate_partial_convergence: true
+  evaluate_adverse_divergence: true
 
 execution:
   default_fee_model: taker_conservative
@@ -45,11 +62,15 @@ execution:
   partial_fill_support: planned
   sequential_leg_risk: mandatory_in_model
   spread_and_slippage_double_counting: prohibited
+  execution_book_max_age_ms: 15000
+  execution_pair_timestamp_skew_ms: 10000
+  execution_snapshot_required_before_simulated_fill: true
 
 backtest:
   independent_holdout_required: true
   historical_mexc_depth_claimed_available: false
   forward_paired_orderbook_capture_required_for_execution_validation: true
+  convergence_horizons_must_be_compared: true
 
 paper:
   public_market_data_only: true
