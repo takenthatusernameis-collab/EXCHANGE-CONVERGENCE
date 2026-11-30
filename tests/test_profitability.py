@@ -7,6 +7,7 @@ from exchange_convergence.models import BookLevel, Exchange, OrderBook, OrderSid
 from exchange_convergence.profitability import (
     AuthorizedPairEntry,
     ConvergenceForecast,
+    ForecastValidationEvidence,
     ForecastScenario,
     FillCostInput,
     authorize_pair_entry,
@@ -50,6 +51,20 @@ def make_friction(**overrides: D) -> TradeFriction:
     }
     values.update(overrides)
     return TradeFriction(**values)
+
+
+def validation_evidence(holdout_id: str, count: int) -> ForecastValidationEvidence:
+    return ForecastValidationEvidence(
+        holdout_id=holdout_id,
+        report_sha256="a" * 64,
+        training_data_end_ms=1_000,
+        holdout_start_ms=1_001,
+        holdout_end_ms=2_000,
+        validated_at_ms=2_001,
+        holdout_observation_count=count,
+        probability_calibration_error=D("0.05"),
+        maximum_calibration_error=D("0.10"),
+    )
 
 
 def test_buy_and_sell_execution_shortfall_is_measured_against_mid() -> None:
@@ -267,6 +282,7 @@ def make_forecast(expected_gross: D) -> ConvergenceForecast:
         holdout_id="test-holdout-2026-01",
         out_of_sample_validated=True,
         calibration_observation_count=100,
+        validation_evidence=validation_evidence("test-holdout-2026-01", 100),
         scenarios=(
             ForecastScenario(
                 "partial-convergence", D("0.5"), expected_gross * D("2") + D("20")
@@ -431,6 +447,7 @@ def test_forecast_uses_probability_weighted_convergence_and_adverse_scenarios() 
         holdout_id="holdout-2026-Q3",
         out_of_sample_validated=True,
         calibration_observation_count=250,
+        validation_evidence=validation_evidence("holdout-2026-Q3", 250),
         scenarios=(
             ForecastScenario("partial-convergence", D("0.75"), D("100")),
             ForecastScenario("adverse-divergence", D("0.25"), D("-20")),
@@ -447,6 +464,7 @@ def test_uncalibrated_forecast_cannot_authorize_trades() -> None:
             holdout_id="not-validated",
             out_of_sample_validated=False,
             calibration_observation_count=100,
+            validation_evidence=validation_evidence("not-validated", 100),
             scenarios=(
                 ForecastScenario("convergence", D("0.5"), D("100")),
                 ForecastScenario("adverse", D("0.5"), D("-50")),
@@ -462,6 +480,7 @@ def test_forecast_rejects_probabilities_that_do_not_sum_to_one() -> None:
             holdout_id="holdout-1",
             out_of_sample_validated=True,
             calibration_observation_count=100,
+            validation_evidence=validation_evidence("holdout-1", 100),
             scenarios=(
                 ForecastScenario("convergence", D("0.6"), D("100")),
                 ForecastScenario("adverse", D("0.3"), D("-50")),
@@ -478,6 +497,7 @@ def test_forecast_rejects_missing_adverse_loss_scenario() -> None:
             holdout_id="holdout-1",
             out_of_sample_validated=True,
             calibration_observation_count=100,
+            validation_evidence=validation_evidence("holdout-1", 100),
             scenarios=(
                 ForecastScenario("partial-convergence", D("0.5"), D("100")),
                 ForecastScenario("flat", D("0.5"), D("0")),
