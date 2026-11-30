@@ -15,7 +15,6 @@ import gzip
 import json
 import statistics
 import sys
-from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict
 from datetime import datetime, timezone
 from decimal import Decimal
@@ -96,6 +95,9 @@ def _ticker_row(
         ),
         "market_data_present_on_both_venues": b is not None and m is not None,
         "ticker_timestamp_skew_ms": "",
+        "ticker_receive_skew_ms": "",
+        "bitget_received_timestamp_ms": "",
+        "mexc_received_timestamp_ms": "",
         "bitget_turnover_24h_usdt": "",
         "mexc_turnover_24h_usdt": "",
         "weaker_venue_turnover_24h_usdt": "",
@@ -117,6 +119,7 @@ def _ticker_row(
         return row
 
     skew = abs(b.timestamp_ms - m.timestamp_ms)
+    receive_skew = abs(b.received_timestamp_ms - m.received_timestamp_ms)
     b_mid, m_mid = b.mid, m.mid
     spread = Decimal("100") * (b_mid / m_mid).ln()
     if spread > 0:
@@ -132,6 +135,9 @@ def _ticker_row(
     row.update(
         {
             "ticker_timestamp_skew_ms": skew,
+            "ticker_receive_skew_ms": receive_skew,
+            "bitget_received_timestamp_ms": b.received_timestamp_ms,
+            "mexc_received_timestamp_ms": m.received_timestamp_ms,
             "bitget_turnover_24h_usdt": _decimal_text(b.turnover_24h_usdt),
             "mexc_turnover_24h_usdt": _decimal_text(m.turnover_24h_usdt),
             "weaker_venue_turnover_24h_usdt": _decimal_text(
@@ -220,11 +226,11 @@ def run_audit(
     mexc_contracts = mexc.contracts()
     bitget_ticker_issues: list[dict[str, str]] = []
     mexc_ticker_issues: list[dict[str, str]] = []
-    with ThreadPoolExecutor(max_workers=2) as pool:
-        bitget_ticker_future = pool.submit(bitget.tickers, bitget_ticker_issues)
-        mexc_ticker_future = pool.submit(mexc.tickers, mexc_ticker_issues)
-        bitget_tickers = bitget_ticker_future.result()
-        mexc_tickers = mexc_ticker_future.result()
+    # Sequential calls were retained after a live comparison showed lower
+    # exchange-event timestamp skew than concurrent requests. Both receipt
+    # times and exchange timestamps are exported so this can be re-evaluated.
+    bitget_tickers = bitget.tickers(bitget_ticker_issues)
+    mexc_tickers = mexc.tickers(mexc_ticker_issues)
     ticker_parse_issues = bitget_ticker_issues + mexc_ticker_issues
 
     universe: UniverseBuild = build_common_universe(bitget_contracts, mexc_contracts)
@@ -292,6 +298,10 @@ def run_audit(
     depth_errors: list[dict[str, str]] = []
     depth_skews: list[int] = []
     valid_depth_pairs = 0
+    depth_bitget_quality_fail_count = 0
+    depth_mexc_quality_fail_count = 0
+    depth_skew_fail_count = 0
+    depth_receive_skews: list[int] = []
     depth_path = output_dir / "paired_depth.jsonl.gz"
     with gzip.open(depth_path, "wt", encoding="utf-8") as handle:
         for base in sample_bases:
@@ -312,23 +322,39 @@ def run_audit(
 
             pair_quality = "incomplete"
             if b_book is not None and m_book is not None:
+                quality_errors: list[str] = []
                 try:
                     b_book.validate(max_age_ms=max_book_age_ms)
+                except ValueError as exc:
+                    depth_bitget_quality_fail_count += 1
+                    quality_errors.append(f"Bitget book: {exc}")
+                try:
                     m_book.validate(max_age_ms=max_book_age_ms)
-                    skew = abs(
-                        b_book.exchange_timestamp_ms - m_book.exchange_timestamp_ms
+                except ValueError as exc:
+                    depth_mexc_quality_fail_count += 1
+                    quality_errors.append(f"MEXC book: {exc}")
+
+                skew = abs(
+                    b_book.exchange_timestamp_ms - m_book.exchange_timestamp_ms
+                )
+                receive_skew = abs(
+                    b_book.received_timestamp_ms - m_book.received_timestamp_ms
+                )
+                depth_skews.append(skew)
+                depth_receive_skews.append(receive_skew)
+                if skew > max_book_skew_ms:
+                    depth_skew_fail_count += 1
+                    quality_errors.append(
+                        f"cross-venue book timestamp skew {skew}ms exceeds "
+                        f"{max_book_skew_ms}ms"
                     )
-                    depth_skews.append(skew)
-                    if skew > max_book_skew_ms:
-                        raise ValueError(
-                            f"cross-venue book timestamp skew {skew}ms exceeds "
-                            f"{max_book_skew_ms}ms"
-                        )
+
+                if quality_errors:
+                    errors.extend(f"quality: {item}" for item in quality_errors)
+                    pair_quality = "failed_quality_gate"
+                else:
                     pair_quality = "pass"
                     valid_depth_pairs += 1
-                except ValueError as exc:
-                    errors.append(f"quality: {exc}")
-                    pair_quality = "failed_quality_gate"
 
             record = _book_record(
                 pair,
@@ -396,6 +422,11 @@ def run_audit(
         for row in snapshot_rows
         if row["ticker_timestamp_skew_ms"] != ""
     ]
+    ticker_receive_skews = [
+        int(row["ticker_receive_skew_ms"])
+        for row in snapshot_rows
+        if row["ticker_receive_skew_ms"] != ""
+    ]
     summary = {
         "started_at_utc": started_at,
         "completed_at_utc": _iso_utc(),
@@ -420,6 +451,9 @@ def run_audit(
         "ticker_skew_ms_median": (
             statistics.median(snapshot_skews) if snapshot_skews else None
         ),
+        "ticker_receive_skew_ms_median": (
+            statistics.median(ticker_receive_skews) if ticker_receive_skews else None
+        ),
         "depth_sample_selection": (
             "top common contracts by weaker-venue 24h turnover; diagnostic only"
         ),
@@ -430,6 +464,12 @@ def run_audit(
         "paired_depth_timestamp_skew_ms_median": (
             statistics.median(depth_skews) if depth_skews else None
         ),
+        "paired_depth_receive_skew_ms_median": (
+            statistics.median(depth_receive_skews) if depth_receive_skews else None
+        ),
+        "paired_depth_bitget_stale_count": depth_bitget_quality_fail_count,
+        "paired_depth_mexc_stale_count": depth_mexc_quality_fail_count,
+        "paired_depth_exchange_timestamp_skew_fail_count": depth_skew_fail_count,
         "max_ticker_skew_ms": max_ticker_skew_ms,
         "max_book_age_ms": max_book_age_ms,
         "max_book_skew_ms": max_book_skew_ms,
