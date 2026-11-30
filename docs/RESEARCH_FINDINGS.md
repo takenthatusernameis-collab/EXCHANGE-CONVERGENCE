@@ -37,7 +37,7 @@ A contract remains in the source inventory even when paused, offline, delivery-o
 
 ## Incremental order-book reconstruction protocol — verified 2026-11-30
 
-The current production capture path is still snapshot-only: Bitget Classic v2 `books15` and MEXC `sub.depth.full`. These streams are suitable for the verified screening capture above, but they do not produce a sequence-verified persistent local book. The incremental implementation must use Bitget UTA v3 `books` with `seq/pseq`, separately from the Classic v2 collector, and MEXC `sub.depth` with strict `version` continuity.
+The original production screening collector remains snapshot-only: Bitget Classic v2 books15 and MEXC sub.depth.full. A separate sharded live incremental pipeline has now been added in incremental_capture.py; it uses Bitget UTA v3 books with seq/pseq, separately from the Classic v2 collector, and MEXC sub.depth with strict version continuity. Full 511-contract live acceptance is still pending.
 
 ### Bitget: keep Classic v2 and UTA v3 as separate protocols
 
@@ -46,14 +46,14 @@ The current production capture path is still snapshot-only: Bitget Classic v2 `b
 - UTA v3 depth frames contain `seq` and `pseq`. The snapshot's `seq` must lie within the inclusive `[pseq, seq]` range of the first incremental update received after it. Thereafter, the previous update's `seq` must equal the next update's `pseq`, and `seq` must increase. A mismatch, reset, reconnect or uncertain ordering invalidates the book and requires a fresh WebSocket snapshot.
 - Bitget removed the depth `checksum` field from UTA `books`/related channels on 2026-05-19. The current UTA integrity mechanism is sequence continuity, not CRC32. Do not apply an older CRC32 implementation to the current UTA stream.
 - Do not seed a UTA sequence-verified book from an unrelated Classic v2 REST snapshot unless Bitget documents a shared sequence domain. Initialize from the UTA WebSocket snapshot itself; after reconnect, resubscribe and wait for a fresh snapshot before publication.
-- The current implementation keeps the existing Classic v2 snapshot collector intact. A separate UTA v3 incremental adapter and live canary are required before rollout.
+- The existing Classic v2 snapshot collector remains intact. The separate UTA v3 incremental capture service uses 40-symbol shards (below Bitget's official recommendation of fewer than 50 subscriptions per connection) and has a bounded reconnect policy.
 
 ### MEXC futures
 
 - The documented incremental channel is `sub.depth` / `push.depth`; `sub.depth.full` is the current snapshot-only collector channel.
 - The public REST `GET /api/v1/contract/depth/{symbol}` endpoint provides a full depth snapshot with a `version`. Incremental WebSocket events carry a version and absolute quantity at each price. A quantity of zero removes that price level.
 - MEXC's documented maintenance procedure requires each accepted incremental event's version to equal the previous accepted version plus one. A gap or discontinuity requires reinitialization; continuing to apply later updates would create an unverified book. The docs also describe `GET /api/v1/contract/depth_commits/{symbol}/{limit}` for recent versioned depth commits.
-- Reconnects, missing versions, malformed levels, crossed books or invalid snapshots must invalidate the affected symbol until a new snapshot/update chain has been established. A REST snapshot and WebSocket updates must be synchronized so updates received while the snapshot is in flight are buffered, sorted/filtered against its version, and applied only when continuity can be proven.
+- Reconnects, missing versions, malformed levels, crossed books or invalid snapshots invalidate the affected book. The live service buffers updates while REST snapshots are acquired, filters events already covered by the snapshot version, and applies only contiguous updates. A complete public depth_commits chain is used for recoverable gaps; otherwise the whole shard is invalidated and reinitialized.
 
 ### Cross-venue publication invariant
 
@@ -160,13 +160,31 @@ The tests cover snapshot initialization, Bitget first-update bridging and subseq
 1. **Protocol-boundary adapters:** completed as a tested first pass in `depth_protocols.py`; Bitget UTA v3 and MEXC live-frame compatibility is being checked by the single-symbol canary. Preserve raw decimal text, timestamps, `seq/pseq` or version, and native quantities. Treat subscription errors, unexpected channel names and malformed payloads as explicit failures.
 2. **Bitget live canary before broad rollout:** use the UTA v3 public endpoint `wss://ws.bitget.com/v3/ws/public` with `instType=usdt-futures/topic=books/symbol`; the previous v2 endpoint rejected this UTA subscription. The existing Classic v2 `books15` collector remains unchanged. Verified by run [46522772436](https://github.com/takenthatusernameis-collab/EXCHANGE-CONVERGENCE/actions/runs/46522772436): 1,149 Bitget updates over 60 seconds; final reconstructed best bid/ask matched the independent REST ticker exactly (0 bps on both sides).
 3. **MEXC snapshot synchronization:** the single-symbol canary subscribes to `sub.depth`, buffers events while fetching the REST depth snapshot, discards buffered events already covered by the snapshot version, and applies only contiguous versions. On a gap it requests public `depth_commits`, sorts and validates the exact missing version chain, and fails closed if any version is absent. In run [46522772436](https://github.com/takenthatusernameis-collab/EXCHANGE-CONVERGENCE/actions/runs/46522772436), it applied 39,808 MEXC updates and successfully bridged one missing version using one public depth commit. The final reconstructed BBO matched the independent REST ticker exactly (0 bps on both sides). This is canary-level recovery only; it is not yet a production recovery controller.
-4. **Per-symbol recovery controller:** invalidate immediately on disconnect, parse error, sequence/version gap, crossed book or stale state. Reconnect and reinitialize each affected symbol; never publish during recovery. Preserve raw frames and reason codes.
-5. **Durable journal and restart behavior:** append raw events and state transitions with receive timestamps, exchange timestamps, versions/sequences and recovery reasons. Checkpoints must include schema/version metadata and a digest. On restart, revalidate checkpoint integrity and resume only if continuity can be established; otherwise obtain a new snapshot. A journal is not proof of continuity if events were dropped before durable append.
-6. **Canary-to-universe rollout:** finish the single-symbol joint canary, then run a small diverse batch, then the full 511-contract intersection. Report per-venue/per-symbol initialized time, valid-update counts, sequence/version failures, reconnects, recovery duration, stale time, missing coverage and publication suppression.
+4. **Recovery controller:** implemented at shard granularity in incremental_capture.py. Disconnects and integrity failures invalidate every book in the affected shard, then reconnect and reacquire fresh snapshots. Per-symbol subscription errors and snapshot failures remain quarantined. Further work: per-symbol resubscription without restarting healthy symbols.
+5. **Journal and restart behavior:** implemented as per-run compressed raw JSONL journals, paired-observation JSONL, gzip checkpoints with schema metadata and SHA-256 manifests, plus run-start and heartbeat records. Scheduled runs intentionally cold-start from fresh exchange snapshots rather than resuming a possibly discontinuous checkpoint. Artifacts are retained for 90 days; indefinite external archival remains unconfigured.
+6. **Canary-to-universe rollout:** the sharded full-universe service is implemented with a 40-symbol batch size, per-shard reconnect and per-symbol reporting. The first successful live full-universe run must now be inspected before treating this as deployed. If it fails, reduce to a diverse small batch, correct protocol/rate-limit issues, then restore full-universe capture.
 7. **Independent BBO cross-check:** compare reconstructed best bid/ask with the separate ticker feed using aligned timestamps and explicit tolerances. Count missing, stale, crossed and discrepant frames; do not silently repair either source. Investigate discrepancies before marking a symbol validated.
 8. **Long-duration observation:** only after integrity and coverage gates pass, run repeated low-frequency paired observations for multiple days. Track capture gaps and coverage by symbol, venue and hour. Keep the 120s/60s screening limits separate from 15s/10s execution freshness requirements.
 9. **Research after data qualification:** build convergence event studies for 1h, 4h, 12h, 24h, 3d and 7d with chronological, untouched holdout periods. Include partial convergence, adverse divergence, fees, funding, executable VWAP, liquidity and capital/legging constraints. No strategy entry authorization until a forecast has passed the repository's existing out-of-sample validation gate.
 
 ### Explicit implementation boundary
 
-The current full-universe collector remains snapshot-only (`books15` on Bitget and `sub.depth.full` on MEXC). The new parsers, state machine and bounded single-symbol canary are separate diagnostic components; they have not been used to create paired observations. The next engineering step is to add robust reconnect handling and durable per-symbol state/event evidence, then validate a small diverse batch before a 511-contract rollout—not enable the state engine across 511 assets in one step.
+The original full-universe screening collector remains snapshot-only (books15 on Bitget and sub.depth.full on MEXC). A separate scheduled incremental service now creates paired observations and persists raw events/checkpoints. Its full-universe acceptance gate is strict: all common symbols must have fresh valid books on both venues at run completion, and any terminal shard errors fail the run. The first successful run and subsequent multi-day reliability evidence are still required.
+
+
+## Incremental capture deployment architecture — 2026-12-01
+
+The scheduled incremental service uses 40-symbol shards on both exchanges. This is below Bitget's official recommendation of fewer than 50 channel subscriptions per connection. The MEXC shard size is a conservative implementation choice, not a claimed exchange hard limit. See the Bitget UTA Quick Start (https://www.bitget.com/docs/uta/quick-start) and MEXC futures contract API (https://mexcdevelop.github.io/apidocs/contract_v1_en/).
+
+Each run:
+1. Rebuilds the complete public Bitget/MEXC contract intersection.
+2. Opens one Bitget UTA v3 and one MEXC incremental-depth socket per shard.
+3. Acquires Bitget native WebSocket snapshots and MEXC REST snapshots while buffering incoming MEXC deltas.
+4. Applies only contiguous Bitget seq/pseq and MEXC version updates.
+5. Uses MEXC public depth commits only when they provide the exact missing version chain.
+6. Invalidates and reconnects a whole shard on an unattributed integrity failure or socket disconnect.
+7. Emits one-minute paired screening observations only when both books are fresh and timestamp-compatible; failed rows are retained with reasons.
+8. Writes compressed raw events, paired observations, book checkpoints with SHA-256 manifests, health heartbeat and per-symbol status.
+9. Uploads all evidence as a GitHub Actions artifact retained for 90 days.
+
+A checkpoint is never used as a restart continuity anchor. Each scheduled run starts from fresh exchange snapshots. The schedule runs every 15 minutes with a 10-minute capture; GitHub Actions is periodic infrastructure, not an always-on daemon. Full 511-contract live acceptance and multi-day reliability are not yet claimed.
