@@ -82,6 +82,10 @@ class ConvergenceForecast:
             raise ValueError("calibration_observation_count must be positive")
         if len(self.scenarios) < 2:
             raise ValueError("at least two outcome scenarios are required")
+        if not any(s.gross_pnl_usdt > ZERO for s in self.scenarios):
+            raise ValueError("forecast must include a profitable convergence outcome")
+        if not any(s.gross_pnl_usdt < ZERO for s in self.scenarios):
+            raise ValueError("forecast must include an adverse-loss outcome")
         probability_sum = sum((s.probability for s in self.scenarios), ZERO)
         if abs(probability_sum - Decimal("1")) > Decimal("0.00000001"):
             raise ValueError("mutually exclusive scenario probabilities must sum to one")
