@@ -152,6 +152,16 @@ class PaperLedger:
                 "model_id": forecast.model_id,
                 "holdout_id": forecast.holdout_id,
                 "calibration_observation_count": forecast.calibration_observation_count,
+                "validation_evidence": {
+                    "report_sha256": forecast.validation_evidence.report_sha256,
+                    "training_data_end_ms": forecast.validation_evidence.training_data_end_ms,
+                    "holdout_start_ms": forecast.validation_evidence.holdout_start_ms,
+                    "holdout_end_ms": forecast.validation_evidence.holdout_end_ms,
+                    "validated_at_ms": forecast.validation_evidence.validated_at_ms,
+                    "holdout_observation_count": forecast.validation_evidence.holdout_observation_count,
+                    "probability_calibration_error": dec(forecast.validation_evidence.probability_calibration_error),
+                    "maximum_calibration_error": dec(forecast.validation_evidence.maximum_calibration_error),
+                },
                 "scenarios": [
                     {
                         "name": item.name,
