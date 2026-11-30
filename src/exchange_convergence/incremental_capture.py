@@ -290,11 +290,21 @@ async def _bitget_shard(
                         1
                     )
                     metrics["symbols_with_snapshot"].add(frame.symbol)
+                if heartbeat_task is not None:
+                    heartbeat_task.cancel()
+                    await asyncio.gather(heartbeat_task, return_exceptions=True)
+                    heartbeat_task = None
             metrics["shard_completed"] = True
             return
         except asyncio.CancelledError:
+            if heartbeat_task is not None:
+                heartbeat_task.cancel()
+                await asyncio.gather(heartbeat_task, return_exceptions=True)
             raise
         except Exception as exc:
+            if heartbeat_task is not None:
+                heartbeat_task.cancel()
+                await asyncio.gather(heartbeat_task, return_exceptions=True)
             metrics["reconnects"] += 1
             raw.write({
                 "exchange": "bitget",
