@@ -56,7 +56,7 @@ Public unauthenticated market-data endpoints only. No trading credentials, priva
 - Added `tests/test_orderbook.py` for Bitget snapshot bridging and sequence gaps, MEXC version gaps, absolute replacement, zero deletion, contract-size normalization, crossed/malformed/duplicate levels and snapshot recovery.
 - Added `depth_protocols.py` and `tests/test_depth_protocols.py` for strict Bitget UTA v3 `topic=books` snapshot/update parsing, Classic-vs-UTA schema rejection, MEXC `push.depth`, REST snapshot and `depth_commits` parsing, acknowledgement/heartbeat/error handling and native quantity field preservation.
 - Added `incremental_depth_canary.py` and `.github/workflows/incremental-depth-canary.yml`: a public-only, one-symbol diagnostic that buffers MEXC updates while taking a REST snapshot, validates contiguous versions, recovers a complete gap from public depth commits, and compares final local BBO to independent public REST tickers. The 60-second BTC canary passed on run `46522772436`.
-- Latest test run [46522772348](https://github.com/takenthatusernameis-collab/EXCHANGE-CONVERGENCE/actions/runs/46522772348) passed: **104 tests**.
+- Latest test run [46535119977](https://github.com/takenthatusernameis-collab/EXCHANGE-CONVERGENCE/actions/runs/46535119977) passed: **115 tests**.
 - **Not claimed:** no production integration of incremental feeds into the existing 511-contract collectors, no automatic reconnect controller, no durable book journal/checkpoint or restart recovery, no multi-symbol/full-universe incremental validation, and no profitability evidence.
 
 
