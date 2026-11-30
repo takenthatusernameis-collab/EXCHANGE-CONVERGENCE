@@ -11,7 +11,7 @@ The inventory pipeline has three outputs:
 2. The qualifying USDT-linear perpetual subset on each venue, retaining status and non-qualification reasons.
 3. The common intersection of qualifying contracts on both venues.
 
-The Bitget adapter queries its complete USDT-FUTURES product catalog. The MEXC adapter uses its current full contract-info endpoint, which returns contract data across product types. Non-USDT or non-linear products are retained in the MEXC source inventory and excluded only from the strategy-qualified set. Bitget's selected product endpoint is explicitly the USDT-FUTURES catalog; this project is not claiming to enumerate Bitget's separate COIN-FUTURES or USDC-FUTURES catalogs.
+The Bitget adapter queries its complete USDT-FUTURES product catalog. The MEXC adapter queries the broader legacy /api/v1/contract/detail catalog for universe membership and separately calls /api/v1/contract/detail/country as an availability/configuration overlay. A live audit returned 1,179 MEXC global catalog rows and 702 country-overlay rows; 477 global catalog symbols were absent from the country overlay, while none of the country-overlay symbols was absent from the global catalog. The reason for this difference is not assumed; both responses are preserved separately so a region-specific or API-availability view cannot silently shrink the broad candidate universe. Non-USDT or non-linear products are retained in the MEXC source inventory and excluded only from the strategy-qualified set. Bitget's selected product endpoint is explicitly the USDT-FUTURES catalog; this project is not claiming to enumerate Bitget's separate COIN-FUTURES or USDC-FUTURES catalogs.
 
 A contract remains in the source inventory even when paused, offline, delivery-only, hidden, API-restricted, malformed or unmatched. Such fields affect qualification or current observability, not source-inventory membership. Ambiguous canonical matches are quarantined. No top-N or turnover filter can truncate the common-universe dataset.
 
@@ -25,8 +25,9 @@ A contract remains in the source inventory even when paused, offline, delivery-o
 
 ## MEXC
 
-- **Current contract metadata:** GET /api/v1/contract/detail/country. The current documentation specifies fields including baseCoin, quoteCoin, settleCoin, futureType (1 perpetual, 2 delivery), contractSize, priceUnit, volUnit, minVol, fees, state, apiAllowed, isHidden and other market-configuration fields. The adapter parses core economic and sizing fields into ContractSpec; the all-contract inventory preserves all returned parsed contract entries. The endpoint documentation gives a rate limit of 10 requests per 2 seconds.
-- **Contract qualification:** USDT quote plus USDT settlement and futureType=1 is required for the current strategy's linear USDT-margined perp set. MEXC's API state and apiAllowed are retained separately; they do not automatically remove an asset from the source inventory.
+- **Broad contract catalog:** GET /api/v1/contract/detail. This is the source inventory used to construct the common strategy universe; a live audit returned 1,179 rows.
+- **Country-aware contract overlay:** GET /api/v1/contract/detail/country. Current documentation lists fields including baseCoin, quoteCoin, settleCoin, futureType (1 perpetual, 2 delivery), contractSize, priceUnit, volUnit, minVol, fees, state, apiAllowed, isHidden and other market-configuration fields. A live audit returned 702 rows. The country overlay is exported separately; 477 broad-catalog symbols were not returned by the country endpoint in that run. No reason for the difference is presumed.
+- **Contract qualification:** USDT quote plus USDT settlement and futureType=1 is required for the current strategy's linear USDT-margined perp set. MEXC's API state and apiAllowed are retained separately; they do not automatically remove an asset from the broad source inventory.
 - **All-contract tickers:** GET /api/v1/contract/ticker. The parser uses bid1, ask1, lastPrice, amount24 and timestamp where supplied. Incomplete per-symbol ticker rows are quarantined and reported rather than aborting the entire inventory.
 - **REST depth:** GET /api/v1/contract/depth/{symbol}. Each level's second element is contract volume; convert to base units using contractSize before comparing to Bitget depth. The third array element is order count, not volume.
 - **Full-depth WebSocket:** sub.depth.full supports a selected depth limit of 5, 10 or 20 (20 by default). The collector subscribes at a conservative 110ms interval per contract and records rs.* acknowledgements/errors. Each MEXC level quantity is multiplied by that contract's contractSize.
@@ -48,7 +49,8 @@ Do not assume the largest divergences converge in seconds or minutes. Estimate p
 
 ## Current collector behavior and audit outputs
 
-- all_exchange_contract_inventory.csv: every parsed contract record returned by each configured venue product endpoint, with product qualification, native symbol, economics, size increments, fees, status and common-counterpart mapping.
+- all_exchange_contract_inventory.csv: every parsed contract record returned by the broad Bitget/MEXC membership endpoints, including MEXC country-overlay presence/status, product qualification, native symbol, economics, size increments, fees and common-counterpart mapping.
+- mexc_country_contract_inventory.csv: the separate MEXC country-aware availability overlay.
 - qualifying_perpetual_inventory.csv: all qualifying USDT-linear perpetuals per venue before intersection.
 - common_universe.csv: the full intersection; paused/API-restricted assets remain listed.
 - unmatched_and_quarantined.csv: qualifying venue-only and ambiguous canonical identities.
@@ -58,7 +60,16 @@ Do not assume the largest divergences converge in seconds or minutes. Estimate p
 - depth_snapshots.jsonl and raw_depth_events.jsonl: repeated full-depth snapshot messages and raw WebSocket events.
 - summary.json: total inventory, qualifying counts, intersection counts, subscription acknowledgements, data coverage and quality distributions.
 
-The default depth capture subscribes to the entire current common universe. A positive --max-symbols value is diagnostic top-N only and must be clearly labelled in its artifact. The common universe and source inventories remain complete in either mode.
+The default depth capture subscribes to the entire current common universe. A positive --max-symbols value is diagnostic top-N only and must be clearly labelled in its artifact. The common universe and source inventories remain complete in either mode. The depth artifact also carries the broad MEXC inventory and its separate country-aware overlay.
+
+## Live inventory audit — 2026-11-30
+
+- Bitget USDT-FUTURES contract inventory: 902; qualifying USDT-linear perpetuals: 902.
+- MEXC broad contract inventory: 1,179; qualifying USDT-linear perpetuals: 1,097.
+- MEXC country-aware overlay: 702; broad-catalog symbols absent from that overlay: 477.
+- Shared qualifying common universe: 511; unmatched qualifying Bitget: 391; unmatched qualifying MEXC: 586; ambiguous identities: 0.
+- All 511 common contracts had usable paired ticker rows in that snapshot. Nine additional MEXC ticker rows elsewhere in the full global ticker feed lacked bid1 and were quarantined from ticker-spread calculations only; their contracts remain in source inventory.
+- With a 60-second source-time skew tolerance, 0 of the 511 common pairs exceeded the threshold; median source-timestamp skew was 1,732 ms and median local response receipt skew was 611 ms.
 
 ## Important limits
 
