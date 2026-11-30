@@ -254,7 +254,7 @@ async def _bitget_shard(
             })
             for symbol in symbols:
                 books[symbol].invalidate("bitget_shard_reconnect_requires_fresh_snapshot")
-            if attempt >= max_reconnects:
+            if attempt >= max_reconnects or loop.time() >= deadline:
                 metrics["terminal_error"] = f"{type(exc).__name__}: {exc}"
                 return
             await asyncio.sleep(min(20, 2 ** (attempt + 1)))
@@ -272,7 +272,6 @@ async def _mexc_shard(
     max_reconnects: int,
 ) -> None:
     symbols = [item.mexc.symbol for item in contracts]
-    contract_by_symbol = {item.mexc.symbol: item for item in contracts}
     loop = asyncio.get_running_loop()
     for attempt in range(max_reconnects + 1):
         reader_task: asyncio.Task[None] | None = None
@@ -293,6 +292,16 @@ async def _mexc_shard(
                         message = await websocket.recv()
                         received = _now_ms()
                         text = message.decode("utf-8", errors="replace") if isinstance(message, bytes) else message
+                        if text == "ping":
+                            await websocket.send("pong")
+                            continue
+                        try:
+                            heartbeat = json.loads(text)
+                        except json.JSONDecodeError:
+                            heartbeat = {}
+                        if heartbeat.get("method") == "ping":
+                            await websocket.send(json.dumps({"method": "pong"}))
+                            continue
                         raw.write({
                             "exchange": "mexc",
                             "shard": shard_id,
