@@ -63,7 +63,7 @@ class ContractSpec:
     contract_size_base: Decimal
     min_order_qty: Decimal
     qty_step: Decimal
-    min_notional_usdt: Decimal
+    min_notional_usdt: Decimal | None
     tick_size: Decimal
     maker_fee_rate: Decimal
     taker_fee_rate: Decimal
@@ -86,7 +86,9 @@ class ContractSpec:
             "taker_fee_rate",
         ):
             value = getattr(self, name)
-            if not value.is_finite() or value < ZERO:
+            if value is None and name == "min_notional_usdt":
+                continue
+            if value is None or not value.is_finite() or value < ZERO:
                 raise ValueError(f"{name} must be a finite non-negative decimal")
         if self.contract_size_base <= ZERO or self.qty_step <= ZERO or self.tick_size <= ZERO:
             raise ValueError("contract_size_base, qty_step and tick_size must be positive")
