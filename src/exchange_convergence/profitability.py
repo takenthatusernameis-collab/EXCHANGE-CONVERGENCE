@@ -53,7 +53,10 @@ class TradeFriction:
     funding_cash_flow_usdt: Decimal
     transfer_fees_usdt: Decimal
     capital_opportunity_cost_usdt: Decimal
-    legging_risk_reserve_usdt: Decimal
+    execution_delay_cost_usdt: Decimal
+    capital_lockup_cost_usdt: Decimal
+    cancel_replace_costs_usdt: Decimal
+    legging_risk_reserve_usdt
     emergency_exit_reserve_usdt: Decimal
     model_uncertainty_reserve_usdt: Decimal
     other_costs_usdt: Decimal
@@ -66,6 +69,9 @@ class TradeFriction:
             "exit_slippage_usdt",
             "transfer_fees_usdt",
             "capital_opportunity_cost_usdt",
+            "execution_delay_cost_usdt",
+            "capital_lockup_cost_usdt",
+            "cancel_replace_costs_usdt",
             "legging_risk_reserve_usdt",
             "emergency_exit_reserve_usdt",
             "model_uncertainty_reserve_usdt",
@@ -88,6 +94,9 @@ class TradeFriction:
                 self.exit_slippage_usdt,
                 self.transfer_fees_usdt,
                 self.capital_opportunity_cost_usdt,
+                self.execution_delay_cost_usdt,
+                self.capital_lockup_cost_usdt,
+                self.cancel_replace_costs_usdt,
                 self.legging_risk_reserve_usdt,
                 self.emergency_exit_reserve_usdt,
                 self.model_uncertainty_reserve_usdt,
@@ -132,6 +141,9 @@ def build_trade_friction(
     funding_cash_flow_usdt: Decimal,
     transfer_fees_usdt: Decimal,
     capital_opportunity_cost_usdt: Decimal,
+    execution_delay_cost_usdt: Decimal,
+    capital_lockup_cost_usdt: Decimal,
+    cancel_replace_costs_usdt: Decimal,
     legging_risk_reserve_usdt: Decimal,
     emergency_exit_reserve_usdt: Decimal,
     model_uncertainty_reserve_usdt: Decimal,
@@ -177,6 +189,9 @@ def build_trade_friction(
         funding_cash_flow_usdt=funding_cash_flow_usdt,
         transfer_fees_usdt=transfer_fees_usdt,
         capital_opportunity_cost_usdt=capital_opportunity_cost_usdt,
+        execution_delay_cost_usdt=execution_delay_cost_usdt,
+        capital_lockup_cost_usdt=capital_lockup_cost_usdt,
+        cancel_replace_costs_usdt=cancel_replace_costs_usdt,
         legging_risk_reserve_usdt=legging_risk_reserve_usdt,
         emergency_exit_reserve_usdt=emergency_exit_reserve_usdt,
         model_uncertainty_reserve_usdt=model_uncertainty_reserve_usdt,
