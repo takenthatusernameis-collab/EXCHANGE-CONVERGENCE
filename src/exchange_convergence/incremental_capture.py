@@ -341,6 +341,7 @@ async def _mexc_shard(
     books: dict[str, IncrementalOrderBook],
     adapter: MexcPublicAdapter,
     rest_lock: asyncio.Lock,
+    subscribe_lock: asyncio.Lock,
     raw: JsonlGzipLog,
     deadline: float,
     metrics: dict[str, Any],
@@ -456,12 +457,15 @@ async def _mexc_shard(
                 reader_task = asyncio.create_task(reader())
                 heartbeat_task = asyncio.create_task(heartbeat())
                 for symbol in symbols:
-                    await websocket.send(json.dumps({
-                        "method": "sub.depth",
-                        "param": {"symbol": symbol, "compress": False},
-                    }, separators=(",", ":")))
-                    metrics["subscription_requests"] += 1
-                    await asyncio.sleep(0.025)
+                    async with subscribe_lock:
+                        await websocket.send(json.dumps({
+                            "method": "sub.depth",
+                            "param": {"symbol": symbol, "compress": False},
+                        }, separators=(",", ":")))
+                        metrics["subscription_requests"] += 1
+                        # Conservative global pacing across all MEXC sockets.
+                        # Avoid bursts that can trip per-IP WebSocket request limits.
+                        await asyncio.sleep(0.10)
 
                 # REST snapshots are serialized through one shared public client
                 # so its pacing state and exchange rate budget cannot race.
@@ -772,6 +776,7 @@ async def run_capture(
         max_retries=1,
     ))
     rest_lock = asyncio.Lock()
+    mexc_subscribe_lock = asyncio.Lock()
     try:
         bitget_contracts = await asyncio.to_thread(bitget_adapter.contracts)
         mexc_contracts = await asyncio.to_thread(mexc_adapter.contracts)
@@ -815,7 +820,7 @@ async def run_capture(
         ]
         tasks.extend(
             asyncio.create_task(_mexc_shard(
-                i, shard, mexc_books, mexc_adapter, rest_lock,
+                i, shard, mexc_books, mexc_adapter, rest_lock, mexc_subscribe_lock,
                 raw, deadline, mexc_metrics[i], max_reconnects,
             ))
             for i, shard in enumerate(mexc_shards)
