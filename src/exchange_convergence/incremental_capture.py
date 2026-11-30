@@ -516,11 +516,6 @@ async def _mexc_shard(
                             timestamp_ms=frame.timestamp_ms,
                             received_timestamp_ms=_now_ms(),
                         )
-                        chain = select_mexc_commit_bridge(
-                            commits,
-                            current_version=book.last_version,
-                            observed_version=frame.version,
-                        )
                         raw.write({
                             "exchange": "mexc",
                             "shard": shard_id,
@@ -528,6 +523,11 @@ async def _mexc_shard(
                             "event": "depth_commits_response",
                             "raw_payload": commits_payload,
                         })
+                        chain = select_mexc_commit_bridge(
+                            commits,
+                            current_version=book.last_version,
+                            observed_version=frame.version,
+                        )
                         for commit in chain:
                             commit.apply_to(book)
                             metrics["depth_commit_updates"] += 1
@@ -986,6 +986,14 @@ def main(argv: list[str] | None = None) -> int:
             max_reconnects=args.max_reconnects,
         ))
     except Exception as exc:
+        args.output_dir.mkdir(parents=True, exist_ok=True)
+        _atomic_json(args.output_dir / "run_failed.json", {
+            "failed_at_utc_ms": _now_ms(),
+            "error_type": type(exc).__name__,
+            "error": str(exc),
+            "github_run_id": os.getenv("GITHUB_RUN_ID"),
+            "github_sha": os.getenv("GITHUB_SHA"),
+        })
         print(f"INCREMENTAL_CAPTURE_FAILED: {type(exc).__name__}: {exc}")
         return 1
     print(json.dumps(summary, indent=2, default=str))
