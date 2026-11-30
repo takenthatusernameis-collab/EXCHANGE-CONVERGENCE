@@ -573,9 +573,14 @@ async def _mexc_shard(
                         return
                     await apply_frame(frame)
 
-                async def drain_queue() -> None:
-                    while not queue.empty():
+                async def drain_queue(max_items: int = 2_000) -> int:
+                    # Bound each drain so a continuously active stream cannot
+                    # starve the next REST snapshot or the outer observation loop.
+                    processed = 0
+                    while not queue.empty() and processed < max_items:
                         await consume_frame(queue.get_nowait())
+                        processed += 1
+                    return processed
 
                 for symbol in symbols:
                     if loop.time() >= deadline:
