@@ -16,6 +16,7 @@ dev = ["pytest>=8.0", "ruff>=0.6"]
 [project.scripts]
 exchange-convergence-audit = "exchange_convergence.audit:main"
 exchange-convergence-capture = "exchange_convergence.stream_capture:main"
+exchange-convergence-depth-capture = "exchange_convergence.depth_capture:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
