@@ -172,6 +172,10 @@ def _book_flags(
             reasons.append("cross_venue_source_skew_above_screening_limit")
     else:
         output["source_timestamp_skew_ms"] = None
+    output["clock_calibration_uncertainty_ms"] = max(
+        bitget_clock.uncertainty_ms if bitget_clock else 0,
+        mexc_clock.uncertainty_ms if mexc_clock else 0,
+    )
     output["quality_pass"] = not reasons
     output["quality_failures"] = reasons
     return output, not reasons
