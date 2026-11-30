@@ -21,7 +21,7 @@ class PaperPosition:
     symbol: str
     rich_venue: str
     entry_timestamp_ms: int
-    authorization: AuthorizedPairEntry
+    authorization: AuthorizedPairEntry | None
 
 
 class PaperLedger:
