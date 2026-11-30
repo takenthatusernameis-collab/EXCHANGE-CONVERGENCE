@@ -513,7 +513,7 @@ class MexcPublicAdapter:
         return result
 
     def contracts(self) -> tuple[ContractSpec, ...]:
-        payload = self.client.get_json("/api/v1/contract/detail")
+        payload = self.client.get_json("/api/v1/contract/detail/country")
         return parse_mexc_contracts(payload)
 
     def tickers(
