@@ -11,7 +11,7 @@
 - MEXC contract-count to base-asset quantity normalization.
 - Fail-closed cumulative round-trip profitability gate with explicit entry/exit fees, mid-relative VWAP shortfall, signed funding, transfer fees, capital opportunity cost, execution delay, capital lockup, cancel/replace costs, legging risk, emergency-exit reserve, model-uncertainty reserve and other costs.
 - The gate requires an out-of-sample-validated probability-weighted forecast with model/holdout IDs, calibration observation count, profitable and adverse scenarios, and scenario probabilities summing to one. It enforces 15-second local book-receipt age and 10-second clock-corrected source-timestamp skew. Expected net profit must strictly exceed the configured hurdle.
-- Unit tests cover fill-side slippage, two-leg fee accounting, funding direction, friction coverage, equality rejection, stale books and excessive timestamp skew.
+- Unit tests cover probability-weighted forecasts, adverse scenarios, unvalidated-model rejection, fill-side slippage, two-leg fee accounting, funding direction, delay/capital/cancel-replace costs, matched exit quantities and sides, hurdle equality, stale books and excessive timestamp skew.
 - GitHub Actions workflows for tests, full-universe inventory audit, BBO capture and depth capture.
 
 ## Latest verified inventory audit
