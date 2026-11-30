@@ -150,6 +150,10 @@ def build_trade_friction(
             raise ValueError(
                 f"entry and exit base quantities must match for leg {leg_index}"
             )
+        if entry.fill.side is exit_fill.fill.side:
+            raise ValueError(
+                f"exit side must reverse the entry side for leg {leg_index}"
+            )
 
     entry_fees = sum(
         (item.fill.notional_usdt * item.fee_rate for item in entry_fills), ZERO
@@ -332,6 +336,11 @@ def authorize_pair_entry(
         raise ValueError("entry cost inputs must match the modeled pair entry fills")
     if pair_entry.rich_venue not in {"bitget", "mexc"}:
         raise ValueError("pair entry has an unsupported rich venue")
+    if (
+        pair_entry.rich_leg_side is not OrderSide.SELL
+        or pair_entry.cheap_leg_side is not OrderSide.BUY
+    ):
+        raise ValueError("pair entry must short the rich leg and buy the cheap leg")
 
     rich_book = bitget_book if pair_entry.rich_venue == "bitget" else mexc_book
     cheap_book = mexc_book if pair_entry.rich_venue == "bitget" else bitget_book
