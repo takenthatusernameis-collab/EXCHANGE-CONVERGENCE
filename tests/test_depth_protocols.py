@@ -176,3 +176,14 @@ def test_mexc_parser_rejects_wrong_symbol_and_missing_version():
         parse_mexc_depth_update(
             json.dumps(payload), expected_symbol="BTC_USDT", received_timestamp_ms=1000
         )
+
+
+def test_bitget_parser_rejects_fractional_sequence_values():
+    payload = json.loads(
+        bitget_message("snapshot", 100, 90, [["100", "1"]], [["101", "1"]])
+    )
+    payload["data"][0]["seq"] = 100.5
+    with pytest.raises(BookProtocolError, match="invalid_seq"):
+        parse_bitget_uta_books(
+            json.dumps(payload), expected_symbol="BTCUSDT", received_timestamp_ms=1000
+        )
