@@ -563,6 +563,20 @@ async def _mexc_shard(
                     frame.apply_to(book)
                     metrics["updates"] += 1
 
+                async def enqueue_control(event: tuple[str, Any]) -> None:
+                    while True:
+                        if consumer_task is not None and consumer_task.done():
+                            await consumer_task
+                            raise RuntimeError("mexc_book_consumer_stopped_before_control_event")
+                        try:
+                            queue.put_nowait(event)
+                            metrics["max_queue_depth"] = max(
+                                metrics.get("max_queue_depth", 0), queue.qsize()
+                            )
+                            return
+                        except asyncio.QueueFull:
+                            await asyncio.sleep(0.01)
+
                 async def consumer() -> None:
                     while True:
                         event_type, payload = await queue.get()
@@ -643,9 +657,9 @@ async def _mexc_shard(
                         frame = parse_mexc_rest_depth_snapshot(
                             payload, expected_symbol=symbol, received_timestamp_ms=received
                         )
-                        await queue.put(("snapshot", (symbol, frame, payload, received)))
+                        await enqueue_control(("snapshot", (symbol, frame, payload, received)))
                     except Exception as exc:
-                        await queue.put((
+                        await enqueue_control((
                             "snapshot_failed",
                             (symbol, f"{type(exc).__name__}: {exc}"),
                         ))
@@ -678,7 +692,7 @@ async def _mexc_shard(
                     heartbeat_task.cancel()
                     await asyncio.gather(heartbeat_task, return_exceptions=True)
                     heartbeat_task = None
-                await queue.put(("stop", None))
+                await enqueue_control(("stop", None))
                 await consumer_task
                 consumer_task = None
             metrics["shard_completed"] = True
