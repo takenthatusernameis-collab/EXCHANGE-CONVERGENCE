@@ -22,8 +22,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: incremental-universe-capture
-  cancel-in-progress: false
+  group: incremental-universe-capture-${{ github.event_name }}
+  cancel-in-progress: ${{ github.event_name == 'push' }}
 
 jobs:
   capture:
