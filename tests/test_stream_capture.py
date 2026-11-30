@@ -143,6 +143,7 @@ def test_pair_tracker_emits_only_after_both_venue_quotes_are_available(tmp_path)
         max_source_skew_ms=1500,
         max_receive_skew_ms=1500,
         max_quote_age_ms=1500,
+        observation_interval_ms=60_000,
         bitget_clock=ClockCalibration(
             Exchange.BITGET,
             server_time_ms=1700000000000,
@@ -322,6 +323,7 @@ def test_pair_tracker_rejects_stale_quote_even_when_receive_times_are_close(tmp_
         max_source_skew_ms=1500,
         max_receive_skew_ms=1500,
         max_quote_age_ms=1500,
+        observation_interval_ms=60_000,
         bitget_clock=ClockCalibration(
             Exchange.BITGET,
             server_time_ms=1_000,
@@ -429,3 +431,84 @@ def test_parse_mexc_aggregate_tickers_quarantines_incomplete_rows():
     assert len(parsed.row_errors) == 1
     assert parsed.row_errors[0]["symbol"] == "PAUSED_USDT"
     assert "bid1" in parsed.row_errors[0]["error"]
+
+
+
+def test_bbo_pair_observations_are_decimated_to_one_per_minute(tmp_path):
+    pair = make_pair()
+    timestamp = 1_700_000_000_000
+    raw_writer = JsonlWriter(tmp_path / "raw.jsonl")
+    pair_writer = JsonlWriter(tmp_path / "paired.jsonl")
+    state = CaptureState(
+        pairs=(pair,),
+        raw_writer=raw_writer,
+        pair_writer=pair_writer,
+        max_source_skew_ms=60_000,
+        max_receive_skew_ms=60_000,
+        max_quote_age_ms=120_000,
+        observation_interval_ms=60_000,
+        bitget_clock=ClockCalibration(
+            Exchange.BITGET, timestamp, timestamp, timestamp
+        ),
+        mexc_clock=ClockCalibration(
+            Exchange.MEXC, timestamp, timestamp, timestamp
+        ),
+    )
+    try:
+        for exchange, symbol, received in (
+            (Exchange.BITGET, "BTCUSDT", timestamp + 100),
+            (Exchange.MEXC, "BTC_USDT", timestamp + 200),
+        ):
+            state.record_quote(
+                quote=LiveQuote(
+                    exchange=exchange,
+                    symbol=symbol,
+                    bid=D("100"),
+                    ask=D("101"),
+                    last=D("100.5"),
+                    exchange_timestamp_ms=timestamp,
+                    received_timestamp_ms=received,
+                ),
+                connection_id="initial",
+                raw_payload={"sample": "initial"},
+            )
+        assert state.stats["paired_observations"] == 1
+
+        state.record_quote(
+            quote=LiveQuote(
+                exchange=Exchange.BITGET,
+                symbol="BTCUSDT",
+                bid=D("101"),
+                ask=D("102"),
+                last=D("101.5"),
+                exchange_timestamp_ms=timestamp + 10_000,
+                received_timestamp_ms=timestamp + 10_100,
+            ),
+            connection_id="ten-seconds",
+            raw_payload={"sample": "ten-seconds"},
+        )
+        assert state.stats["paired_observations"] == 1
+
+        state.record_quote(
+            quote=LiveQuote(
+                exchange=Exchange.BITGET,
+                symbol="BTCUSDT",
+                bid=D("102"),
+                ask=D("103"),
+                last=D("102.5"),
+                exchange_timestamp_ms=timestamp + 60_000,
+                received_timestamp_ms=timestamp + 60_100,
+            ),
+            connection_id="one-minute",
+            raw_payload={"sample": "one-minute"},
+        )
+    finally:
+        raw_writer.close()
+        pair_writer.close()
+
+    rows = [
+        json.loads(line)
+        for line in (tmp_path / "paired.jsonl").read_text().splitlines()
+    ]
+    assert len(rows) == 2
+    assert rows[1]["observed_at_local_ms"] - rows[0]["observed_at_local_ms"] >= 60_000
