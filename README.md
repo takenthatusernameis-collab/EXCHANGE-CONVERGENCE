@@ -1,22 +1,37 @@
 # EXCHANGE-CONVERGENCE
 
-Research and paper-simulation framework for a single-position Bitget–MEXC convergence strategy across the complete common universe of USDT-quoted, USDT-settled linear perpetual contracts.
+Research and paper-simulation framework for a single-position Bitget–MEXC convergence strategy across the full shared universe of qualifying USDT-margined linear perpetual contracts.
 
 **Safety boundary:** unauthenticated public market data only. No private endpoints, real orders, deposits, withdrawals or management of other bots.
 
-## Current status
+## Universe construction: venue inventories first, intersection second
 
-**Stage: public market-data collection foundation.**
+The system retrieves the contract inventory independently from each venue. It preserves the full returned Bitget USDT-FUTURES catalog and the full MEXC contract catalog, including non-qualifying products, paused/offline listings and API restrictions where reported.
 
-The project has read-only REST adapters, a complete current common-universe audit, paired ticker capture, and a continuous paired multi-level depth snapshot collector. A live 64.7-second smoke run subscribed to five common contracts on both venues and produced 2,939 paired observations, of which 2,801 (95.3%) passed the configured timestamp-quality gates. This is a connectivity and data-quality smoke test—not a strategy, backtest or paper portfolio.
+It then identifies every USDT-quoted, USDT-settled linear perpetual on each venue. Only after both qualifying sets exist does it match the canonical economic identities and construct the common universe.
 
-See STATUS.md, docs/STRATEGY_SPEC.md and docs/RESEARCH_FINDINGS.md.
+A strategy candidate must be listed and economically compatible on both exchanges. Unmatched and ambiguous contracts remain in auditable inventory files with explicit reasons. No top-volume, top-50 or diagnostic sample can determine universe membership.
+
+The project does not claim to include Bitget's separate COIN-FUTURES or USDC-FUTURES product catalogs; the strategy's contract scope is USDT-margined linear perpetuals.
+
+## Current development stage
+
+The repository includes:
+- Read-only Bitget and MEXC public REST adapters.
+- Full per-venue contract-inventory export and qualification reporting.
+- Complete common-universe matching by canonical economic identity.
+- Full-universe BBO and multi-level depth collection workflows.
+- One-minute paired screening observations with relaxed low-frequency timestamp checks.
+- MEXC contract-count to base-asset quantity normalization.
+- Unit tests and GitHub Actions verification.
+
+This remains a data and research foundation—not a profitable or live trading strategy.
 
 ## Strategy invariants
 
-- Start from **all** USDT-quoted, USDT-settled, linear perpetual contracts listed on both Bitget and MEXC.
-- Construct and preserve the complete common universe before applying liquidity, spread-data-quality or order-book-depth filters.
-- Keep unmatched, ambiguous and ineligible instruments auditable with explicit reasons.
+- Start from all qualifying USDT-quoted, USDT-settled, linear perpetuals available on each venue.
+- Construct the shared intersection only after each venue-specific universe is inventoried.
+- Keep full inventory, qualified sets, common universe, observable set and currently eligible set distinct.
 - Maintain at most one active underlying spread: short the rich venue and long the cheap venue.
 - Equal USDT notional on both legs; 2x leverage per leg; no averaging or pyramiding.
 - Select and rotate by expected net value after all frictions.
@@ -31,37 +46,67 @@ The signal spread is:
 
 It is not a fill price. If Bitget is richer, entry sells Bitget at its bid and buys MEXC at its ask; reverse the venues if MEXC is richer. PnL must be computed from each leg's executable VWAP, normalized base quantity and actual entry/exit direction.
 
-Bitget USDT-M order quantities and its depth quantities are base units. MEXC order-book quantity fields are contract counts; multiply by each contract's contractSize before comparing depth, sizing or constructing normalized OrderBook objects.
+Bitget USDT-M order quantities and its depth quantities are base units. MEXC order-book quantity fields are contract counts; multiply by each contract's contractSize before comparing depth, sizing or constructing normalized order books.
 
 Each venue receives at most half of total equity as initial margin allocation. At 2x per leg, each leg's notional is at most total portfolio equity, so pair gross notional is at most 2x total equity.
 
-## Run the public-data workflows
+## Low-frequency screening policy
+
+This strategy is not high-frequency. Initial screening defaults are:
+- One paired screening observation per asset per minute.
+- Maximum screening book age of 120 seconds.
+- Maximum cross-venue source timestamp skew of 60 seconds.
+- Keep failed-quality observations and record why they failed.
+- Distinguish stale data from a book that simply has not changed.
+
+These are opportunity-discovery tolerances, not fill assumptions. A simulated entry or exit requires a separately refreshed paired executable-book snapshot; initial execution-time limits are 15 seconds of book age per venue and 10 seconds of pair timestamp skew.
+
+Convergence must be studied over hours and days as well as shorter periods. Initial comparison horizons are 1h, 4h, 12h, 24h, 3d and 7d. Do not assume that even the largest divergences converge quickly or inevitably.
+
+## Run the workflows
 
 ~~~bash
 python -m pip install -e ".[dev]"
-python -m exchange_convergence.audit --output-dir audit-output --depth-sample-size 50
-python -m exchange_convergence.stream_capture --output-dir bbo-output --duration-seconds 300 --max-symbols 10
-python -m exchange_convergence.depth_capture --output-dir depth-output --duration-seconds 300 --max-symbols 5
+
+# Complete per-venue inventories and their common intersection.
+python -m exchange_convergence.audit --output-dir audit-output --depth-sample-size 0
+
+# All shared qualifying contracts; max-symbols=0 means no sampling.
+python -m exchange_convergence.stream_capture --output-dir bbo-output --duration-seconds 300 --max-symbols 0 --max-source-skew-ms 60000 --max-receive-skew-ms 60000 --max-quote-age-ms 120000 --observation-interval-seconds 60
+
+python -m exchange_convergence.depth_capture --output-dir depth-output --duration-seconds 300 --max-symbols 0 --max-quote-age-ms 120000 --max-source-skew-ms 60000 --observation-interval-seconds 60
+
 pytest
 ~~~
 
-The BBO and depth collectors are also available as manually configurable GitHub Actions workflows. The depth workflow uses Bitget Classic v2 `books15` snapshots and MEXC `sub.depth.full` snapshots at 20 levels. It stores raw WebSocket frames, parsed depth snapshots and paired observations as workflow artifacts. No private API credentials are required.
+Both capture workflows can also be started through GitHub Actions. A positive max-symbols value is explicitly diagnostic top-N only; zero captures the entire current common universe. The output always includes the full inventory and common-universe files.
 
-The audit calls aggregate public contract and ticker endpoints for both exchanges. It writes:
+## Audit and capture outputs
 
-- common_universe.csv: every unique currently returned common USDT linear perpetual, regardless of paused/delivering/API-trading status.
-- unmatched_and_quarantined.csv: unmatched listings and ambiguous canonical identities.
-- market_snapshot.csv: paired ticker prices, turnover, timestamp skew, signed log-mid spread and gross executable top-of-book entry edge for every common contract with both tickers.
-- paired_depth.jsonl.gz: paired normalized REST depth snapshots for a configurable diagnostic sample, ranked by the weaker venue's 24-hour turnover.
-- parsed_market_inputs.json.gz and summary.json: parsed inputs, counts, data-quality metrics and failures.
+The public-universe audit creates:
+- all_exchange_contract_inventory.csv: all parsed contract rows returned by both configured venue endpoints.
+- qualifying_perpetual_inventory.csv: each venue's complete qualifying USDT-linear perpetual set, before matching.
+- common_universe.csv: the shared intersection only.
+- unmatched_and_quarantined.csv: qualified venue-only contracts and ambiguous identities.
+- market_snapshot.csv: paired ticker metrics for all common contracts with usable ticker data.
+- ticker_parse_issues.csv: per-symbol missing/malformed ticker fields.
+- summary.json and parsed_market_inputs.json.gz: input counts, quality metrics and reproducible parsed inputs.
 
-**The depth sample is not the eligible trading universe.** Unsampled instruments remain in common_universe.csv; no liquidity or target-size depth threshold is being presumed. The initial workflow uploads the audit as a GitHub Actions artifact for 30 days.
+The depth collector creates:
+- venue_contract_inventory.csv: full per-venue inventory and current common-match status.
+- common_universe.csv and unmatched_and_ambiguous.csv.
+- raw_depth_events.jsonl: raw public depth messages, subscription acknowledgements and errors.
+- depth_snapshots.jsonl: parsed full-depth snapshots with native and normalized quantities.
+- paired_depth_observations.jsonl: at-most-once-per-minute paired screening observations.
+- summary.json: inventory counts, subscription coverage, per-symbol observation coverage and quality results.
 
 ## Important data limitations
 
-The live depth collector now captures forward full-depth snapshots from both exchanges, but it does not yet reconstruct a persistent incremental book or enforce cross-message sequence continuity/recovery. The smoke run covered only five selected contracts for about one minute; the other common-universe contracts were not streamed. MEXC's public API provides full-depth and incremental WebSocket channels, but a long-duration historical MEXC order-book archive comparable to Bitget's downloadable futures depth has not been verified. Persistent long-running capture, complete-universe coverage, sequence/version integrity, reconnect recovery and capture-gap monitoring remain prerequisites for execution-realism claims.
+The current depth collector stores repeated full-depth snapshots. It does not yet reconstruct a persistent incremental local book or enforce sequence/version continuity and recovery. Long-duration historical MEXC order-book archives comparable to Bitget's downloadable futures depth have not been verified. A short live capture proves connectivity only; it does not establish realistic historical fills, convergence probability or profitability.
 
-Current endpoint behavior, schema and unit assumptions are recorded in docs/RESEARCH_FINDINGS.md. The audit is a point-in-time current listing, not a historical-universe reconstruction.
+Minimum turnover and target-notional depth thresholds remain uncalibrated. They must be derived from observed coverage, planned trade size, executable depth and net-cost research rather than arbitrary thresholds.
+
+See STATUS.md, docs/STRATEGY_SPEC.md and docs/RESEARCH_FINDINGS.md.
 
 ## Project layout
 
@@ -88,7 +133,9 @@ Current endpoint behavior, schema and unit assumptions are recorded in docs/RESE
 │   └── universe.py
 ├── tests/
 │   ├── test_adapters.py
-│   └── test_core.py
+│   ├── test_core.py
+│   ├── test_depth_capture.py
+│   └── test_stream_capture.py
 ├── pyproject.toml
 └── STATUS.md
 ~~~
