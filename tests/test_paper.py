@@ -180,3 +180,161 @@ def test_ledger_rejects_duplicate_position_id(tmp_path):
             entry_timestamp_ms=100_001,
             authorization=auth,
         )
+
+
+
+def make_exit_inputs(auth):
+    rich = auth.pair_entry.rich_fill
+    cheap = auth.pair_entry.cheap_fill
+    rich_exit = BookFill(
+        OrderSide.BUY,
+        rich.quantity_base,
+        rich.quantity_base * D("101"),
+        D("101"),
+        D("101"),
+    )
+    cheap_exit = BookFill(
+        OrderSide.SELL,
+        cheap.quantity_base,
+        cheap.quantity_base * D("99"),
+        D("99"),
+        D("99"),
+    )
+    return (
+        FillCostInput(rich_exit, D("100"), D("0.001")),
+        FillCostInput(cheap_exit, D("100"), D("0.001")),
+    )
+
+
+def book_exit(ledger, position_id, *, rich_exit=None, cheap_exit=None):
+    if rich_exit is None or cheap_exit is None:
+        defaults = make_exit_inputs(make_authorization())
+        rich_exit = rich_exit or defaults[0]
+        cheap_exit = cheap_exit or defaults[1]
+    return ledger.book_exit(
+        position_id=position_id,
+        exit_timestamp_ms=101_000,
+        bitget_book=book(Exchange.BITGET),
+        mexc_book=book(Exchange.MEXC),
+        bitget_clock_offset_ms=0,
+        mexc_clock_offset_ms=0,
+        rich_exit=rich_exit,
+        cheap_exit=cheap_exit,
+        now_ms=101_000,
+        funding_cash_flow_usdt=D("2"),
+        additional_costs_usdt=D("0.50"),
+    )
+
+
+def test_ledger_closes_full_position_and_persists_realized_pnl(tmp_path):
+    path = tmp_path / "paper-ledger.jsonl"
+    auth = make_authorization()
+    ledger = PaperLedger(path)
+    ledger.book_entry(
+        position_id="paper-001",
+        symbol="BTC/USDT",
+        entry_timestamp_ms=100_000,
+        authorization=auth,
+    )
+
+    closed = book_exit(ledger, "paper-001", **dict(zip(("rich_exit", "cheap_exit"), make_exit_inputs(auth))))
+
+    assert len(ledger.open_positions) == 0
+    assert len(ledger.closed_positions) == 1
+    assert closed.position_id == "paper-001"
+    assert closed.realized_gross_pnl_usdt < D("0")
+    assert closed.realized_net_pnl_usdt == (
+        closed.realized_gross_pnl_usdt
+        - closed.entry_fees_usdt
+        - closed.exit_fees_usdt
+        - closed.additional_costs_usdt
+        + closed.funding_cash_flow_usdt
+    )
+
+    restored = PaperLedger(path)
+    assert len(restored.open_positions) == 0
+    assert len(restored.closed_positions) == 1
+    assert restored.closed_positions[0].realized_net_pnl_usdt == closed.realized_net_pnl_usdt
+
+
+def test_ledger_rejects_exit_with_mismatched_base_quantity(tmp_path):
+    auth = make_authorization()
+    ledger = PaperLedger(tmp_path / "paper-ledger.jsonl")
+    ledger.book_entry(
+        position_id="paper-001",
+        symbol="BTC/USDT",
+        entry_timestamp_ms=100_000,
+        authorization=auth,
+    )
+    rich_exit, cheap_exit = make_exit_inputs(auth)
+    bad_qty = rich_exit.fill.quantity_base + D("0.01")
+    bad_fill = BookFill(
+        OrderSide.BUY,
+        bad_qty,
+        bad_qty * D("101"),
+        D("101"),
+        D("101"),
+    )
+    with pytest.raises(ValueError, match="quantity"):
+        book_exit(
+            ledger,
+            "paper-001",
+            rich_exit=FillCostInput(bad_fill, D("100"), D("0.001")),
+            cheap_exit=cheap_exit,
+        )
+    assert len(ledger.open_positions) == 1
+
+
+def test_ledger_rejects_exit_on_same_side_as_entry(tmp_path):
+    auth = make_authorization()
+    ledger = PaperLedger(tmp_path / "paper-ledger.jsonl")
+    ledger.book_entry(
+        position_id="paper-001",
+        symbol="BTC/USDT",
+        entry_timestamp_ms=100_000,
+        authorization=auth,
+    )
+    rich_exit, cheap_exit = make_exit_inputs(auth)
+    wrong_side = BookFill(
+        OrderSide.SELL,
+        rich_exit.fill.quantity_base,
+        rich_exit.fill.quantity_base * D("99"),
+        D("99"),
+        D("99"),
+    )
+    with pytest.raises(ValueError, match="side"):
+        book_exit(
+            ledger,
+            "paper-001",
+            rich_exit=FillCostInput(wrong_side, D("100"), D("0.001")),
+            cheap_exit=cheap_exit,
+        )
+    assert len(ledger.open_positions) == 1
+
+
+def test_ledger_rejects_duplicate_exit_and_allows_reopen_after_close(tmp_path):
+    path = tmp_path / "paper-ledger.jsonl"
+    auth = make_authorization()
+    ledger = PaperLedger(path)
+    ledger.book_entry(
+        position_id="paper-001",
+        symbol="BTC/USDT",
+        entry_timestamp_ms=100_000,
+        authorization=auth,
+    )
+    rich_exit, cheap_exit = make_exit_inputs(auth)
+    book_exit(ledger, "paper-001", rich_exit=rich_exit, cheap_exit=cheap_exit)
+    with pytest.raises(ValueError, match="already closed"):
+        book_exit(ledger, "paper-001", rich_exit=rich_exit, cheap_exit=cheap_exit)
+
+    ledger.book_entry(
+        position_id="paper-002",
+        symbol="ETH/USDT",
+        entry_timestamp_ms=102_000,
+        authorization=auth,
+    )
+    assert len(ledger.open_positions) == 1
+    assert len(ledger.closed_positions) == 1
+    restored = PaperLedger(path)
+    assert len(restored.open_positions) == 1
+    assert len(restored.closed_positions) == 1
