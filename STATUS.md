@@ -2,40 +2,47 @@
 
 **As of:** 2026-11-30
 
-## Completed in foundation stage
+## Completed
 
-- Repository initialized as an independent project.
-- Strategy invariants and safety boundaries documented.
-- Current public API capabilities reviewed for Bitget and MEXC.
-- Complete common-universe matching model added using economic contract identity rather than symbol text.
-- Separate current eligibility checks added for turnover, book freshness, cross-venue timestamp skew and near-mid depth.
-- Signed log mid-spread signal added.
-- Basic rolling Z-score and empirical percentile helpers added.
-- Book-walk simulation added using normalized base quantities and quote-notional targets.
-- Entry-side direction logic added: sell rich venue, buy cheap venue.
-- Explicit fee and funding cash-flow calculations added.
-- Unit tests and CI workflow added.
+- Repository initialized as an independent project with public-data-only boundaries.
+- Strategy invariants and detailed execution specification documented.
+- Read-only HTTPS client with timeouts, retry handling and conservative per-venue pacing.
+- Bitget USDT-M contract, all-ticker and merged-depth adapters.
+- MEXC contract-detail, all-ticker and depth adapters.
+- Venue-native quantity units preserved in contract metadata.
+- MEXC depth contract counts normalized to base-asset quantity using each contract's contractSize.
+- Current common-universe matching by canonical economic identity, not symbol text.
+- Full common-universe / unmatched / ambiguous outputs separated from diagnostic depth sample.
+- Paired all-ticker snapshot with signed log-mid spread, executable top-of-book gross edge and cross-venue timestamp skew.
+- Paired diagnostic REST depth snapshots ranked by weaker-venue turnover, without excluding unsampled contracts.
+- Adapter fixtures test both venues' metadata/ticker/depth schemas and quantity normalization.
+- GitHub Actions test workflow and public-universe audit workflow added.
+
+## Current verification
+
+- Core and adapter unit tests: passed in GitHub Actions.
+- Live exchange audit: first public endpoint run is in progress / result to be recorded after artifact inspection.
+- Strategy profitability: untested.
+- Historical executable profitability: not established.
+- Continuous paired-book capture: not implemented.
+- Live paper performance: not started.
 
 ## Not yet completed
 
-- Live REST/WebSocket exchange adapters.
-- Contract metadata parsers and real response fixtures.
-- Full pagination and complete-universe proof.
-- Historical archive acquisition and data-quality audit.
-- Paired Bitget/MEXC forward order-book collector.
-- Event-study research and calibrated convergence probabilities.
-- Full execution state machine and legging-risk model.
-- Portfolio balances, transfer state machine and persistent ledger.
-- Historical backtest, locked holdout and independent paper simulator.
-- Equity/drawdown reports and scheduled data collection.
+- Inspect the first actual exchange audit artifact and resolve any API/schema issues it identifies.
+- Complete metadata quarantine reporting for malformed contract rows.
+- Continuous paired WebSocket order-book collector with sequence/version integrity and snapshot recovery.
+- Persistent long-duration raw paired-book storage and capture-coverage monitoring.
+- Data-derived liquidity, spread-quality and target-size depth thresholds.
+- Historical universe membership, including expired/delisted instruments.
+- Convergence event studies, probability calibration and chronological holdout design.
+- Full execution state machine, legging-risk model, funding ledger and simulated capital-transfer state machine.
+- Historical backtest, independent paper portfolio, restart recovery and equity/drawdown reports.
 
-## Critical blocker / limitation
+## Critical data limitation
 
-No paired historical MEXC order-book archive was verified in the reviewed public documentation. Backtests without that data must use clearly labeled execution scenarios. Forward book capture is required before execution realism can be independently evaluated.
+The current CLI performs a one-time REST depth sample. It is not a continuous order-book archive. MEXC documents a bounded latest-N depth snapshot endpoint and public incremental depth WebSocket, but no verified long-duration historical order-book dataset comparable to Bitget's downloadable futures depth. Any candle-only backtest must continue to label execution as modeled.
 
-## Current evidence status
+## Safety boundary
 
-- Strategy profitability: **untested**.
-- Historical executable profitability: **not established**.
-- Live paper performance: **not started**.
-- Trading permissions: **none; project is public-data and simulation only**.
+Public market-data endpoints only. No authenticated endpoints, trading credentials, order placement, deposits, withdrawals or external bot control are present.
