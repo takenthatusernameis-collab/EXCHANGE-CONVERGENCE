@@ -96,4 +96,14 @@ Third full-universe attempt — run 46535105142 (6-minute capture):
 - MEXC: 511/511 REST snapshots, 61,682 updates and 112 pongs; REST code-510 failures were eliminated. However, 14 reconnects occurred across the 13 shards, including 13 simultaneous abrupt connection closures and one pong timeout. Only 162 MEXC books remained valid at completion, and only 357/511 contracts had a quality-passing paired observation. Operational acceptance still failed.
 - This isolated the remaining bottleneck to MEXC WebSocket fan-out/subscription handling rather than REST snapshot rate limiting or Bitget reconstruction.
 
-Current correction: MEXC subscription requests are now globally serialized across all MEXC shards at 10 requests/second, rather than sending 40 requests on each of 13 sockets concurrently. The new full-universe run will validate whether the aggregate subscription burst was responsible for the simultaneous socket closures.
+Further code-level diagnosis: the MEXC reader awaited a bounded queue write while all REST snapshots for a shard were fetched. The queue was not consumed until the entire shard snapshot loop completed. This created a backpressure path in which the reader could stop consuming WebSocket messages, including pong responses, while the socket remained active. This is consistent with the simultaneous closures and invalidation pattern; the artifact did not record queue high-water marks, so the exact close trigger remains an inference rather than a proven exchange-side cause.
+
+Current correction: each MEXC symbol is now subscribed and snapshotted individually. The reader remains independent; buffered frames are drained after each snapshot, updates for already initialized symbols continue to be applied during REST I/O, and pre-snapshot frames are held per symbol until its snapshot version is known. Queue writes are non-blocking and an explicit queue-overflow error fails the shard. Per-shard maximum queue depth and pending-frame high-water marks are included in run metrics. The next live run must validate that this removes the MEXC disconnect/backpressure failure.
+
+
+Fourth incremental-capture attempt — run 46537256537:
+- The MEXC initialization path was changed from subscribe-all-then-snapshot-all to per-symbol subscribe/snapshot/reconcile. This reduces the time any not-yet-initialized symbol can generate buffered events and allows the reader to continue handling heartbeats while REST snapshots are fetched.
+- Buffered deltas are reconciled against each symbol's REST snapshot version; updates for already initialized symbols continue to be applied while subsequent snapshots are fetched.
+- Queue insertion is non-blocking. Queue overflow is an explicit terminal error, not a reader stall. Per-shard queue and pending-buffer high-water marks are recorded.
+- Tests: 116 passed on the current main branch.
+- Live result: pending; do not treat as deployed until the run artifact confirms 511/511 fresh valid books on both exchanges, full quality-pass symbol coverage, no terminal shard errors and sustained operation.
