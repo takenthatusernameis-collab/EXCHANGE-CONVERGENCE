@@ -149,6 +149,8 @@ def parse_mexc_depth_update(
     """Parse MEXC push.depth; full-depth snapshots are not accepted as deltas."""
     payload = _json_object(message)
     channel = payload.get("channel")
+    if channel == "pong":
+        return None
     if channel in {"rs.sub.depth", "rs.unsub.depth"}:
         if payload.get("data") != "success":
             raise BookProtocolError("mexc_subscription_ack_not_success")
