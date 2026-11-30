@@ -243,3 +243,33 @@ def test_mexc_commit_bridge_requires_every_intermediate_version():
         select_mexc_commit_bridge(
             commits[:1], current_version=10, observed_version=14
         )
+
+
+def test_bitget_multiplexed_parser_returns_actual_symbol():
+    frame = parse_bitget_uta_books(
+        json.dumps({
+            "arg": {"instType": "usdt-futures", "topic": "books", "symbol": "ETHUSDT"},
+            "action": "snapshot",
+            "data": [{"ts": 1700000000000, "seq": 10, "pseq": 9,
+                      "b": [["100", "2"]], "a": [["101", "3"]]}],
+        }),
+        expected_symbol=None,
+        received_timestamp_ms=1700000000001,
+    )
+    assert frame is not None
+    assert frame.symbol == "ETHUSDT"
+
+
+def test_mexc_multiplexed_parser_returns_actual_symbol():
+    frame = parse_mexc_depth_update(
+        json.dumps({
+            "channel": "push.depth",
+            "symbol": "ETH_USDT",
+            "data": {"version": 11, "cts": 1700000000000,
+                     "bids": [["100", "2"]], "asks": []},
+        }),
+        expected_symbol=None,
+        received_timestamp_ms=1700000000001,
+    )
+    assert frame is not None
+    assert frame.symbol == "ETH_USDT"
