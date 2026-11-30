@@ -113,3 +113,16 @@ Fifth incremental-capture attempt — run 46538269689:
 - Added a 2,000-frame bound to each MEXC queue-drain batch after identifying a second possible starvation path: a drain-until-empty loop could fail to return while updates arrived continuously.
 - The current live run uses the per-symbol subscription/snapshot/reconciliation flow, non-blocking queue writes, and bounded drains.
 - Latest test workflow: 116 passed. Public universe audit: success. Live acceptance: pending.
+
+
+Sixth incremental-capture attempt — run 46538269689 (6-minute capture):
+- Bitget: 511/511 snapshots, 1,558,732 updates, 169 pongs, zero reconnects or integrity failures.
+- MEXC: 464 snapshots, 756,954 applied updates, 228 pongs, zero REST snapshot failures and zero code-510 retries. However, every shard reached the 100,000-frame queue limit; the terminal reason was mexc_depth_event_queue_overflow. Only 55 MEXC books remained valid and 361/511 symbols had a quality-passing paired observation. Operational acceptance failed.
+- The 2,000-frame bounded-drain approach did not solve queue accumulation because the snapshot coroutine and queue consumer still competed for processing time while initialized symbols continued streaming.
+
+Current correction on main (commit 238b5f2):
+- Each MEXC shard now has a dedicated continuously running consumer task.
+- WebSocket frames and snapshot-ready/snapshot-failed control markers share one FIFO queue, preserving event arrival order around REST snapshot synchronization.
+- The consumer applies updates for initialized symbols while REST snapshots continue; only pre-snapshot frames for the currently initializing symbol are buffered.
+- Snapshot control markers are enqueued without blocking on a dead consumer. Reader frames use non-blocking enqueue and explicit overflow failure.
+- Latest tests: 116 passed. Live validation using this consumer architecture is pending; do not mark the pipeline operational yet.
