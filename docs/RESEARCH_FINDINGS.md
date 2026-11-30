@@ -209,3 +209,6 @@ Official MEXC references:
 - Incremental depth synchronization and exact version continuity: https://mexcdevelop.github.io/apidocs/contract_v1_en/#how-is-depth-information-maintained
 
 The latest six-minute full-universe validation run is the next acceptance attempt. No production pass is claimed until it demonstrates all 511 books valid and fresh on both venues and at least one quality-passing paired observation for every common contract.
+
+
+A third full-universe attempt (run 46535105142) eliminated the REST 510 failures and initialized all 511 MEXC books, with 112 pongs. It nevertheless encountered 13 simultaneous abrupt MEXC socket closures and one pong timeout; only 162 books remained valid at completion. Bitget again maintained all 511 books without reconnects. The next correction globally serializes MEXC subscription sends at 10 requests/second across the 13 shards, avoiding the earlier aggregate burst of hundreds of subscription messages per second. This pacing is a conservative implementation guard; the cited official futures documentation does not publish a definitive per-connection subscription cap.
