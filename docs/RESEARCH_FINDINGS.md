@@ -233,3 +233,12 @@ Bitget protocol note: the current UTA v3 JSON depth channel uses seq/pseq contin
 
 
 The per-symbol MEXC snapshot loop also uses a bounded drain operation (maximum 2,000 queued frames per invocation). This prevents continuous market updates from keeping a drain-until-empty loop alive indefinitely and starving subsequent REST snapshots. The reader queue uses non-blocking writes; a full queue is a recorded terminal condition rather than a silent reader stall.
+
+
+## MEXC continuous queue-consumer architecture — 2026-12-01
+
+The sixth live attempt (run 46538269689) showed that a bounded 2,000-frame drain was insufficient: all 13 MEXC shards still reached the 100,000-frame queue cap. MEXC had 464 snapshots, 756,954 applied updates and 228 pongs, but only 55 books remained valid at completion. The explicit queue-overflow failure correctly prevented an operational pass.
+
+The current implementation replaces snapshot-loop draining with a dedicated consumer task per shard. The consumer processes WebSocket frames and snapshot-ready/snapshot-failed markers from one FIFO queue. It continuously updates initialized books while the main coroutine obtains REST snapshots for remaining symbols. Only pre-snapshot frames for symbols awaiting their first snapshot are buffered. Control markers are enqueued with a consumer-health check; reader frame insertion remains non-blocking and fails closed on queue overflow.
+
+The revised live capture run must demonstrate that queue depth remains bounded, all 511 MEXC snapshots initialize, all 511 books remain valid at completion, and paired quality coverage spans all 511 common contracts. The current commit's tests pass (116); deployment acceptance is pending.
