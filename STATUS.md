@@ -126,3 +126,16 @@ Current correction on main (commit 238b5f2):
 - The consumer applies updates for initialized symbols while REST snapshots continue; only pre-snapshot frames for the currently initializing symbol are buffered.
 - Snapshot control markers are enqueued without blocking on a dead consumer. Reader frames use non-blocking enqueue and explicit overflow failure.
 - Latest tests: 116 passed. Live validation using this consumer architecture is pending; do not mark the pipeline operational yet.
+
+
+Seventh incremental-capture attempt — run 46539519221:
+- The continuous MEXC consumer fixed queue accumulation: maximum per-shard queue depth was 1,799 frames, not 100,000, and no queue overflow occurred.
+- MEXC initialized 223 snapshots and applied 2,166,952 updates; 12 of 13 shards completed. One shard had an abrupt connection close without a close frame. The 6-minute push run was too short to initialize the complete 511-symbol MEXC side; only 207 books remained valid and 211 symbols had quality-passing paired observations.
+- Bitget remained stable: 511/511 snapshots, 1,560,506 updates, zero reconnects and zero integrity failures.
+
+Current throughput correction on main:
+- PublicRestClient now reserves request start times under a thread lock but releases it during network I/O, allowing bounded concurrent requests without violating the shared rate ceiling.
+- MEXC snapshot REST calls use an 8-request semaphore and a 0.11-second minimum request-start interval (less than 10 requests/second); WebSocket subscription pacing is 0.05 seconds.
+- Push-triggered full-universe validation now runs for 600 seconds, matching the scheduled run duration.
+- Full raw WebSocket frame journaling is opt-in via --record-raw-frames; default production capture stores protocol/control events, paired observations and hashed checkpoints rather than a 90+ MB wire-frame log.
+- Latest tests: 117 passed. Live validation on commit b0ee0a4 is in progress; full operational acceptance remains pending.
