@@ -13,6 +13,8 @@ from exchange_convergence.incremental_capture import (
     _checkpoint,
     _chunks,
     run_capture,
+    _snapshot_covers_mexc_update,
+    _is_mexc_idle_channel_timeout,
 )
 from exchange_convergence.models import Exchange
 from exchange_convergence.orderbook import IncrementalOrderBook
@@ -119,3 +121,17 @@ def test_pair_skew_uses_venue_clock_calibration_offsets():
     assert passed
     assert row["source_timestamp_skew_ms"] == 5_000
     assert row["clock_calibration_uncertainty_ms"] == 0
+
+
+
+def test_mexc_rest_snapshot_covers_delayed_websocket_versions():
+    assert _snapshot_covers_mexc_update(100, 100)
+    assert _snapshot_covers_mexc_update(99, 100)
+    assert not _snapshot_covers_mexc_update(101, 100)
+
+
+def test_mexc_idle_channel_notice_is_classified_without_disconnecting_shard():
+    assert _is_mexc_idle_channel_timeout(
+        "more than 60 seconds no response, close the channel"
+    )
+    assert not _is_mexc_idle_channel_timeout("Contract doesn't exist!")
