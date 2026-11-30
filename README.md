@@ -70,7 +70,7 @@ The profitability gate is mandatory for any future paper fill. Forecast gross Pn
 
 VWAP shortfall already includes bid/ask crossing and depth impact; those effects must not be added again as separate spread or impact costs. Price improvement is not credited against adverse shortfall. Positive funding receipts reduce modeled friction; negative funding adds to it.
 
-The repository now has the pure gate and validation tests, but no complete paper-trade state machine yet. No real orders are possible or permitted.
+The repository now has the pure gate, an authorization wrapper that returns an entry only after the forecast/cost/freshness checks pass, and validation tests. The out-of-sample convergence forecast model and complete paper-trade state machine are still unbuilt; until they exist, no candidate can obtain a production-quality authorization. No real orders are possible or permitted.
 
 ## Run the workflows
 
