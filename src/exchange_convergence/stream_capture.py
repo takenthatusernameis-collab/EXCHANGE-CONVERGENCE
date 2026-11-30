@@ -368,6 +368,7 @@ class CaptureState:
             Exchange.MEXC: mexc_clock,
         }
         self.latest: dict[tuple[Exchange, str], LiveQuote] = {}
+        self.per_symbol_quote_stats: dict[str, dict[str, int]] = {}
         self.bitget_to_pair = {p.bitget.symbol: p for p in pairs}
         self.mexc_to_pair = {p.mexc.symbol: p for p in pairs}
         self.stats: Counter[str] = Counter()
@@ -462,6 +463,11 @@ class CaptureState:
         if pair is None:
             self.stats["unmatched_stream_symbols"] += 1
             return
+        per_symbol = self.per_symbol_quote_stats.setdefault(
+            pair.base_asset,
+            {"bitget_ticker_updates": 0, "mexc_ticker_updates": 0},
+        )
+        per_symbol[f"{quote.exchange.value}_ticker_updates"] += 1
 
         bitget_quote = self.latest.get((Exchange.BITGET, pair.bitget.symbol))
         mexc_quote = self.latest.get((Exchange.MEXC, pair.mexc.symbol))
@@ -605,6 +611,20 @@ class CaptureState:
             "receive_skew_sample_count": len(self.receive_skew_samples),
             "observation_interval_ms": self.observation_interval_ms,
             "paired_base_assets_observed": len(self.last_pair_emitted_ms),
+            "bitget_observed_quote_symbols": sorted(
+                base for base, values in self.per_symbol_quote_stats.items()
+                if values["bitget_ticker_updates"] > 0
+            ),
+            "mexc_observed_quote_symbols": sorted(
+                base for base, values in self.per_symbol_quote_stats.items()
+                if values["mexc_ticker_updates"] > 0
+            ),
+            "paired_quote_symbols": sorted(
+                base for base, values in self.per_symbol_quote_stats.items()
+                if values["bitget_ticker_updates"] > 0
+                and values["mexc_ticker_updates"] > 0
+            ),
+            "per_symbol_ticker_update_counts": self.per_symbol_quote_stats,
             "errors_sample": self.errors,
         }
 
@@ -703,17 +723,66 @@ async def _run_bitget_batch(
             backoff = min(backoff * 2, 15.0)
 
 
-async def _run_mexc_all_tickers(
+async def _consume_mexc_symbol_tickers(
+    websocket: Any,
+    *,
+    state: CaptureState,
+    deadline: float,
+    connection_id: str,
+) -> None:
+    """Read MEXC per-contract push.ticker updates while subscriptions are sent."""
+    loop = asyncio.get_running_loop()
+    while loop.time() < deadline:
+        timeout = min(1.0, max(0.05, deadline - loop.time()))
+        try:
+            message = await asyncio.wait_for(websocket.recv(), timeout=timeout)
+        except TimeoutError:
+            continue
+
+        received = time.time_ns() // 1_000_000
+        try:
+            frame = parse_mexc_ticker_frame(message, received)
+        except Exception as exc:
+            state.record_message(
+                exchange=Exchange.MEXC,
+                connection_id=connection_id,
+                received_timestamp_ms=received,
+                raw_message=message,
+                parse_error=f"{type(exc).__name__}: {exc}",
+            )
+            continue
+
+        state.record_message(
+            exchange=Exchange.MEXC,
+            connection_id=connection_id,
+            received_timestamp_ms=received,
+            raw_message=message,
+            frame=frame,
+        )
+        if frame.quote is not None:
+            if frame.quote.symbol not in state.mexc_to_pair:
+                state.stats["mexc_unselected_ticker_rows_seen"] += 1
+                continue
+            state.record_quote(
+                quote=frame.quote,
+                connection_id=connection_id,
+                raw_payload=frame.raw,
+            )
+
+
+async def _run_mexc_symbol_tickers(
     *,
     state: CaptureState,
     deadline: float,
 ) -> None:
-    """Subscribe once to the documented all-contract public ticker channel."""
+    """Subscribe to per-contract MEXC tickers so each message includes bid1/ask1."""
     loop = asyncio.get_running_loop()
-    connection_id = "mexc-all-tickers"
+    connection_id = "mexc-symbol-tickers"
+    symbols = [pair.mexc.symbol for pair in state.pairs]
     backoff = 1.0
 
     while loop.time() < deadline:
+        reader_task: asyncio.Task[None] | None = None
         try:
             async with connect(
                 MEXC_WS_URL,
@@ -724,56 +793,42 @@ async def _run_mexc_all_tickers(
                 compression=None,
             ) as websocket:
                 state.stats["mexc_connections_opened"] += 1
-                await websocket.send(
-                    json.dumps(
-                        {"method": "sub.tickers", "param": {}},
-                        separators=(",", ":"),
+                backoff = 1.0
+                reader_task = asyncio.create_task(
+                    _consume_mexc_symbol_tickers(
+                        websocket,
+                        state=state,
+                        deadline=deadline,
+                        connection_id=connection_id,
                     )
                 )
-                state.stats["mexc_all_ticker_subscriptions_requested"] += 1
+                # MEXC disconnects a futures socket if it receives no ping
+                # within one minute. Subscribe at a conservative 110ms pace,
+                # keep the reader draining acknowledgements/data concurrently,
+                # and send heartbeats every 15 seconds during warm-up.
                 next_ping = loop.time() + 15.0
-                backoff = 1.0
-
-                while loop.time() < deadline:
-                    timeout = min(1.0, max(0.05, next_ping - loop.time()), deadline - loop.time())
-                    try:
-                        message = await asyncio.wait_for(websocket.recv(), timeout=timeout)
-                    except TimeoutError:
-                        if loop.time() >= next_ping:
-                            await websocket.send('{"method":"ping"}')
-                            state.stats["mexc_heartbeat_pings"] += 1
-                            next_ping = loop.time() + 15.0
-                        continue
-
-                    received = time.time_ns() // 1_000_000
-                    try:
-                        frame = parse_mexc_tickers_frame(message, received)
-                    except Exception as exc:
-                        state.record_message(
-                            exchange=Exchange.MEXC,
-                            connection_id=connection_id,
-                            received_timestamp_ms=received,
-                            raw_message=message,
-                            parse_error=f"{type(exc).__name__}: {exc}",
+                for symbol in symbols:
+                    if loop.time() >= deadline:
+                        break
+                    if reader_task.done():
+                        await reader_task
+                    await websocket.send(
+                        json.dumps(
+                            {"method": "sub.ticker", "param": {"symbol": symbol}},
+                            separators=(",", ":"),
                         )
-                        continue
-
-                    state.record_message(
-                        exchange=Exchange.MEXC,
-                        connection_id=connection_id,
-                        received_timestamp_ms=received,
-                        raw_message=message,
-                        frame=frame,
                     )
-                    for quote in frame.quotes:
-                        if quote.symbol not in state.mexc_to_pair:
-                            state.stats["mexc_unselected_ticker_rows_seen"] += 1
-                            continue
-                        state.record_quote(
-                            quote=quote,
-                            connection_id=connection_id,
-                            raw_payload=frame.raw,
+                    state.stats["mexc_symbol_subscription_requests"] = (
+                        state.stats.get("mexc_symbol_subscription_requests", 0) + 1
+                    )
+                    await asyncio.sleep(0.11)
+                    if loop.time() >= next_ping:
+                        await websocket.send('{"method":"ping"}')
+                        state.stats["mexc_heartbeat_pings"] = (
+                            state.stats.get("mexc_heartbeat_pings", 0) + 1
                         )
+                        next_ping = loop.time() + 15.0
+                await reader_task
         except asyncio.CancelledError:
             raise
         except Exception as exc:
@@ -788,6 +843,12 @@ async def _run_mexc_all_tickers(
                 )
             await asyncio.sleep(min(backoff, max(0.0, deadline - loop.time())))
             backoff = min(backoff * 2, 15.0)
+        finally:
+            if reader_task is not None and not reader_task.done():
+                reader_task.cancel()
+                await asyncio.gather(reader_task, return_exceptions=True)
+
+
 
 
 def _write_universe_selection(
@@ -949,7 +1010,7 @@ async def run_capture(
     ]
     tasks.append(
         asyncio.create_task(
-            _run_mexc_all_tickers(
+            _run_mexc_symbol_tickers(
                 state=state,
                 deadline=deadline,
             )
@@ -979,8 +1040,11 @@ async def run_capture(
         "batch_size": batch_size,
         "bitget_connection_batch_count": len(bitget_batches),
         "mexc_connection_batch_count": 1,
-        "mexc_stream_mode": "single public push.tickers aggregate channel",
+        "mexc_stream_mode": "per-contract push.ticker channel with bid1/ask1",
         "mexc_selected_symbol_count": len(mexc_symbols),
+        "mexc_symbol_subscription_requests": state.stats.get(
+            "mexc_symbol_subscription_requests", 0
+        ),
         "max_source_skew_ms": max_source_skew_ms,
         "max_receive_skew_ms": max_receive_skew_ms,
         "max_quote_age_ms": max_quote_age_ms,
