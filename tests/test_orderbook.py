@@ -1,5 +1,4 @@
 from decimal import Decimal as D
-import zlib
 
 import pytest
 
@@ -11,24 +10,13 @@ from exchange_convergence.orderbook import (
 )
 
 
-def bitget_checksum(bids, asks):
-    parts = []
-    for i in range(max(len(bids), len(asks))):
-        if i < len(bids):
-            parts.extend((str(bids[i][0]), str(bids[i][1])))
-        if i < len(asks):
-            parts.extend((str(asks[i][0]), str(asks[i][1])))
-    value = zlib.crc32(":".join(parts).encode())
-    return value if value < 2**31 else value - 2**32
-
-
 def bitget_book():
     bids = [["100.00", "2.000"], ["99.00", "3.000"]]
     asks = [["101.00", "4.000"], ["102.00", "5.000"]]
     book = IncrementalOrderBook(Exchange.BITGET, "BTCUSDT")
     book.apply_snapshot(
         bids, asks, timestamp_ms=1000, received_timestamp_ms=1010,
-        checksum=bitget_checksum(bids, asks),
+        seq=100, pseq=90,
     )
     return book
 
@@ -55,44 +43,57 @@ def test_bitget_snapshot_preserves_raw_decimal_text_and_publishes_sorted_book():
     assert normalized.bids[0].quantity_base == D("2.000")
 
 
-def test_bitget_checksum_mismatch_invalidates_and_clears_state():
-    book = IncrementalOrderBook(Exchange.BITGET, "BTCUSDT")
-    with pytest.raises(BookIntegrityError, match="checksum_mismatch"):
-        book.apply_snapshot(
-            [["100", "2"]], [["101", "3"]],
-            timestamp_ms=1000, received_timestamp_ms=1010, checksum=123,
-        )
-    assert not book.valid
-    assert not book.bids
-    with pytest.raises(BookIntegrityError, match="checksum"):
-        book.to_order_book()
-
-
-def test_bitget_delta_replaces_quantity_and_zero_deletes_level():
+def test_bitget_first_update_must_bridge_snapshot_sequence_range():
     book = bitget_book()
-    bids = [["100.00", "7.000"], ["99.00", "0"]]
-    asks = [["101.00", "4.000"]]
-    checksum = bitget_checksum(
-        [["100.00", "7.000"]], [["101.00", "4.000"], ["102.00", "5.000"]]
-    )
     book.apply_delta(DepthDelta(
-        bids=tuple(map(tuple, bids)), asks=tuple(map(tuple, asks)),
-        timestamp_ms=1100, received_timestamp_ms=1110, checksum=checksum,
+        bids=(("100.00", "7.000"), ("99.00", "0")),
+        asks=(("101.00", "4.000"),),
+        timestamp_ms=1100, received_timestamp_ms=1110, seq=101, pseq=95,
     ))
+    assert book.last_sequence == 101
+    assert not book.awaiting_first_bitget_update
     assert book.bids[D("100.00")].quantity == D("7.000")
     assert D("99.00") not in book.bids
-    assert book.applied_updates == 1
 
 
-def test_bitget_missing_checksum_fails_closed():
+def test_bitget_first_update_outside_snapshot_sequence_range_invalidates():
     book = bitget_book()
-    with pytest.raises(BookIntegrityError, match="missing_bitget_checksum"):
+    with pytest.raises(BookIntegrityError, match="does_not_bridge_snapshot"):
         book.apply_delta(DepthDelta(
-            bids=(("100", "2"),), asks=(),
-            timestamp_ms=1100, received_timestamp_ms=1110,
+            bids=(), asks=(), timestamp_ms=1100, received_timestamp_ms=1110,
+            seq=105, pseq=101,
         ))
     assert not book.valid
     assert not book.bids
+
+
+def test_bitget_subsequent_updates_require_exact_pseq_continuity():
+    book = bitget_book()
+    book.apply_delta(DepthDelta(
+        bids=(), asks=(), timestamp_ms=1100, received_timestamp_ms=1110,
+        seq=101, pseq=100,
+    ))
+    book.apply_delta(DepthDelta(
+        bids=(("100.00", "8.000"),), asks=(),
+        timestamp_ms=1200, received_timestamp_ms=1210, seq=102, pseq=101,
+    ))
+    assert book.last_sequence == 102
+    with pytest.raises(BookIntegrityError, match="sequence_gap"):
+        book.apply_delta(DepthDelta(
+            bids=(), asks=(), timestamp_ms=1300, received_timestamp_ms=1310,
+            seq=104, pseq=102,
+        ))
+    assert not book.valid
+    assert not book.asks
+
+
+def test_bitget_missing_sequence_fields_fail_closed():
+    book = bitget_book()
+    with pytest.raises(BookIntegrityError, match="missing_or_invalid_bitget_sequence"):
+        book.apply_delta(DepthDelta(
+            bids=(), asks=(), timestamp_ms=1100, received_timestamp_ms=1110,
+        ))
+    assert not book.valid
 
 
 def test_mexc_version_must_be_exactly_contiguous():
@@ -163,6 +164,16 @@ def test_invalid_snapshot_is_rejected_and_cleared(bids, asks):
 def test_mexc_snapshot_requires_version():
     book = IncrementalOrderBook(Exchange.MEXC, "BTC_USDT")
     with pytest.raises(BookIntegrityError, match="snapshot_version"):
+        book.apply_snapshot(
+            [["100", "1"]], [["101", "1"]],
+            timestamp_ms=1000, received_timestamp_ms=1010,
+        )
+    assert not book.valid
+
+
+def test_bitget_snapshot_requires_sequence_metadata():
+    book = IncrementalOrderBook(Exchange.BITGET, "BTCUSDT")
+    with pytest.raises(BookIntegrityError, match="snapshot_sequence"):
         book.apply_snapshot(
             [["100", "1"]], [["101", "1"]],
             timestamp_ms=1000, received_timestamp_ms=1010,
