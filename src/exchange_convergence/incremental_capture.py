@@ -392,6 +392,17 @@ async def _mexc_shard(
                         except json.JSONDecodeError:
                             envelope = {}
                         if envelope.get("channel") == "rs.error":
+                            error_message = str(envelope.get("data", ""))
+                            if "more than 60 seconds no response, close the channel" in error_message:
+                                metrics["idle_channel_timeouts"] += 1
+                                raw.write({
+                                    "exchange": "mexc",
+                                    "shard": shard_id,
+                                    "event": "unattributed_idle_channel_timeout",
+                                    "message": error_message,
+                                    "timestamp_ms": received,
+                                })
+                                continue
                             failed_symbol = str(envelope.get("symbol", ""))
                             if failed_symbol in books:
                                 books[failed_symbol].invalidate(
@@ -445,21 +456,46 @@ async def _mexc_shard(
 
                 # REST snapshots are serialized through one shared public client
                 # so its pacing state and exchange rate budget cannot race.
-                snapshot_received: dict[str, int] = {}
+                snapshot_versions: dict[str, int] = {}
+
+                async def mexc_rest_get_json(path: str) -> Any:
+                    payload: Any = None
+                    for rate_attempt in range(3):
+                        async with rest_lock:
+                            payload = await asyncio.to_thread(adapter.client.get_json, path)
+                        if (
+                            isinstance(payload, dict)
+                            and str(payload.get("code")) == "510"
+                        ):
+                            metrics["rate_limit_retries"] += 1
+                            raw.write({
+                                "exchange": "mexc",
+                                "shard": shard_id,
+                                "event": "rest_rate_limit_retry",
+                                "path": path,
+                                "attempt": rate_attempt + 1,
+                                "timestamp_ms": _now_ms(),
+                            })
+                            await asyncio.sleep(2 * (rate_attempt + 1))
+                            continue
+                        return payload
+                    return payload
+
                 for symbol in symbols:
                     if loop.time() >= deadline:
                         break
                     try:
-                        async with rest_lock:
-                            payload = await asyncio.to_thread(
-                                adapter.client.get_json, f"/api/v1/contract/depth/{symbol}"
-                            )
+                        payload = await mexc_rest_get_json(
+                            f"/api/v1/contract/depth/{symbol}"
+                        )
                         received = _now_ms()
                         frame = parse_mexc_rest_depth_snapshot(
                             payload, expected_symbol=symbol, received_timestamp_ms=received
                         )
                         frame.apply_to(books[symbol])
-                        snapshot_received[symbol] = received
+                        if frame.version is None:
+                            raise RuntimeError(f"mexc_snapshot_missing_version:{symbol}")
+                        snapshot_versions[symbol] = frame.version
                         raw.write({
                             "exchange": "mexc",
                             "shard": shard_id,
@@ -498,10 +534,8 @@ async def _mexc_shard(
                         return
                     if frame.version is None or book.last_version is None:
                         raise RuntimeError(f"mexc_missing_version:{symbol}")
-                    if (
-                        frame.received_timestamp_ms <= snapshot_received.get(symbol, 0)
-                        and frame.version <= book.last_version
-                    ):
+                    snapshot_version = snapshot_versions.get(symbol)
+                    if snapshot_version is not None and frame.version <= snapshot_version:
                         metrics["buffered_covered_by_snapshot"] += 1
                         return
                     expected = book.last_version + 1
@@ -513,11 +547,9 @@ async def _mexc_shard(
                         gap = frame.version - expected
                         if gap > 1000:
                             raise RuntimeError(f"mexc_gap_exceeds_commit_window:{symbol}:{gap}")
-                        async with rest_lock:
-                            commits_payload = await asyncio.to_thread(
-                                adapter.client.get_json,
-                                f"/api/v1/contract/depth_commits/{symbol}/1000",
-                            )
+                        commits_payload = await mexc_rest_get_json(
+                            f"/api/v1/contract/depth_commits/{symbol}/1000"
+                        )
                         commits = parse_mexc_depth_commits(
                             commits_payload,
                             expected_symbol=symbol,
@@ -616,6 +648,8 @@ def _new_metrics() -> dict[str, Any]:
         "subscription_acks": 0,
         "snapshots": 0,
         "snapshot_failures": 0,
+        "rate_limit_retries": 0,
+        "idle_channel_timeouts": 0,
         "updates": 0,
         "depth_commit_recoveries": 0,
         "depth_commit_updates": 0,
@@ -723,7 +757,7 @@ async def run_capture(
     mexc_adapter = MexcPublicAdapter(PublicRestClient(
         base_url="https://contract.mexc.com",
         timeout_seconds=10.0,
-        min_request_interval_seconds=0.13,
+        min_request_interval_seconds=0.30,
         max_retries=1,
     ))
     rest_lock = asyncio.Lock()
@@ -916,6 +950,8 @@ async def run_capture(
                 "depth_commit_recoveries": sum(m["depth_commit_recoveries"] for m in mexc_metrics),
                 "depth_commit_updates": sum(m["depth_commit_updates"] for m in mexc_metrics),
                 "snapshot_failures": sum(m["snapshot_failures"] for m in mexc_metrics),
+                "rate_limit_retries": sum(m["rate_limit_retries"] for m in mexc_metrics),
+                "idle_channel_timeouts": sum(m["idle_channel_timeouts"] for m in mexc_metrics),
                 "symbol_subscription_errors": sum(m["symbol_subscription_errors"] for m in mexc_metrics),
                 "terminal_shard_errors": shard_errors["mexc"],
                 "shards": [
