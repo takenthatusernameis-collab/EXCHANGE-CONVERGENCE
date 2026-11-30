@@ -56,6 +56,17 @@ signals:
   evaluate_partial_convergence: true
   evaluate_adverse_divergence: true
 
+profitability_gate:
+  enabled: true
+  fail_closed: true
+  expected_gross_pnl_basis: probability_weighted_mid_to_mid_before_costs
+  require_two_entry_fills_and_two_exit_fills: true
+  require_complete_friction_breakdown: true
+  require_fresh_paired_books_before_paper_fill: true
+  minimum_expected_net_profit_usdt: 0
+  include: [entry_fees, exit_fees, entry_slippage, exit_slippage, funding, transfer_fees, capital_opportunity_cost, legging_risk_reserve, emergency_exit_reserve, model_uncertainty_reserve, other_costs]
+  strict_net_profit_comparison: true # expected net must be greater than, not equal to, the hurdle
+
 execution:
   default_fee_model: taker_conservative
   require_full_depth_for_modeled_fill: true
