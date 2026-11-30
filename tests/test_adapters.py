@@ -352,3 +352,11 @@ def test_mexc_server_time_endpoint_parser():
     adapter = MexcPublicAdapter(client=client)
     assert adapter.server_time_ms() == 1700000000456
     assert client.last_path == "/api/v1/contract/ping"
+
+
+def test_mexc_contract_adapter_uses_current_full_contract_info_endpoint():
+    client = FakePublicClient(mexc_contract_payload())
+    adapter = MexcPublicAdapter(client=client)
+    contracts = adapter.contracts()
+    assert len(contracts) == 3
+    assert client.last_path == "/api/v1/contract/detail/country"
