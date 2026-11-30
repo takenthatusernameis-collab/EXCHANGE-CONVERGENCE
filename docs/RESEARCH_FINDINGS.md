@@ -242,3 +242,14 @@ The sixth live attempt (run 46538269689) showed that a bounded 2,000-frame drain
 The current implementation replaces snapshot-loop draining with a dedicated consumer task per shard. The consumer processes WebSocket frames and snapshot-ready/snapshot-failed markers from one FIFO queue. It continuously updates initialized books while the main coroutine obtains REST snapshots for remaining symbols. Only pre-snapshot frames for symbols awaiting their first snapshot are buffered. Control markers are enqueued with a consumer-health check; reader frame insertion remains non-blocking and fails closed on queue overflow.
 
 The revised live capture run must demonstrate that queue depth remains bounded, all 511 MEXC snapshots initialize, all 511 books remain valid at completion, and paired quality coverage spans all 511 common contracts. The current commit's tests pass (116); deployment acceptance is pending.
+
+
+## MEXC snapshot throughput and journal-volume improvements — 2026-12-01
+
+The seventh live attempt (run 46539519221) validated the continuous consumer: MEXC queue high-water marks stayed below 1,800 frames per shard, with no queue overflows. It still initialized only 223 snapshots in the 6-minute push window because each shard waited for a REST response before subscribing its next symbol; one shard also experienced a remote close without a close frame. Bitget remained stable at 511/511 snapshots and zero reconnects.
+
+The next implementation improves snapshot throughput without removing the global rate ceiling. PublicRestClient now serializes only request-start scheduling under a thread lock, allowing network requests to overlap. MEXC uses an eight-request semaphore and a 0.11-second request-start interval (about 9.1 requests/second), below the documented 20 requests per two seconds for the depth endpoint. WebSocket subscriptions are paced at 0.05 seconds. Push-triggered full-universe validation is extended to 600 seconds.
+
+Routine raw WebSocket frames are no longer persisted by default. The production evidence set consists of protocol/control events, one-minute paired observations, per-minute hashed checkpoints, run metadata and per-symbol status. Full wire-frame journaling remains available with the explicit --record-raw-frames diagnostic option. This avoids creating roughly 95 MB of compressed raw wire logs per short run by default.
+
+The current live validation is run 46540741789 on commit b0ee0a4. Tests pass (117). The run must demonstrate all 511 MEXC snapshots, no terminal shard errors, 511 valid books at completion, and quality-passing paired coverage across all 511 contracts before acceptance.
