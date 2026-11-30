@@ -35,6 +35,37 @@ A contract remains in the source inventory even when paused, offline, delivery-o
 - **Incremental depth:** MEXC also documents sub.depth incremental depth with a version field and REST snapshot/depth-commit recovery. Sequence/version-aware reconstruction is a subsequent engineering task; the current collector stores full-depth snapshots and does not claim an incremental book is sequence-verified.
 - **Server time:** the public contract ping endpoint is used for clock calibration.
 
+## Incremental order-book reconstruction protocol — verified 2026-11-30
+
+The current production capture path is still snapshot-only: Bitget Classic v2 `books15` and MEXC `sub.depth.full`. These streams are suitable for the verified screening capture above, but they do not produce a sequence-verified persistent local book. The following documented incremental protocols are the basis for the next implementation; do not mix fields from different Bitget API generations.
+
+### Bitget Classic v2 (the repository's current gateway)
+
+- The official Classic v2 futures WebSocket documentation describes `books` as a full-depth channel: the first push is a complete snapshot and subsequent pushes are incremental updates. The documented `books` channel returns up to 200 levels per side; `books15` is a repeated 15-level snapshot channel.
+- Merge each update by price. A changed quantity replaces the previous quantity at that price; quantity zero removes the level; an unknown price is inserted in sorted order.
+- Classic v2 documents a CRC32 checksum over the top 25 bid and ask levels, interleaved bid1, ask1, bid2, ask2, etc. The checksum string uses the original price and quantity text representation. Preserve raw decimal strings until checksum verification; do not normalize values such as `0.5000` to `0.5` before computing it.
+- A checksum mismatch must invalidate the local book. It must not be used for paired observations or simulated execution until a fresh valid snapshot and subsequent updates restore integrity.
+- The newer UTA WebSocket documentation describes a different `topic` subscription format and `seq/pseq` fields. The current collector uses Classic v2 `channel/instId` subscriptions; do not assume UTA `seq/pseq` semantics apply to the Classic v2 stream without an explicit migration and live protocol validation.
+
+### MEXC futures
+
+- The documented incremental channel is `sub.depth` / `push.depth`; `sub.depth.full` is the current snapshot-only collector channel.
+- The public REST `GET /api/v1/contract/depth/{symbol}` endpoint provides a full depth snapshot with a `version`. Incremental WebSocket events carry a version and absolute quantity at each price. A quantity of zero removes that price level.
+- MEXC's documented maintenance procedure requires each accepted incremental event's version to equal the previous accepted version plus one. A gap or discontinuity requires reinitialization; continuing to apply later updates would create an unverified book. The docs also describe `GET /api/v1/contract/depth_commits/{symbol}/{limit}` for recent versioned depth commits.
+- Reconnects, missing versions, malformed levels, crossed books or invalid snapshots must invalidate the affected symbol until a new snapshot/update chain has been established. A REST snapshot and WebSocket updates must be synchronized so updates received while the snapshot is in flight are buffered, sorted/filtered against its version, and applied only when continuity can be proven.
+
+### Cross-venue publication invariant
+
+- Maintain independent local-book state and integrity status for every venue/symbol pair. Never compare sequence or version numbers across exchanges.
+- A paired book is publishable only when both venue books are independently initialized, integrity-verified, uncrossed, fresh under the selected screening or execution policy, and timestamp-compatible.
+- On any gap, checksum failure, reconnect, or invalid update, invalidate only the affected venue/symbol book, retain the raw event and reason, and suppress paired observations until recovery. Do not silently fall back to a last-known book for execution.
+- Preserve the existing separation: 120-second age / 60-second skew is screening-only; 15-second age / 10-second corrected skew remains the stricter initial execution gate.
+
+Official protocol references:
+- Bitget Classic v2 futures WebSocket order book and checksum: https://bitgetlimited.github.io/apidoc/en/mix/
+- Bitget newer UTA depth channel (different subscription/schema generation): https://www.bitget.com/docs/uta/websocket/public/Order-Book-Channel
+- MEXC futures incremental depth and recovery: https://mexcdevelop.github.io/apidocs/contract_v1_en/
+
 ## Low-frequency screening policy
 
 This strategy is not designed for high-frequency execution. Initial screening defaults are:
