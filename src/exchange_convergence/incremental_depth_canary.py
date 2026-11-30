@@ -17,6 +17,7 @@ from .depth_protocols import (
     parse_mexc_depth_update,
     parse_mexc_rest_depth_snapshot,
     parse_mexc_depth_commits,
+    select_mexc_commit_bridge,
 )
 from .models import Exchange
 from .orderbook import IncrementalOrderBook
@@ -249,32 +250,33 @@ async def _run_mexc(
                         timestamp_ms=frame.timestamp_ms,
                         received_timestamp_ms=time.time_ns() // 1_000_000,
                     )
-                    recovery_chain = [
-                        commit for commit in commit_frames
-                        if expected_version <= commit.version < frame.version
-                    ]
-                    expected_versions = list(range(expected_version, frame.version))
-                    actual_versions = [commit.version for commit in recovery_chain]
-                    if actual_versions != expected_versions:
+                    try:
+                        recovery_chain = select_mexc_commit_bridge(
+                            commit_frames,
+                            current_version=book.last_version,
+                            observed_version=frame.version,
+                        )
+                    except Exception as exc:
+                        available_versions = [
+                            commit.version for commit in commit_frames
+                            if expected_version <= commit.version < frame.version
+                        ]
                         raw.write({
                             "exchange": "mexc",
                             "symbol": symbol,
                             "event": "depth_commit_recovery_failed",
-                            "expected_versions": expected_versions,
-                            "available_commit_versions": actual_versions,
+                            "expected_versions": list(range(expected_version, frame.version)),
+                            "available_commit_versions": available_versions,
                             "observed_websocket_version": frame.version,
+                            "error": f"{type(exc).__name__}: {exc}",
                         })
-                        raise RuntimeError(
-                            "mexc_depth_commits_do_not_bridge_gap: "
-                            f"expected={expected_versions}, available={actual_versions}, "
-                            f"observed={frame.version}"
-                        )
+                        raise
                     raw.write({
                         "exchange": "mexc",
                         "symbol": symbol,
                         "event": "depth_commit_recovery",
-                        "expected_versions": expected_versions,
-                        "applied_versions": actual_versions,
+                        "expected_versions": [commit.version for commit in recovery_chain],
+                        "applied_versions": [commit.version for commit in recovery_chain],
                     })
                     for commit in recovery_chain:
                         commit.apply_to(book)
