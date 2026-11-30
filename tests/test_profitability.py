@@ -1,0 +1,150 @@
+from decimal import Decimal as D
+
+import pytest
+
+from exchange_convergence.execution import BookFill
+from exchange_convergence.models import OrderSide
+from exchange_convergence.profitability import (
+    FillCostInput,
+    TradeFriction,
+    build_trade_friction,
+    evaluate_profitability,
+    execution_shortfall_vs_mid,
+    require_profitable_trade,
+)
+
+
+def make_fill(side: OrderSide, *, qty: str, price: str) -> BookFill:
+    quantity = D(qty)
+    average = D(price)
+    return BookFill(
+        side=side,
+        quantity_base=quantity,
+        notional_usdt=quantity * average,
+        average_price=average,
+        top_of_book_price=average,
+    )
+
+
+def make_friction(**overrides: D) -> TradeFriction:
+    values = {
+        "entry_fees_usdt": D("1"),
+        "exit_fees_usdt": D("1"),
+        "entry_slippage_usdt": D("1"),
+        "exit_slippage_usdt": D("1"),
+        "funding_cash_flow_usdt": D("0"),
+        "transfer_fees_usdt": D("1"),
+        "capital_opportunity_cost_usdt": D("1"),
+        "legging_risk_reserve_usdt": D("1"),
+        "emergency_exit_reserve_usdt": D("1"),
+        "model_uncertainty_reserve_usdt": D("1"),
+        "other_costs_usdt": D("1"),
+    }
+    values.update(overrides)
+    return TradeFriction(**values)
+
+
+def test_buy_and_sell_execution_shortfall_is_measured_against_mid() -> None:
+    buy = make_fill(OrderSide.BUY, qty="2", price="101")
+    sell = make_fill(OrderSide.SELL, qty="2", price="99")
+    assert execution_shortfall_vs_mid(buy, D("100")) == D("2")
+    assert execution_shortfall_vs_mid(sell, D("100")) == D("2")
+
+
+def test_price_improvement_is_not_used_to_offset_other_friction() -> None:
+    improved_buy = make_fill(OrderSide.BUY, qty="1", price="99")
+    assert execution_shortfall_vs_mid(improved_buy, D("100")) == D("0")
+
+
+def test_friction_builder_counts_two_legs_at_entry_and_exit() -> None:
+    entry = (
+        FillCostInput(make_fill(OrderSide.SELL, qty="1", price="99"), D("100"), D("0.001")),
+        FillCostInput(make_fill(OrderSide.BUY, qty="1", price="101"), D("100"), D("0.001")),
+    )
+    exit_fills = (
+        FillCostInput(make_fill(OrderSide.BUY, qty="1", price="100"), D("99"), D("0.001")),
+        FillCostInput(make_fill(OrderSide.SELL, qty="1", price="100"), D("101"), D("0.001")),
+    )
+    friction = build_trade_friction(
+        entry_fills=entry,
+        exit_fills=exit_fills,
+        funding_cash_flow_usdt=D("-0.5"),
+        transfer_fees_usdt=D("0.2"),
+        capital_opportunity_cost_usdt=D("0.1"),
+        legging_risk_reserve_usdt=D("0.3"),
+        emergency_exit_reserve_usdt=D("0.4"),
+        model_uncertainty_reserve_usdt=D("0.5"),
+        other_costs_usdt=D("0.6"),
+    )
+    assert friction.entry_fees_usdt == D("0.200")
+    assert friction.exit_fees_usdt == D("0.200")
+    assert friction.entry_slippage_usdt == D("2")
+    assert friction.exit_slippage_usdt == D("2")
+    assert friction.funding_cash_flow_usdt == D("-0.5")
+    assert friction.net_frictions_usdt == D("6.8")
+
+
+def test_profitability_gate_approves_only_after_all_costs_are_covered() -> None:
+    friction = make_friction()
+    decision = evaluate_profitability(
+        expected_gross_pnl_usdt=D("12"),
+        frictions=friction,
+        minimum_net_profit_usdt=D("1"),
+    )
+    assert friction.net_frictions_usdt == D("11")
+    assert decision.expected_net_pnl_usdt == D("1")
+    assert decision.approved is False  # Equality does not clear the hurdle.
+
+
+def test_profitability_gate_rejects_gross_profit_below_cumulative_costs() -> None:
+    decision = evaluate_profitability(
+        expected_gross_pnl_usdt=D("10.99"),
+        frictions=make_friction(),
+        minimum_net_profit_usdt=D("0"),
+    )
+    assert decision.approved is False
+    assert "does not cover cumulative" in decision.reason
+
+
+def test_profitability_gate_accepts_only_positive_net_after_hurdle() -> None:
+    decision = evaluate_profitability(
+        expected_gross_pnl_usdt=D("12.01"),
+        frictions=make_friction(),
+        minimum_net_profit_usdt=D("1"),
+    )
+    assert decision.approved is True
+    assert decision.expected_net_pnl_usdt == D("1.01")
+
+
+def test_positive_funding_cash_flow_reduces_total_friction() -> None:
+    friction = make_friction(funding_cash_flow_usdt=D("2"))
+    assert friction.net_frictions_usdt == D("9")
+
+
+def test_require_profitable_trade_fails_closed() -> None:
+    with pytest.raises(ValueError, match="blocked"):
+        require_profitable_trade(
+            expected_gross_pnl_usdt=D("5"),
+            frictions=make_friction(),
+            minimum_net_profit_usdt=D("0"),
+        )
+
+
+def test_friction_builder_requires_both_legs_on_both_sides() -> None:
+    with pytest.raises(ValueError, match="exactly two"):
+        build_trade_friction(
+            entry_fills=(),
+            exit_fills=(),
+            funding_cash_flow_usdt=D("0"),
+            transfer_fees_usdt=D("0"),
+            capital_opportunity_cost_usdt=D("0"),
+            legging_risk_reserve_usdt=D("0"),
+            emergency_exit_reserve_usdt=D("0"),
+            model_uncertainty_reserve_usdt=D("0"),
+            other_costs_usdt=D("0"),
+        )
+
+
+def test_negative_friction_component_is_rejected() -> None:
+    with pytest.raises(ValueError, match="entry_fees_usdt"):
+        make_friction(entry_fees_usdt=D("-0.01"))
