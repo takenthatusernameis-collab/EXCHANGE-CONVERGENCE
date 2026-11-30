@@ -17,6 +17,11 @@ on:
         description: "Capture duration (60–1800 seconds)"
         required: true
         default: "600"
+    record-raw-frames:
+      description: "Store every raw WebSocket frame for a short diagnostic run"
+      required: false
+      type: boolean
+      default: false
 
 permissions:
   contents: read
@@ -41,14 +46,20 @@ jobs:
         run: python -m pip install -e .
       - name: Capture the full shared incremental-book universe
         env:
-          DURATION_SECONDS: "${{ github.event_name == 'push' && '360' || inputs['duration-seconds'] || '600' }}"
-        run: >-
-          python -m exchange_convergence.incremental_capture
-          --output-dir incremental-capture-output
-          --duration-seconds "$DURATION_SECONDS"
-          --max-symbols 0
-          --shard-size 40
-          --max-reconnects 3
+          DURATION_SECONDS: "${{ github.event_name == 'push' && '600' || inputs['duration-seconds'] || '600' }}"
+          RECORD_RAW_FRAMES: "${{ github.event_name == 'workflow_dispatch' && inputs['record-raw-frames'] || 'false' }}"
+        run: |
+          args=(
+            --output-dir incremental-capture-output
+            --duration-seconds "$DURATION_SECONDS"
+            --max-symbols 0
+            --shard-size 40
+            --max-reconnects 3
+          )
+          if [[ "$RECORD_RAW_FRAMES" == "true" ]]; then
+            args+=(--record-raw-frames)
+          fi
+          python -m exchange_convergence.incremental_capture "${args[@]}"
       - name: Upload journals, paired observations, checkpoints and status
         if: always()
         uses: actions/upload-artifact@v4
