@@ -637,6 +637,9 @@ class DepthState:
             },
             "selected_pair_count": len(self.pairs),
             "bitget_subscription_ack_count": len(self.bitget_subscription_acks),
+            "bitget_subscription_unconfirmed_symbols": sorted(
+                set(self.bitget_pairs) - self.bitget_subscription_acks
+            ),
             "mexc_subscription_ack_frames": self.mexc_subscription_ack_frames,
             "mexc_subscription_error_frames": self.mexc_subscription_error_frames,
             "mexc_subscription_ack_scope": (
@@ -657,6 +660,29 @@ class DepthState:
                 base for base, values in self.per_symbol_capture_stats.items()
                 if values["bitget_depth_snapshots"] > 0
                 and values["mexc_depth_snapshots"] > 0
+            ),
+            "bitget_no_depth_snapshot_symbols": sorted(
+                pair.base_asset for pair in self.pairs
+                if self.per_symbol_capture_stats.get(pair.base_asset, {}).get(
+                    "bitget_depth_snapshots", 0
+                ) == 0
+            ),
+            "mexc_no_depth_snapshot_symbols": sorted(
+                pair.base_asset for pair in self.pairs
+                if self.per_symbol_capture_stats.get(pair.base_asset, {}).get(
+                    "mexc_depth_snapshots", 0
+                ) == 0
+            ),
+            "no_paired_depth_snapshot_symbols": sorted(
+                pair.base_asset for pair in self.pairs
+                if (
+                    self.per_symbol_capture_stats.get(pair.base_asset, {}).get(
+                        "bitget_depth_snapshots", 0
+                    ) == 0
+                    or self.per_symbol_capture_stats.get(pair.base_asset, {}).get(
+                        "mexc_depth_snapshots", 0
+                    ) == 0
+                )
             ),
             "per_symbol_depth_snapshot_counts": self.per_symbol_capture_stats,
             "per_symbol_observations": self.per_symbol_stats,
