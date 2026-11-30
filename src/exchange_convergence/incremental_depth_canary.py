@@ -16,6 +16,7 @@ from .depth_protocols import (
     parse_bitget_uta_books,
     parse_mexc_depth_update,
     parse_mexc_rest_depth_snapshot,
+    parse_mexc_depth_commits,
 )
 from .models import Exchange
 from .orderbook import IncrementalOrderBook
@@ -144,6 +145,8 @@ async def _run_mexc(
     updates = 0
     buffered_applied = 0
     buffered_ignored_as_pre_snapshot = 0
+    depth_commit_recovery_events = 0
+    depth_commit_recovery_levels = 0
 
     async with connect(
         MEXC_WS_URL,
@@ -225,24 +228,59 @@ async def _run_mexc(
                 # Every other event must be the exact next version. A duplicate
                 # arriving after snapshot completion is not silently discarded.
                 expected_version = book.last_version + 1
-                try:
-                    frame.apply_to(book)
-                except Exception as exc:
+                if frame.version < expected_version:
+                    raise RuntimeError(
+                        f"mexc_stale_or_reordered_update: expected={expected_version}, "
+                        f"observed={frame.version}"
+                    )
+                if frame.version > expected_version:
+                    missing_count = frame.version - expected_version
+                    if missing_count > 1000:
+                        raise RuntimeError(
+                            f"mexc_version_gap_exceeds_commit_window:{missing_count}"
+                        )
+                    commits_payload = await asyncio.to_thread(
+                        adapter.client.get_json,
+                        f"/api/v1/contract/depth_commits/{symbol}/1000",
+                    )
+                    commit_frames = parse_mexc_depth_commits(
+                        commits_payload,
+                        expected_symbol=symbol,
+                        timestamp_ms=frame.timestamp_ms,
+                        received_timestamp_ms=time.time_ns() // 1_000_000,
+                    )
+                    recovery_chain = [
+                        commit for commit in commit_frames
+                        if expected_version <= commit.version < frame.version
+                    ]
+                    expected_versions = list(range(expected_version, frame.version))
+                    actual_versions = [commit.version for commit in recovery_chain]
+                    if actual_versions != expected_versions:
+                        raw.write({
+                            "exchange": "mexc",
+                            "symbol": symbol,
+                            "event": "depth_commit_recovery_failed",
+                            "expected_versions": expected_versions,
+                            "available_commit_versions": actual_versions,
+                            "observed_websocket_version": frame.version,
+                        })
+                        raise RuntimeError(
+                            "mexc_depth_commits_do_not_bridge_gap: "
+                            f"expected={expected_versions}, available={actual_versions}, "
+                            f"observed={frame.version}"
+                        )
                     raw.write({
                         "exchange": "mexc",
                         "symbol": symbol,
-                        "event": "version_continuity_failure",
-                        "snapshot_version": snapshot.version,
-                        "expected_version": expected_version,
-                        "observed_version": frame.version,
-                        "frame_received_timestamp_ms": frame.received_timestamp_ms,
-                        "error": f"{type(exc).__name__}: {exc}",
+                        "event": "depth_commit_recovery",
+                        "expected_versions": expected_versions,
+                        "applied_versions": actual_versions,
                     })
-                    raise RuntimeError(
-                        "mexc_version_continuity_failure: "
-                        f"snapshot={snapshot.version}, expected={expected_version}, "
-                        f"observed={frame.version}"
-                    ) from exc
+                    for commit in recovery_chain:
+                        commit.apply_to(book)
+                        depth_commit_recovery_levels += 1
+                    depth_commit_recovery_events += 1
+                frame.apply_to(book)
                 updates += 1
                 if frame.received_timestamp_ms <= snapshot_received_ms:
                     buffered_applied += 1
@@ -258,6 +296,8 @@ async def _run_mexc(
         "rest_snapshot_version": snapshot.version,
         **_book_summary(book, updates),
         "buffered_updates_applied": buffered_applied,
+        "depth_commit_recovery_events": depth_commit_recovery_events,
+        "depth_commit_recovery_updates_applied": depth_commit_recovery_levels,
         "updates_covered_by_rest_snapshot_version": (
             buffered_ignored_as_pre_snapshot
         ),
