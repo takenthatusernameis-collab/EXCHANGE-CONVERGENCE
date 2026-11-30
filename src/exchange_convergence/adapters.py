@@ -233,10 +233,10 @@ def parse_bitget_contracts(payload: Any) -> tuple[ContractSpec, ...]:
 
 _MEXC_STATES = {
     0: "enabled",
-    1: "delivering",
-    2: "delivered",
-    3: "delisted",
-    4: "paused",
+    1: "delivery",
+    2: "completed",
+    3: "offline",
+    4: "pause",
 }
 
 
@@ -449,6 +449,16 @@ class BitgetPublicAdapter:
             min_request_interval_seconds=0.07,
         )
 
+    def server_time_ms(self) -> int:
+        """Return Bitget Classic public server time in Unix milliseconds."""
+        payload = self.client.get_json("/api/v2/public/time")
+        data = _bitget_data(payload)
+        if not isinstance(data, dict):
+            raise PublicApiError("Bitget server time response data must be an object")
+        result = _integer(data, "serverTime")
+        assert result is not None
+        return result
+
     def contracts(self) -> tuple[ContractSpec, ...]:
         payload = self.client.get_json(
             "/api/v2/mix/market/contracts", {"productType": "USDT-FUTURES"}
@@ -489,6 +499,18 @@ class MexcPublicAdapter:
             base_url="https://contract.mexc.com",
             min_request_interval_seconds=0.13,
         )
+
+    def server_time_ms(self) -> int:
+        """Return MEXC contract server time from the public ping endpoint."""
+        payload = self.client.get_json("/api/v1/contract/ping")
+        data = _mexc_data(payload)
+        try:
+            result = int(data)
+        except (TypeError, ValueError) as exc:
+            raise PublicApiError(f"invalid MEXC server time payload: {data!r}") from exc
+        if result <= 0:
+            raise PublicApiError(f"invalid MEXC server time value: {result}")
+        return result
 
     def contracts(self) -> tuple[ContractSpec, ...]:
         payload = self.client.get_json("/api/v1/contract/detail")
