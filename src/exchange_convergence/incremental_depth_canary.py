@@ -427,7 +427,7 @@ async def run_canary(
             "errors": errors,
             "limitations": [
                 "single-symbol diagnostic only; not a 511-contract validation",
-                "MEXC version gaps fail the canary; automatic reconnect/depth_commits recovery is not implemented",
+                "MEXC gaps can be bridged only when the public depth_commits endpoint supplies the complete missing contiguous version chain (maximum 1000); automatic reconnect is not implemented",
                 "no durable local-book checkpoint or restart recovery",
                 "ticker comparison is diagnostic; no arbitrary discrepancy threshold is applied",
                 "no trading, private endpoints or authenticated requests",
