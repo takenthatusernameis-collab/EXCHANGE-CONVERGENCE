@@ -12,7 +12,9 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
-from .profitability import AuthorizedPairEntry
+from .execution import BookFill, leg_gross_pnl
+from .models import Exchange, OrderBook, OrderSide, PositionSide, ZERO
+from .profitability import AuthorizedPairEntry, FillCostInput
 
 
 @dataclass(frozen=True, slots=True)
@@ -22,6 +24,24 @@ class PaperPosition:
     rich_venue: str
     entry_timestamp_ms: int
     authorization: AuthorizedPairEntry | None
+    rich_entry_fill: BookFill | None = None
+    cheap_entry_fill: BookFill | None = None
+    entry_fees_usdt: Decimal = Decimal("0")
+
+
+@dataclass(frozen=True, slots=True)
+class PaperClosedPosition:
+    position_id: str
+    symbol: str
+    rich_venue: str
+    entry_timestamp_ms: int
+    exit_timestamp_ms: int
+    realized_gross_pnl_usdt: Decimal
+    entry_fees_usdt: Decimal
+    exit_fees_usdt: Decimal
+    funding_cash_flow_usdt: Decimal
+    additional_costs_usdt: Decimal
+    realized_net_pnl_usdt: Decimal
 
 
 class PaperLedger:
@@ -37,12 +57,17 @@ class PaperLedger:
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self._positions: dict[str, PaperPosition] = {}
+        self._closed_positions: dict[str, PaperClosedPosition] = {}
         self._entry_ids: set[str] = set()
         self._load()
 
     @property
     def open_positions(self) -> tuple[PaperPosition, ...]:
         return tuple(self._positions.values())
+
+    @property
+    def closed_positions(self) -> tuple[PaperClosedPosition, ...]:
+        return tuple(self._closed_positions.values())
 
     def book_entry(
         self,
@@ -71,9 +96,333 @@ class PaperLedger:
             entry_timestamp_ms=entry_timestamp_ms,
             authorization=authorization,
         )
+        self._append_event(event)
+
+        position = PaperPosition(
+            position_id=position_id,
+            symbol=symbol,
+            rich_venue=authorization.pair_entry.rich_venue,
+            entry_timestamp_ms=entry_timestamp_ms,
+            authorization=authorization,
+            rich_entry_fill=authorization.pair_entry.rich_fill,
+            cheap_entry_fill=authorization.pair_entry.cheap_fill,
+            entry_fees_usdt=authorization.frictions.entry_fees_usdt,
+        )
+        self._positions[position_id] = position
+        self._entry_ids.add(position_id)
+        return position
+
+    def book_exit(
+        self,
+        *,
+        position_id: str,
+        exit_timestamp_ms: int,
+        bitget_book: OrderBook,
+        mexc_book: OrderBook,
+        bitget_clock_offset_ms: int,
+        mexc_clock_offset_ms: int,
+        rich_exit: FillCostInput,
+        cheap_exit: FillCostInput,
+        now_ms: int,
+        funding_cash_flow_usdt: Decimal = ZERO,
+        additional_costs_usdt: Decimal = ZERO,
+        max_book_age_ms: int = 15_000,
+        max_pair_timestamp_skew_ms: int = 10_000,
+    ) -> PaperClosedPosition:
+        """Close the entire spread with fresh, synchronized, executable exit fills.
+
+        Funding receipts are positive and funding debits are negative.
+        Fill VWAP already embeds the spread and depth impact, so this method
+        does not deduct execution shortfall a second time.
+        """
+        position = self._positions.get(position_id)
+        if position is None:
+            if position_id in self._closed_positions:
+                raise ValueError(f"paper position is already closed: {position_id}")
+            raise KeyError(f"no open paper position: {position_id}")
+        if position.rich_entry_fill is None or position.cheap_entry_fill is None:
+            raise ValueError("paper position is missing its entry fills")
+        if exit_timestamp_ms <= position.entry_timestamp_ms:
+            raise ValueError("exit timestamp must be after entry timestamp")
+        if now_ms <= 0 or exit_timestamp_ms > now_ms + 1_000:
+            raise ValueError("exit timestamp must be valid and not materially in the future")
+        if not funding_cash_flow_usdt.is_finite():
+            raise ValueError("funding_cash_flow_usdt must be finite")
+        if not additional_costs_usdt.is_finite() or additional_costs_usdt < ZERO:
+            raise ValueError("additional_costs_usdt must be finite and non-negative")
+
+        self._validate_execution_books(
+            bitget_book=bitget_book,
+            mexc_book=mexc_book,
+            now_ms=now_ms,
+            bitget_clock_offset_ms=bitget_clock_offset_ms,
+            mexc_clock_offset_ms=mexc_clock_offset_ms,
+            max_book_age_ms=max_book_age_ms,
+            max_pair_timestamp_skew_ms=max_pair_timestamp_skew_ms,
+        )
+        rich_book, cheap_book = (
+            (bitget_book, mexc_book)
+            if position.rich_venue == "bitget"
+            else (mexc_book, bitget_book)
+        )
+        self._validate_exit_fill(position.rich_entry_fill, rich_exit, rich_book, OrderSide.BUY, "rich")
+        self._validate_exit_fill(position.cheap_entry_fill, cheap_exit, cheap_book, OrderSide.SELL, "cheap")
+
+        event = self._exit_event(
+            position=position,
+            exit_timestamp_ms=exit_timestamp_ms,
+            rich_exit=rich_exit,
+            cheap_exit=cheap_exit,
+            funding_cash_flow_usdt=funding_cash_flow_usdt,
+            additional_costs_usdt=additional_costs_usdt,
+        )
+        closed = self._closed_from_event(position, event, verify_recorded_values=True)
+        self._append_event(event)
+        del self._positions[position_id]
+        self._closed_positions[position_id] = closed
+        return closed
+
+    @staticmethod
+    def _validate_execution_books(
+        *,
+        bitget_book: OrderBook,
+        mexc_book: OrderBook,
+        now_ms: int,
+        bitget_clock_offset_ms: int,
+        mexc_clock_offset_ms: int,
+        max_book_age_ms: int,
+        max_pair_timestamp_skew_ms: int,
+    ) -> None:
+        if now_ms <= 0 or max_book_age_ms < 0 or max_pair_timestamp_skew_ms < 0:
+            raise ValueError("execution clock and freshness limits must be valid")
+        if bitget_book.exchange is not Exchange.BITGET:
+            raise ValueError("bitget_book must contain a Bitget order book")
+        if mexc_book.exchange is not Exchange.MEXC:
+            raise ValueError("mexc_book must contain a MEXC order book")
+        for label, book in (("Bitget", bitget_book), ("MEXC", mexc_book)):
+            book.validate(max_age_ms=max_book_age_ms)
+            receipt_age_ms = now_ms - book.received_timestamp_ms
+            if receipt_age_ms > max_book_age_ms:
+                raise ValueError(f"blocked: {label} book receipt is stale")
+            if receipt_age_ms < -1_000:
+                raise ValueError(f"blocked: {label} book receipt timestamp is in the future")
+        bitget_ts = bitget_book.exchange_timestamp_ms + bitget_clock_offset_ms
+        mexc_ts = mexc_book.exchange_timestamp_ms + mexc_clock_offset_ms
+        if abs(bitget_ts - mexc_ts) > max_pair_timestamp_skew_ms:
+            raise ValueError("blocked: corrected pair timestamp skew exceeds the configured limit")
+
+    @staticmethod
+    def _validate_exit_fill(
+        entry_fill: BookFill,
+        exit_input: FillCostInput,
+        book: OrderBook,
+        required_side: OrderSide,
+        label: str,
+    ) -> None:
+        fill = exit_input.fill
+        if fill.side is not required_side or fill.side is entry_fill.side:
+            raise ValueError(f"{label} exit side must reverse its entry side")
+        if fill.quantity_base != entry_fill.quantity_base:
+            raise ValueError(f"{label} exit quantity must exactly match its entry quantity")
+        expected_top = book.best_ask if required_side is OrderSide.BUY else book.best_bid
+        if fill.top_of_book_price != expected_top:
+            raise ValueError(f"{label} exit fill top-of-book price does not match the supplied book")
+        if exit_input.reference_mid != book.mid_price:
+            raise ValueError(f"{label} exit reference mid does not match the supplied book")
+        if required_side is OrderSide.BUY and fill.average_price < expected_top:
+            raise ValueError(f"{label} buy VWAP cannot be better than the supplied best ask")
+        if required_side is OrderSide.SELL and fill.average_price > expected_top:
+            raise ValueError(f"{label} sell VWAP cannot be better than the supplied best bid")
+        expected_notional = fill.quantity_base * fill.average_price
+        tolerance = Decimal("0.00000001") * max(Decimal("1"), fill.notional_usdt)
+        if abs(fill.notional_usdt - expected_notional) > tolerance:
+            raise ValueError(f"{label} exit fill notional does not reconcile with quantity and VWAP")
+
+    @staticmethod
+    def _fill_record(fill: BookFill) -> dict[str, str]:
+        return {
+            "side": fill.side.value,
+            "quantity_base": str(fill.quantity_base),
+            "notional_usdt": str(fill.notional_usdt),
+            "average_price": str(fill.average_price),
+            "top_of_book_price": str(fill.top_of_book_price),
+        }
+
+    @staticmethod
+    def _fill_from_record(record: dict[str, Any]) -> BookFill:
+        try:
+            fill = BookFill(
+                side=OrderSide(str(record["side"])),
+                quantity_base=Decimal(str(record["quantity_base"])),
+                notional_usdt=Decimal(str(record["notional_usdt"])),
+                average_price=Decimal(str(record["average_price"])),
+                # Older entry records predate top_of_book_price. Its fallback
+                # is retained for replay; only new exit inputs are book-checked.
+                top_of_book_price=Decimal(str(record.get("top_of_book_price", record["average_price"]))),
+            )
+        except (KeyError, TypeError, ValueError, ArithmeticError) as exc:
+            raise ValueError("paper ledger contains an invalid fill record") from exc
+        values = (
+            fill.quantity_base,
+            fill.notional_usdt,
+            fill.average_price,
+            fill.top_of_book_price,
+        )
+        if any(not value.is_finite() or value <= ZERO for value in values):
+            raise ValueError("paper ledger fill values must be finite and positive")
+        return fill
+
+    @staticmethod
+    def _gross_pnl(
+        position: PaperPosition, rich_exit: BookFill, cheap_exit: BookFill
+    ) -> Decimal:
+        assert position.rich_entry_fill is not None
+        assert position.cheap_entry_fill is not None
+        return leg_gross_pnl(
+            position_side=PositionSide.SHORT,
+            quantity_base=position.rich_entry_fill.quantity_base,
+            entry_price=position.rich_entry_fill.average_price,
+            exit_price=rich_exit.average_price,
+        ) + leg_gross_pnl(
+            position_side=PositionSide.LONG,
+            quantity_base=position.cheap_entry_fill.quantity_base,
+            entry_price=position.cheap_entry_fill.average_price,
+            exit_price=cheap_exit.average_price,
+        )
+
+    @staticmethod
+    def _exit_event(
+        *,
+        position: PaperPosition,
+        exit_timestamp_ms: int,
+        rich_exit: FillCostInput,
+        cheap_exit: FillCostInput,
+        funding_cash_flow_usdt: Decimal,
+        additional_costs_usdt: Decimal,
+    ) -> dict[str, Any]:
+        exit_fees = (
+            rich_exit.fill.notional_usdt * rich_exit.fee_rate
+            + cheap_exit.fill.notional_usdt * cheap_exit.fee_rate
+        )
+        gross = PaperLedger._gross_pnl(position, rich_exit.fill, cheap_exit.fill)
+        net = (
+            gross
+            - position.entry_fees_usdt
+            - exit_fees
+            - additional_costs_usdt
+            + funding_cash_flow_usdt
+        )
+        return {
+            "event": "paper_exit",
+            "position_id": position.position_id,
+            "timestamp_ms": exit_timestamp_ms,
+            "exit_fills": {
+                "rich_leg": {
+                    "fill": PaperLedger._fill_record(rich_exit.fill),
+                    "reference_mid": str(rich_exit.reference_mid),
+                    "fee_rate": str(rich_exit.fee_rate),
+                },
+                "cheap_leg": {
+                    "fill": PaperLedger._fill_record(cheap_exit.fill),
+                    "reference_mid": str(cheap_exit.reference_mid),
+                    "fee_rate": str(cheap_exit.fee_rate),
+                },
+            },
+            "funding_cash_flow_usdt": str(funding_cash_flow_usdt),
+            "additional_costs_usdt": str(additional_costs_usdt),
+            "realized": {
+                "gross_pnl_usdt": str(gross),
+                "entry_fees_usdt": str(position.entry_fees_usdt),
+                "exit_fees_usdt": str(exit_fees),
+                "net_pnl_usdt": str(net),
+            },
+        }
+
+    @staticmethod
+    def _closed_from_event(
+        position: PaperPosition, event: dict[str, Any], *, verify_recorded_values: bool
+    ) -> PaperClosedPosition:
+        try:
+            exit_timestamp = int(event["timestamp_ms"])
+            rich_record = event["exit_fills"]["rich_leg"]
+            cheap_record = event["exit_fills"]["cheap_leg"]
+            rich_exit = FillCostInput(
+                fill=PaperLedger._fill_from_record(rich_record["fill"]),
+                reference_mid=Decimal(str(rich_record["reference_mid"])),
+                fee_rate=Decimal(str(rich_record["fee_rate"])),
+            )
+            cheap_exit = FillCostInput(
+                fill=PaperLedger._fill_from_record(cheap_record["fill"]),
+                reference_mid=Decimal(str(cheap_record["reference_mid"])),
+                fee_rate=Decimal(str(cheap_record["fee_rate"])),
+            )
+            funding = Decimal(str(event["funding_cash_flow_usdt"]))
+            additional = Decimal(str(event["additional_costs_usdt"]))
+        except (KeyError, TypeError, ValueError, ArithmeticError) as exc:
+            raise ValueError("paper exit event is incomplete or invalid") from exc
+        if exit_timestamp <= position.entry_timestamp_ms:
+            raise ValueError("paper exit timestamp must follow entry")
+        if not funding.is_finite():
+            raise ValueError("paper exit funding cash flow must be finite")
+        if not additional.is_finite() or additional < ZERO:
+            raise ValueError("paper exit additional costs must be finite and non-negative")
+        assert position.rich_entry_fill is not None
+        assert position.cheap_entry_fill is not None
+        PaperLedger._validate_exit_sides_and_sizes(position, rich_exit.fill, cheap_exit.fill)
+
+        gross = PaperLedger._gross_pnl(position, rich_exit.fill, cheap_exit.fill)
+        exit_fees = (
+            rich_exit.fill.notional_usdt * rich_exit.fee_rate
+            + cheap_exit.fill.notional_usdt * cheap_exit.fee_rate
+        )
+        net = gross - position.entry_fees_usdt - exit_fees - additional + funding
+        if verify_recorded_values:
+            try:
+                recorded = event["realized"]
+                expected = {
+                    "gross_pnl_usdt": gross,
+                    "entry_fees_usdt": position.entry_fees_usdt,
+                    "exit_fees_usdt": exit_fees,
+                    "net_pnl_usdt": net,
+                }
+                for name, actual in expected.items():
+                    if Decimal(str(recorded[name])) != actual:
+                        raise ValueError(f"paper exit {name} does not reconcile")
+            except (KeyError, TypeError, ArithmeticError) as exc:
+                raise ValueError("paper exit realized values are incomplete or invalid") from exc
+        return PaperClosedPosition(
+            position_id=position.position_id,
+            symbol=position.symbol,
+            rich_venue=position.rich_venue,
+            entry_timestamp_ms=position.entry_timestamp_ms,
+            exit_timestamp_ms=exit_timestamp,
+            realized_gross_pnl_usdt=gross,
+            entry_fees_usdt=position.entry_fees_usdt,
+            exit_fees_usdt=exit_fees,
+            funding_cash_flow_usdt=funding,
+            additional_costs_usdt=additional,
+            realized_net_pnl_usdt=net,
+        )
+
+    @staticmethod
+    def _validate_exit_sides_and_sizes(
+        position: PaperPosition, rich_exit: BookFill, cheap_exit: BookFill
+    ) -> None:
+        assert position.rich_entry_fill is not None
+        assert position.cheap_entry_fill is not None
+        if rich_exit.side is not OrderSide.BUY or rich_exit.side is position.rich_entry_fill.side:
+            raise ValueError("paper exit rich-leg side does not reverse entry")
+        if cheap_exit.side is not OrderSide.SELL or cheap_exit.side is position.cheap_entry_fill.side:
+            raise ValueError("paper exit cheap-leg side does not reverse entry")
+        if rich_exit.quantity_base != position.rich_entry_fill.quantity_base:
+            raise ValueError("paper exit rich-leg quantity does not match entry")
+        if cheap_exit.quantity_base != position.cheap_entry_fill.quantity_base:
+            raise ValueError("paper exit cheap-leg quantity does not match entry")
+
+    def _append_event(self, event: dict[str, Any]) -> None:
         payload = (json.dumps(event, sort_keys=True, separators=(",", ":")) + "\n").encode()
-        # One O_APPEND write prevents a concurrent writer from overwriting an
-        # existing event. fsync makes a successful return durable on disk.
+        # O_APPEND plus one write prevents overwriting prior events. fsync
+        # makes a successful return durable; a partial write fails closed on reload.
         fd = os.open(self.path, os.O_CREAT | os.O_APPEND | os.O_WRONLY, 0o600)
         try:
             written = os.write(fd, payload)
@@ -82,17 +431,6 @@ class PaperLedger:
             os.fsync(fd)
         finally:
             os.close(fd)
-
-        position = PaperPosition(
-            position_id=position_id,
-            symbol=symbol,
-            rich_venue=authorization.pair_entry.rich_venue,
-            entry_timestamp_ms=entry_timestamp_ms,
-            authorization=authorization,
-        )
-        self._positions[position_id] = position
-        self._entry_ids.add(position_id)
-        return position
 
     @staticmethod
     def _validate_authorization(authorization: AuthorizedPairEntry) -> None:
@@ -129,12 +467,13 @@ class PaperLedger:
         def dec(value: Decimal) -> str:
             return str(value)
 
-        def fill_record(fill: Any) -> dict[str, str]:
+        def fill_record(fill: BookFill) -> dict[str, str]:
             return {
                 "side": fill.side.value,
                 "quantity_base": dec(fill.quantity_base),
                 "notional_usdt": dec(fill.notional_usdt),
                 "average_price": dec(fill.average_price),
+                "top_of_book_price": dec(fill.top_of_book_price),
             }
 
         return {
@@ -199,6 +538,9 @@ class PaperLedger:
         }
 
     def _load(self) -> None:
+        self._positions = {}
+        self._closed_positions = {}
+        self._entry_ids = set()
         if not self.path.exists():
             return
         with self.path.open("r", encoding="utf-8") as handle:
@@ -208,21 +550,53 @@ class PaperLedger:
                 try:
                     event = json.loads(line)
                 except json.JSONDecodeError as exc:
-                    raise ValueError(
-                        f"corrupt paper ledger at line {line_number}"
-                    ) from exc
-                if event.get("event") != "paper_entry":
-                    raise ValueError(f"unknown paper ledger event at line {line_number}")
+                    raise ValueError(f"corrupt paper ledger at line {line_number}") from exc
+                if not isinstance(event, dict):
+                    raise ValueError(f"invalid paper ledger record at line {line_number}")
+                event_type = event.get("event")
                 position_id = event.get("position_id")
-                if not isinstance(position_id, str) or not position_id:
+                if not isinstance(position_id, str) or not position_id.strip():
                     raise ValueError(f"missing position id at line {line_number}")
-                if position_id in self._entry_ids:
-                    raise ValueError(f"duplicate position id in ledger: {position_id}")
-                self._entry_ids.add(position_id)
-                self._positions[position_id] = PaperPosition(
-                    position_id=position_id,
-                    symbol=str(event["symbol"]),
-                    rich_venue=str(event["rich_venue"]),
-                    entry_timestamp_ms=int(event["timestamp_ms"]),
-                    authorization=None,  # Historical audit event; not re-authorizable.
-                )
+
+                if event_type == "paper_entry":
+                    if position_id in self._entry_ids:
+                        raise ValueError(f"duplicate position id in ledger: {position_id}")
+                    if self._positions:
+                        raise ValueError("paper ledger contains overlapping open spreads")
+                    try:
+                        fills = event["entry_fills"]
+                        rich_fill = self._fill_from_record(fills["rich_leg"])
+                        cheap_fill = self._fill_from_record(fills["cheap_leg"])
+                        entry_fees = Decimal(str(event["frictions_usdt"]["entry_fees"]))
+                        timestamp = int(event["timestamp_ms"])
+                        symbol = str(event["symbol"])
+                        rich_venue = str(event["rich_venue"]).lower()
+                    except (KeyError, TypeError, ValueError, ArithmeticError) as exc:
+                        raise ValueError(f"invalid paper entry at line {line_number}") from exc
+                    if rich_venue not in {"bitget", "mexc"}:
+                        raise ValueError(f"invalid rich venue at line {line_number}")
+                    if timestamp <= 0 or not entry_fees.is_finite() or entry_fees < ZERO:
+                        raise ValueError(f"invalid entry timestamp or fees at line {line_number}")
+                    if rich_fill.side is not OrderSide.SELL or cheap_fill.side is not OrderSide.BUY:
+                        raise ValueError(f"entry sides are invalid at line {line_number}")
+                    position = PaperPosition(
+                        position_id=position_id,
+                        symbol=symbol,
+                        rich_venue=rich_venue,
+                        entry_timestamp_ms=timestamp,
+                        authorization=None,
+                        rich_entry_fill=rich_fill,
+                        cheap_entry_fill=cheap_fill,
+                        entry_fees_usdt=entry_fees,
+                    )
+                    self._positions[position_id] = position
+                    self._entry_ids.add(position_id)
+                elif event_type == "paper_exit":
+                    position = self._positions.get(position_id)
+                    if position is None:
+                        raise ValueError(f"paper exit has no open entry at line {line_number}")
+                    closed = self._closed_from_event(position, event, verify_recorded_values=True)
+                    del self._positions[position_id]
+                    self._closed_positions[position_id] = closed
+                else:
+                    raise ValueError(f"unknown paper ledger event at line {line_number}")
