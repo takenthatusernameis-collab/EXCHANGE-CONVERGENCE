@@ -644,6 +644,15 @@ async def run_capture(
     raw = JsonlGzipLog(output_dir / "raw_incremental_events.jsonl.gz")
     paired = JsonlGzipLog(output_dir / "paired_observations.jsonl.gz")
     started = _now_ms()
+    _atomic_json(output_dir / "run_started.json", {
+        "started_at_utc_ms": started,
+        "github_run_id": os.getenv("GITHUB_RUN_ID"),
+        "github_sha": os.getenv("GITHUB_SHA"),
+        "requested_duration_seconds": duration_seconds,
+        "max_symbols": max_symbols,
+        "shard_size": shard_size,
+        "restart_policy": "fresh_exchange_snapshots_required_on_every_run",
+    })
     bitget_adapter = BitgetPublicAdapter()
     mexc_adapter = MexcPublicAdapter()
     rest_lock = asyncio.Lock()
@@ -715,6 +724,15 @@ async def run_capture(
                 quality_pass_count += int(passed)
             _checkpoint(output_dir, bitget_books, stamp)
             _checkpoint(output_dir, mexc_books, stamp)
+            _atomic_json(output_dir / "heartbeat.json", {
+                "observed_at_ms": stamp,
+                "elapsed_seconds": int(stamp - started) // 1000,
+                "selected_symbols": len(common),
+                "bitget_valid_books": sum(book.valid for book in bitget_books.values()),
+                "mexc_valid_books": sum(book.valid for book in mexc_books.values()),
+                "paired_observation_rows": observation_count,
+                "paired_quality_pass_rows": quality_pass_count,
+            })
             next_observation += OBSERVATION_INTERVAL_SECONDS
         await asyncio.gather(*tasks, return_exceptions=True)
         raw.flush()
@@ -777,6 +795,11 @@ async def run_capture(
                 "integrity_failures": sum(m["integrity_failures"] for m in bitget_metrics),
                 "symbol_subscription_errors": sum(m["symbol_subscription_errors"] for m in bitget_metrics),
                 "terminal_shard_errors": shard_errors["bitget"],
+                "shards": [
+                    {key: value for key, value in metrics.items() if key != "symbols_with_snapshot"}
+                    | {"symbols_with_snapshot": len(metrics["symbols_with_snapshot"])}
+                    for metrics in bitget_metrics
+                ],
             },
             "mexc": {
                 "symbols_with_snapshot": mexc_snapshots,
@@ -793,6 +816,11 @@ async def run_capture(
                 "snapshot_failures": sum(m["snapshot_failures"] for m in mexc_metrics),
                 "symbol_subscription_errors": sum(m["symbol_subscription_errors"] for m in mexc_metrics),
                 "terminal_shard_errors": shard_errors["mexc"],
+                "shards": [
+                    {key: value for key, value in metrics.items() if key != "symbols_with_snapshot"}
+                    | {"symbols_with_snapshot": len(metrics["symbols_with_snapshot"])}
+                    for metrics in mexc_metrics
+                ],
             },
             "paired_observations": {
                 "rows": observation_count,
