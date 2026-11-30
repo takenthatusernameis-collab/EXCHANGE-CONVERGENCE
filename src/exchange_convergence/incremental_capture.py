@@ -118,7 +118,7 @@ def _checkpoint(output_dir: Path, books: dict[str, IncrementalOrderBook], stamp:
             "size_bytes": target.stat().st_size,
             "created_at_ms": stamp,
             "schema_version": 1,
-        }, separators=(",", ":")) + "\\n")
+        }, separators=(",", ":")) + "\n")
 
 
 def _book_flags(
