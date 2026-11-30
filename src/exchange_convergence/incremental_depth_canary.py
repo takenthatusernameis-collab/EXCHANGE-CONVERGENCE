@@ -1,0 +1,387 @@
+"""One-symbol public live canary for Bitget UTA and MEXC incremental depth."""
+from __future__ import annotations
+
+import argparse
+import asyncio
+import json
+import time
+from pathlib import Path
+from typing import Any
+
+from websockets.asyncio.client import connect
+
+from .adapters import BitgetPublicAdapter, MexcPublicAdapter
+from .depth_protocols import (
+    BookFrame,
+    parse_bitget_uta_books,
+    parse_mexc_depth_update,
+    parse_mexc_rest_depth_snapshot,
+)
+from .models import Exchange
+from .orderbook import IncrementalOrderBook
+
+BITGET_WS_URL = "wss://ws.bitget.com/v2/ws/public"
+MEXC_WS_URL = "wss://contract.mexc.com/edge"
+
+
+class RawEventLog:
+    def __init__(self, path: Path) -> None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        self.handle = path.open("w", encoding="utf-8")
+
+    def write(self, row: dict[str, Any]) -> None:
+        self.handle.write(json.dumps(row, separators=(",", ":"), default=str) + "\n")
+        self.handle.flush()
+
+    def close(self) -> None:
+        self.handle.close()
+
+
+def _book_summary(book: IncrementalOrderBook, updates: int) -> dict[str, Any]:
+    normalized = book.to_order_book()
+    return {
+        "exchange": book.exchange.value,
+        "symbol": book.symbol,
+        "initialized": book.initialized,
+        "valid": book.valid,
+        "updates_applied": updates,
+        "last_version": book.last_version,
+        "last_sequence": book.last_sequence,
+        "best_bid": str(normalized.best_bid),
+        "best_ask": str(normalized.best_ask),
+        "exchange_timestamp_ms": normalized.exchange_timestamp_ms,
+        "received_timestamp_ms": normalized.received_timestamp_ms,
+        "recovery_count": book.recovery_count,
+    }
+
+
+async def _run_bitget(
+    symbol: str,
+    duration_seconds: int,
+    raw: RawEventLog,
+) -> tuple[IncrementalOrderBook, dict[str, Any]]:
+    book = IncrementalOrderBook(Exchange.BITGET, symbol)
+    updates = 0
+    started = time.time_ns() // 1_000_000
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + duration_seconds
+    async with connect(
+        BITGET_WS_URL,
+        open_timeout=15,
+        close_timeout=3,
+        ping_interval=None,
+        max_size=2**23,
+        compression=None,
+    ) as websocket:
+        subscription = {
+            "op": "subscribe",
+            "args": [{
+                "instType": "usdt-futures",
+                "topic": "books",
+                "symbol": symbol,
+            }],
+        }
+        await websocket.send(json.dumps(subscription, separators=(",", ":")))
+        next_ping = loop.time() + 25
+        while loop.time() < deadline:
+            timeout = min(1.0, max(0.05, next_ping - loop.time()))
+            try:
+                message = await asyncio.wait_for(websocket.recv(), timeout=timeout)
+            except TimeoutError:
+                if loop.time() >= next_ping:
+                    await websocket.send("ping")
+                    next_ping = loop.time() + 25
+                continue
+            received = time.time_ns() // 1_000_000
+            text = message.decode("utf-8", errors="replace") if isinstance(message, bytes) else message
+            raw.write({
+                "exchange": "bitget",
+                "symbol": symbol,
+                "received_timestamp_ms": received,
+                "raw_message": text,
+            })
+            if text == "pong":
+                continue
+            frame = parse_bitget_uta_books(
+                message,
+                expected_symbol=symbol,
+                received_timestamp_ms=received,
+            )
+            if frame is None:
+                continue
+            frame.apply_to(book)
+            if frame.action == "update":
+                updates += 1
+            if not book.valid:
+                raise RuntimeError("bitget_book_invalidated")
+    if not book.valid or updates == 0:
+        raise RuntimeError("bitget_canary_missing_snapshot_or_incremental_updates")
+    return book, {
+        "started_at_ms": started,
+        "completed_at_ms": time.time_ns() // 1_000_000,
+        **_book_summary(book, updates),
+    }
+
+
+async def _run_mexc(
+    symbol: str,
+    duration_seconds: int,
+    raw: RawEventLog,
+) -> tuple[IncrementalOrderBook, dict[str, Any]]:
+    adapter = MexcPublicAdapter()
+    book = IncrementalOrderBook(
+        Exchange.MEXC,
+        symbol,
+        contract_size_base=adapter.contracts_by_symbol()[symbol].contract_size_base,
+    )
+    queue: asyncio.Queue[BookFrame] = asyncio.Queue(maxsize=50_000)
+    loop = asyncio.get_running_loop()
+    started = time.time_ns() // 1_000_000
+    updates = 0
+    buffered_applied = 0
+    buffered_ignored_as_pre_snapshot = 0
+
+    async with connect(
+        MEXC_WS_URL,
+        open_timeout=15,
+        close_timeout=3,
+        ping_interval=None,
+        max_size=2**23,
+        compression=None,
+    ) as websocket:
+        await websocket.send(json.dumps({
+            "method": "sub.depth",
+            "param": {"symbol": symbol, "compress": False},
+        }, separators=(",", ":")))
+
+        async def reader() -> None:
+            while True:
+                message = await websocket.recv()
+                received = time.time_ns() // 1_000_000
+                text = message.decode("utf-8", errors="replace") if isinstance(message, bytes) else message
+                raw.write({
+                    "exchange": "mexc",
+                    "symbol": symbol,
+                    "received_timestamp_ms": received,
+                    "raw_message": text,
+                })
+                frame = parse_mexc_depth_update(
+                    message,
+                    expected_symbol=symbol,
+                    received_timestamp_ms=received,
+                )
+                if frame is not None:
+                    await queue.put(frame)
+
+        reader_task = asyncio.create_task(reader())
+        try:
+            # Buffer WS events while REST snapshot is in flight. No event is
+            # applied until its version can be compared to the snapshot version.
+            snapshot_payload = await asyncio.to_thread(
+                adapter.client.get_json,
+                f"/api/v1/contract/depth/{symbol}",
+            )
+            snapshot = parse_mexc_rest_depth_snapshot(
+                snapshot_payload,
+                expected_symbol=symbol,
+                received_timestamp_ms=time.time_ns() // 1_000_000,
+            )
+            snapshot.apply_to(book)
+
+            next_ping = loop.time() + 15
+            deadline = loop.time() + duration_seconds
+            while loop.time() < deadline:
+                if reader_task.done():
+                    await reader_task
+                    raise RuntimeError("mexc_websocket_reader_stopped")
+                try:
+                    frame = await asyncio.wait_for(queue.get(), timeout=0.5)
+                except TimeoutError:
+                    if loop.time() >= next_ping:
+                        await websocket.send('{"method":"ping"}')
+                        next_ping = loop.time() + 15
+                    continue
+                assert frame.version is not None and book.last_version is not None
+                if frame.version <= book.last_version:
+                    buffered_ignored_as_pre_snapshot += 1
+                    continue
+                frame.apply_to(book)
+                updates += 1
+                if book.applied_updates <= updates:
+                    buffered_applied += 1
+            if not book.valid or updates == 0:
+                raise RuntimeError("mexc_canary_missing_snapshot_or_incremental_updates")
+        finally:
+            reader_task.cancel()
+            await asyncio.gather(reader_task, return_exceptions=True)
+
+    return book, {
+        "started_at_ms": started,
+        "completed_at_ms": time.time_ns() // 1_000_000,
+        **_book_summary(book, updates),
+        "buffered_updates_applied": buffered_applied,
+        "buffered_updates_ignored_at_or_before_snapshot_version": (
+            buffered_ignored_as_pre_snapshot
+        ),
+    }
+
+
+async def _ticker_crosscheck(
+    bitget_book: IncrementalOrderBook | None,
+    mexc_book: IncrementalOrderBook | None,
+) -> dict[str, Any]:
+    result: dict[str, Any] = {}
+    if bitget_book is not None and bitget_book.valid:
+        try:
+            adapter = BitgetPublicAdapter()
+            ticker = await asyncio.to_thread(adapter.tickers)
+            quote = ticker.get(bitget_book.symbol)
+            local = bitget_book.to_order_book()
+            result["bitget"] = {
+                "ticker_available": quote is not None,
+                "book_best_bid": str(local.best_bid),
+                "book_best_ask": str(local.best_ask),
+            }
+            if quote is not None:
+                result["bitget"].update({
+                    "ticker_bid": str(quote.bid),
+                    "ticker_ask": str(quote.ask),
+                    "bid_difference_bps": str(
+                        abs(local.best_bid / quote.bid - 1) * 10_000
+                    ),
+                    "ask_difference_bps": str(
+                        abs(local.best_ask / quote.ask - 1) * 10_000
+                    ),
+                    "ticker_timestamp_ms": quote.timestamp_ms,
+                    "ticker_received_timestamp_ms": quote.received_timestamp_ms,
+                })
+        except Exception as exc:
+            result["bitget"] = {"error": f"{type(exc).__name__}: {exc}"}
+    if mexc_book is not None and mexc_book.valid:
+        try:
+            adapter = MexcPublicAdapter()
+            ticker = await asyncio.to_thread(adapter.tickers)
+            quote = ticker.get(mexc_book.symbol)
+            local = mexc_book.to_order_book()
+            result["mexc"] = {
+                "ticker_available": quote is not None,
+                "book_best_bid": str(local.best_bid),
+                "book_best_ask": str(local.best_ask),
+            }
+            if quote is not None:
+                result["mexc"].update({
+                    "ticker_bid": str(quote.bid),
+                    "ticker_ask": str(quote.ask),
+                    "bid_difference_bps": str(
+                        abs(local.best_bid / quote.bid - 1) * 10_000
+                    ),
+                    "ask_difference_bps": str(
+                        abs(local.best_ask / quote.ask - 1) * 10_000
+                    ),
+                    "ticker_timestamp_ms": quote.timestamp_ms,
+                    "ticker_received_timestamp_ms": quote.received_timestamp_ms,
+                })
+        except Exception as exc:
+            result["mexc"] = {"error": f"{type(exc).__name__}: {exc}"}
+    return {
+        "method": "independent public REST ticker snapshot after WS capture",
+        "threshold_configured": False,
+        "interpretation": (
+            "diagnostic only; no BBO discrepancy threshold is assumed or used to "
+            "authorize observations"
+        ),
+        "venues": result,
+    }
+
+
+async def run_canary(
+    output_dir: Path,
+    *,
+    duration_seconds: int = 60,
+    bitget_symbol: str = "BTCUSDT",
+    mexc_symbol: str = "BTC_USDT",
+) -> dict[str, Any]:
+    if duration_seconds < 10 or duration_seconds > 900:
+        raise ValueError("duration_seconds must be between 10 and 900")
+    output_dir.mkdir(parents=True, exist_ok=True)
+    raw = RawEventLog(output_dir / "raw_incremental_depth_events.jsonl")
+    started = time.time_ns() // 1_000_000
+    bitget_result: Any = None
+    mexc_result: Any = None
+    try:
+        results = await asyncio.gather(
+            _run_bitget(bitget_symbol, duration_seconds, raw),
+            _run_mexc(mexc_symbol, duration_seconds, raw),
+            return_exceptions=True,
+        )
+        bitget_result, mexc_result = results
+        bitget_book = bitget_result[0] if not isinstance(bitget_result, Exception) else None
+        mexc_book = mexc_result[0] if not isinstance(mexc_result, Exception) else None
+        crosscheck = await _ticker_crosscheck(bitget_book, mexc_book)
+        errors = {
+            venue: f"{type(result).__name__}: {result}"
+            for venue, result in (
+                ("bitget", bitget_result),
+                ("mexc", mexc_result),
+            )
+            if isinstance(result, Exception)
+        }
+        summary = {
+            "started_at_utc_ms": started,
+            "completed_at_utc_ms": time.time_ns() // 1_000_000,
+            "duration_seconds_requested": duration_seconds,
+            "protocols": {
+                "bitget": "UTA v3 public topic=books with seq/pseq",
+                "mexc": "public sub.depth with REST snapshot version and contiguous updates",
+            },
+            "bitget": (
+                bitget_result[1] if not isinstance(bitget_result, Exception)
+                else {"error": errors["bitget"]}
+            ),
+            "mexc": (
+                mexc_result[1] if not isinstance(mexc_result, Exception)
+                else {"error": errors["mexc"]}
+            ),
+            "ticker_crosscheck": crosscheck,
+            "protocol_canary_pass": not errors,
+            "errors": errors,
+            "limitations": [
+                "single-symbol diagnostic only; not a 511-contract validation",
+                "MEXC version gaps fail the canary; automatic reconnect/depth_commits recovery is not implemented",
+                "no durable local-book checkpoint or restart recovery",
+                "ticker comparison is diagnostic; no arbitrary discrepancy threshold is applied",
+                "no trading, private endpoints or authenticated requests",
+            ],
+        }
+        (output_dir / "summary.json").write_text(
+            json.dumps(summary, indent=2) + "\n",
+            encoding="utf-8",
+        )
+        return summary
+    finally:
+        raw.close()
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--output-dir", type=Path, default=Path("incremental-depth-canary-output"))
+    parser.add_argument("--duration-seconds", type=int, default=60)
+    parser.add_argument("--bitget-symbol", default="BTCUSDT")
+    parser.add_argument("--mexc-symbol", default="BTC_USDT")
+    args = parser.parse_args(argv)
+    try:
+        summary = asyncio.run(run_canary(
+            args.output_dir,
+            duration_seconds=args.duration_seconds,
+            bitget_symbol=args.bitget_symbol,
+            mexc_symbol=args.mexc_symbol,
+        ))
+    except (OSError, ValueError, TimeoutError) as exc:
+        print(f"INCREMENTAL_DEPTH_CANARY_FAILED: {type(exc).__name__}: {exc}")
+        return 1
+    print(json.dumps(summary, indent=2))
+    return 0 if summary["protocol_canary_pass"] else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
