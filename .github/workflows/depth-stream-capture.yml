@@ -12,11 +12,11 @@ on:
       duration-seconds:
         description: "Capture duration in seconds (10–900)"
         required: true
-        default: "120"
+        default: "300"
       max-symbols:
-        description: "Top common contracts by weaker-venue turnover (1–50)"
+        description: "0 captures the entire common universe; positive values are diagnostic top-N only"
         required: true
-        default: "10"
+        default: "0"
 
 permissions:
   contents: read
@@ -28,7 +28,7 @@ concurrency:
 jobs:
   capture:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -40,15 +40,16 @@ jobs:
         run: python -m pip install -e .
       - name: Capture public multi-level order books
         env:
-          DURATION_SECONDS: "${{ inputs.duration-seconds || '120' }}"
-          MAX_SYMBOLS: "${{ inputs.max-symbols || '10' }}"
+          DURATION_SECONDS: "${{ inputs.duration-seconds || '300' }}"
+          MAX_SYMBOLS: "${{ inputs.max-symbols || '0' }}"
         run: >-
           python -m exchange_convergence.depth_capture
           --output-dir depth-capture-output
           --duration-seconds "$DURATION_SECONDS"
           --max-symbols "$MAX_SYMBOLS"
-          --max-quote-age-ms 1500
-          --max-source-skew-ms 1500
+          --observation-interval-seconds 60
+          --max-quote-age-ms 120000
+          --max-source-skew-ms 60000
       - name: Upload depth capture artifact
         if: always()
         uses: actions/upload-artifact@v4
