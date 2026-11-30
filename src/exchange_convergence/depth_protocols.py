@@ -214,3 +214,46 @@ def parse_mexc_rest_depth_snapshot(
         ),
         version=version,
     )
+
+
+def parse_mexc_depth_commits(
+    payload: Any,
+    *,
+    expected_symbol: str,
+    timestamp_ms: int,
+    received_timestamp_ms: int,
+) -> tuple[BookFrame, ...]:
+    """Parse recent MEXC versioned depth commits for explicit gap recovery."""
+    if not isinstance(payload, dict):
+        raise BookProtocolError("mexc_depth_commits_must_be_object")
+    if payload.get("success") is False:
+        raise BookProtocolError(f"mexc_depth_commits_error:{payload.get('code')}")
+    rows = payload.get("data")
+    if not isinstance(rows, list):
+        raise BookProtocolError("mexc_depth_commits_data_must_be_array")
+    frames: list[BookFrame] = []
+    for row in rows:
+        if not isinstance(row, dict):
+            raise BookProtocolError("mexc_depth_commit_must_be_object")
+        symbol = str(row.get("symbol", expected_symbol))
+        if symbol != expected_symbol:
+            raise BookProtocolError("mexc_depth_commit_unexpected_symbol")
+        frames.append(BookFrame(
+            exchange=Exchange.MEXC,
+            symbol=symbol,
+            action="update",
+            bids=_levels(row.get("bids"), side="bids"),
+            asks=_levels(row.get("asks"), side="asks"),
+            timestamp_ms=_positive_int(timestamp_ms, field="timestamp"),
+            received_timestamp_ms=_positive_int(
+                received_timestamp_ms, field="received_timestamp"
+            ),
+            version=_positive_int(
+                row.get("version"), field="commit_version", allow_zero=True
+            ),
+        ))
+    frames.sort(key=lambda frame: frame.version if frame.version is not None else -1)
+    versions = [frame.version for frame in frames]
+    if len(versions) != len(set(versions)):
+        raise BookProtocolError("duplicate_mexc_depth_commit_version")
+    return tuple(frames)
