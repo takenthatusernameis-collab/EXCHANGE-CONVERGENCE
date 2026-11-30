@@ -268,8 +268,10 @@ def make_forecast(expected_gross: D) -> ConvergenceForecast:
         out_of_sample_validated=True,
         calibration_observation_count=100,
         scenarios=(
-            ForecastScenario("partial-convergence", D("0.5"), expected_gross * D("2")),
-            ForecastScenario("no-convergence", D("0.5"), D("0")),
+            ForecastScenario(
+                "partial-convergence", D("0.5"), expected_gross * D("2") + D("20")
+            ),
+            ForecastScenario("adverse-divergence", D("0.5"), D("-20")),
         ),
     )
 
@@ -463,5 +465,21 @@ def test_forecast_rejects_probabilities_that_do_not_sum_to_one() -> None:
             scenarios=(
                 ForecastScenario("convergence", D("0.6"), D("100")),
                 ForecastScenario("adverse", D("0.3"), D("-50")),
+            ),
+        )
+
+
+
+def test_forecast_rejects_missing_adverse_loss_scenario() -> None:
+    with pytest.raises(ValueError, match="adverse-loss outcome"):
+        ConvergenceForecast(
+            horizon="24h",
+            model_id="validated-model",
+            holdout_id="holdout-1",
+            out_of_sample_validated=True,
+            calibration_observation_count=100,
+            scenarios=(
+                ForecastScenario("partial-convergence", D("0.5"), D("100")),
+                ForecastScenario("flat", D("0.5"), D("0")),
             ),
         )
