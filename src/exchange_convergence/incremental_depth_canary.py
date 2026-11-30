@@ -129,10 +129,14 @@ async def _run_mexc(
     raw: RawEventLog,
 ) -> tuple[IncrementalOrderBook, dict[str, Any]]:
     adapter = MexcPublicAdapter()
+    contracts = await asyncio.to_thread(adapter.contracts)
+    contract = next((item for item in contracts if item.symbol == symbol), None)
+    if contract is None:
+        raise ValueError(f"MEXC contract not found in public catalog: {symbol}")
     book = IncrementalOrderBook(
         Exchange.MEXC,
         symbol,
-        contract_size_base=adapter.contracts_by_symbol()[symbol].contract_size_base,
+        contract_size_base=contract.contract_size_base,
     )
     queue: asyncio.Queue[BookFrame] = asyncio.Queue(maxsize=50_000)
     loop = asyncio.get_running_loop()
@@ -181,10 +185,11 @@ async def _run_mexc(
                 adapter.client.get_json,
                 f"/api/v1/contract/depth/{symbol}",
             )
+            snapshot_received_ms = time.time_ns() // 1_000_000
             snapshot = parse_mexc_rest_depth_snapshot(
                 snapshot_payload,
                 expected_symbol=symbol,
-                received_timestamp_ms=time.time_ns() // 1_000_000,
+                received_timestamp_ms=snapshot_received_ms,
             )
             snapshot.apply_to(book)
 
@@ -207,7 +212,7 @@ async def _run_mexc(
                     continue
                 frame.apply_to(book)
                 updates += 1
-                if book.applied_updates <= updates:
+                if frame.received_timestamp_ms <= snapshot_received_ms:
                     buffered_applied += 1
             if not book.valid or updates == 0:
                 raise RuntimeError("mexc_canary_missing_snapshot_or_incremental_updates")
@@ -220,7 +225,7 @@ async def _run_mexc(
         "completed_at_ms": time.time_ns() // 1_000_000,
         **_book_summary(book, updates),
         "buffered_updates_applied": buffered_applied,
-        "buffered_updates_ignored_at_or_before_snapshot_version": (
+        "updates_covered_by_rest_snapshot_version": (
             buffered_ignored_as_pre_snapshot
         ),
     }
