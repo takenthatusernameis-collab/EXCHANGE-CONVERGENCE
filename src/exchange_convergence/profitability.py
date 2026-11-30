@@ -61,6 +61,52 @@ class ForecastScenario:
 
 
 @dataclass(frozen=True, slots=True)
+class ForecastValidationEvidence:
+    """Auditable chronological holdout evidence required for forecast authorization."""
+
+    holdout_id: str
+    report_sha256: str
+    training_data_end_ms: int
+    holdout_start_ms: int
+    holdout_end_ms: int
+    validated_at_ms: int
+    holdout_observation_count: int
+    probability_calibration_error: Decimal
+    maximum_calibration_error: Decimal
+
+    def __post_init__(self) -> None:
+        if not self.holdout_id.strip():
+            raise ValueError("validation evidence requires a holdout_id")
+        digest = self.report_sha256.lower()
+        if len(digest) != 64 or any(char not in "0123456789abcdef" for char in digest):
+            raise ValueError("validation report must have a valid SHA-256 digest")
+        if min(
+            self.training_data_end_ms,
+            self.holdout_start_ms,
+            self.holdout_end_ms,
+            self.validated_at_ms,
+        ) <= 0:
+            raise ValueError("validation timestamps must be positive")
+        if self.holdout_start_ms <= self.training_data_end_ms:
+            raise ValueError("holdout must begin strictly after the training data cutoff")
+        if self.holdout_end_ms < self.holdout_start_ms:
+            raise ValueError("holdout end must not precede holdout start")
+        if self.validated_at_ms < self.holdout_end_ms:
+            raise ValueError("validation cannot predate the end of its holdout")
+        if self.holdout_observation_count <= 0:
+            raise ValueError("holdout observation count must be positive")
+        if (
+            not self.probability_calibration_error.is_finite()
+            or not self.maximum_calibration_error.is_finite()
+            or self.probability_calibration_error < ZERO
+            or self.maximum_calibration_error < ZERO
+            or self.maximum_calibration_error > Decimal("1")
+            or self.probability_calibration_error > self.maximum_calibration_error
+        ):
+            raise ValueError("forecast calibration error exceeds its allowed maximum")
+
+
+@dataclass(frozen=True, slots=True)
 class ConvergenceForecast:
     """Out-of-sample-validated probability-weighted gross PnL forecast."""
 
@@ -69,6 +115,7 @@ class ConvergenceForecast:
     holdout_id: str
     out_of_sample_validated: bool
     calibration_observation_count: int
+    validation_evidence: ForecastValidationEvidence
     scenarios: tuple[ForecastScenario, ...]
 
     def __post_init__(self) -> None:
@@ -80,6 +127,10 @@ class ConvergenceForecast:
             raise ValueError("uncalibrated or unvalidated forecasts cannot authorize trades")
         if self.calibration_observation_count <= 0:
             raise ValueError("calibration_observation_count must be positive")
+        if self.validation_evidence.holdout_id != self.holdout_id:
+            raise ValueError("validation evidence holdout_id does not match forecast")
+        if self.validation_evidence.holdout_observation_count != self.calibration_observation_count:
+            raise ValueError("validation evidence observation count does not match forecast")
         if len(self.scenarios) < 2:
             raise ValueError("at least two outcome scenarios are required")
         if not any(s.gross_pnl_usdt > ZERO for s in self.scenarios):
