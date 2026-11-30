@@ -60,6 +60,10 @@ profitability_gate:
   enabled: true
   fail_closed: true
   expected_gross_pnl_basis: probability_weighted_mid_to_mid_before_costs
+  require_out_of_sample_validated_forecast: true
+  require_model_and_holdout_ids: true
+  require_profitable_and_adverse_outcome_scenarios: true
+  minimum_forecast_scenarios: 2
   require_two_entry_fills_and_two_exit_fills: true
   require_complete_friction_breakdown: true
   require_fresh_paired_books_before_paper_fill: true
