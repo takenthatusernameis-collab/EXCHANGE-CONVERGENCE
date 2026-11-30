@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import time
+import threading
 from dataclasses import dataclass
 from decimal import Decimal
 from typing import Any
@@ -52,6 +53,7 @@ class PublicRestClient:
         self.min_request_interval_seconds = min_request_interval_seconds
         self.max_retries = max_retries
         self._last_request_at = 0.0
+        self._request_schedule_lock = threading.Lock()
 
     def get_json(self, path: str, params: dict[str, str] | None = None) -> Any:
         if not path.startswith("/") or "://" in path:
@@ -61,9 +63,16 @@ class PublicRestClient:
         last_error: Exception | None = None
 
         for attempt in range(self.max_retries + 1):
-            wait = self.min_request_interval_seconds - (time.monotonic() - self._last_request_at)
-            if wait > 0:
-                time.sleep(wait)
+            # Reserve request start times under a short lock, but do not hold
+            # it during network I/O. Concurrent callers can overlap in-flight
+            # requests while respecting the shared per-client rate ceiling.
+            with self._request_schedule_lock:
+                wait = self.min_request_interval_seconds - (
+                    time.monotonic() - self._last_request_at
+                )
+                if wait > 0:
+                    time.sleep(wait)
+                self._last_request_at = time.monotonic()
             request = Request(
                 url,
                 headers={
@@ -72,7 +81,6 @@ class PublicRestClient:
                 },
                 method="GET",
             )
-            self._last_request_at = time.monotonic()
             try:
                 with urlopen(request, timeout=self.timeout_seconds) as response:
                     raw = response.read()
