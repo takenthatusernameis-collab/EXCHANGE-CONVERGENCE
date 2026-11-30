@@ -6,9 +6,9 @@ Research and paper-simulation framework for a single-position Bitget–MEXC conv
 
 ## Current status
 
-**Stage: public-data audit foundation.**
+**Stage: public market-data collection foundation.**
 
-The project now has a read-only REST adapter for both venues, a complete current common-universe audit, paired all-ticker spread calculations, and a bounded paired order-book depth diagnostic sample. These components do not yet constitute a continuous collector, strategy, backtest or paper portfolio.
+The project has read-only REST adapters, a complete current common-universe audit, paired ticker capture, and a continuous paired multi-level depth snapshot collector. A live 64.7-second smoke run subscribed to five common contracts on both venues and produced 2,939 paired observations, of which 2,801 (95.3%) passed the configured timestamp-quality gates. This is a connectivity and data-quality smoke test—not a strategy, backtest or paper portfolio.
 
 See STATUS.md, docs/STRATEGY_SPEC.md and docs/RESEARCH_FINDINGS.md.
 
@@ -35,13 +35,17 @@ Bitget USDT-M order quantities and its depth quantities are base units. MEXC ord
 
 Each venue receives at most half of total equity as initial margin allocation. At 2x per leg, each leg's notional is at most total portfolio equity, so pair gross notional is at most 2x total equity.
 
-## Run a public-data audit
+## Run the public-data workflows
 
 ~~~bash
 python -m pip install -e ".[dev]"
 python -m exchange_convergence.audit --output-dir audit-output --depth-sample-size 50
+python -m exchange_convergence.stream_capture --output-dir bbo-output --duration-seconds 300 --max-symbols 10
+python -m exchange_convergence.depth_capture --output-dir depth-output --duration-seconds 300 --max-symbols 5
 pytest
 ~~~
+
+The BBO and depth collectors are also available as manually configurable GitHub Actions workflows. The depth workflow uses Bitget Classic v2 `books15` snapshots and MEXC `sub.depth.full` snapshots at 20 levels. It stores raw WebSocket frames, parsed depth snapshots and paired observations as workflow artifacts. No private API credentials are required.
 
 The audit calls aggregate public contract and ticker endpoints for both exchanges. It writes:
 
@@ -55,7 +59,7 @@ The audit calls aggregate public contract and ticker endpoints for both exchange
 
 ## Important data limitations
 
-The current audit creates a one-time paired REST snapshot, not a continuous order-book archive. MEXC exposes a bounded latest-depth snapshot endpoint and public incremental WebSocket depth; a long-duration historical MEXC book archive comparable to Bitget's downloadable futures depth has not been verified. A later collector must maintain both venues' order-book sequence/version integrity and persist raw messages before any execution-realism claims are made.
+The live depth collector now captures forward full-depth snapshots from both exchanges, but it does not yet reconstruct a persistent incremental book or enforce cross-message sequence continuity/recovery. The smoke run covered only five selected contracts for about one minute; the other common-universe contracts were not streamed. MEXC's public API provides full-depth and incremental WebSocket channels, but a long-duration historical MEXC order-book archive comparable to Bitget's downloadable futures depth has not been verified. Persistent long-running capture, complete-universe coverage, sequence/version integrity, reconnect recovery and capture-gap monitoring remain prerequisites for execution-realism claims.
 
 Current endpoint behavior, schema and unit assumptions are recorded in docs/RESEARCH_FINDINGS.md. The audit is a point-in-time current listing, not a historical-universe reconstruction.
 
@@ -65,7 +69,9 @@ Current endpoint behavior, schema and unit assumptions are recorded in docs/RESE
 .
 ├── .github/workflows/
 │   ├── tests.yml
-│   └── universe-audit.yml
+│   ├── universe-audit.yml
+│   ├── bbo-stream-capture.yml
+│   └── depth-stream-capture.yml
 ├── config/research.yaml
 ├── docs/
 │   ├── RESEARCH_FINDINGS.md
@@ -74,7 +80,9 @@ Current endpoint behavior, schema and unit assumptions are recorded in docs/RESE
 │   ├── adapters.py
 │   ├── audit.py
 │   ├── costs.py
+│   ├── depth_capture.py
 │   ├── execution.py
+│   ├── stream_capture.py
 │   ├── models.py
 │   ├── signals.py
 │   └── universe.py
