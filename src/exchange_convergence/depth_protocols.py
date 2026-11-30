@@ -77,6 +77,8 @@ def _levels(value: Any, *, side: str) -> tuple[tuple[str, str], ...]:
 
 
 def _positive_int(value: Any, *, field: str, allow_zero: bool = False) -> int:
+    if isinstance(value, bool) or (isinstance(value, float) and not value.is_integer()):
+        raise BookProtocolError(f"invalid_{field}")
     try:
         result = int(value)
     except (TypeError, ValueError) as exc:
