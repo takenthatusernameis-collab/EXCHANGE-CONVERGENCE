@@ -1,0 +1,90 @@
+from __future__ import annotations
+
+import gzip
+import json
+from decimal import Decimal
+from types import SimpleNamespace
+
+import pytest
+
+from exchange_convergence.incremental_capture import (
+    JsonlGzipLog,
+    _book_flags,
+    _checkpoint,
+    _chunks,
+    run_capture,
+)
+from exchange_convergence.models import Exchange
+from exchange_convergence.orderbook import IncrementalOrderBook
+
+
+def _valid_books(now: int):
+    bitget = IncrementalOrderBook(Exchange.BITGET, "BTCUSDT")
+    bitget.apply_snapshot(
+        [["100", "2"]], [["101", "3"]],
+        timestamp_ms=now, received_timestamp_ms=now,
+        seq=100, pseq=99,
+    )
+    mexc = IncrementalOrderBook(Exchange.MEXC, "BTC_USDT")
+    mexc.apply_snapshot(
+        [["100", "2"]], [["101", "3"]],
+        timestamp_ms=now - 100, received_timestamp_ms=now,
+        version=200,
+    )
+    return bitget, mexc
+
+
+def test_chunks_preserve_all_items_and_bound_each_shard():
+    items = [SimpleNamespace(i=i) for i in range(101)]
+    chunks = _chunks(items, 40)
+    assert [len(chunk) for chunk in chunks] == [40, 40, 21]
+    assert [item.i for chunk in chunks for item in chunk] == list(range(101))
+
+
+def test_paired_book_quality_passes_with_fresh_aligned_books():
+    now = 1_800_000_000_000
+    bitget, mexc = _valid_books(now)
+    row, passed = _book_flags(bitget, mexc, now)
+    assert passed
+    assert row["quality_pass"] is True
+    assert row["source_timestamp_skew_ms"] == 100
+    assert row["bitget"]["best_bid"] == "100"
+    assert row["mexc"]["best_ask"] == "101"
+
+
+def test_paired_book_quality_flags_missing_and_stale_books():
+    now = 1_800_000_000_000
+    bitget, _ = _valid_books(now - 200_000)
+    row, passed = _book_flags(bitget, None, now)
+    assert not passed
+    assert "mexc_book_unavailable" in row["quality_failures"]
+    assert "bitget_book_age_out_of_range" in row["quality_failures"]
+
+
+def test_checkpoint_is_gzip_json_and_contains_restart_policy(tmp_path):
+    now = 1_800_000_000_000
+    bitget, mexc = _valid_books(now)
+    _checkpoint(tmp_path, {"BTCUSDT": bitget, "BTC_USDT": mexc}, now)
+    files = list((tmp_path / "checkpoints").glob("*.json.gz"))
+    assert len(files) == 1
+    with gzip.open(files[0], "rt", encoding="utf-8") as handle:
+        payload = json.load(handle)
+    assert payload["schema_version"] == 1
+    assert payload["restart_policy"] == "cold_reinitialize_from_exchange_snapshot"
+    assert {row["symbol"] for row in payload["books"]} == {"BTCUSDT", "BTC_USDT"}
+
+
+def test_gzip_event_log_is_readable_jsonl(tmp_path):
+    path = tmp_path / "events.jsonl.gz"
+    log = JsonlGzipLog(path)
+    log.write({"event": "snapshot", "version": 10})
+    log.close()
+    with gzip.open(path, "rt", encoding="utf-8") as handle:
+        row = json.loads(handle.readline())
+    assert row == {"event": "snapshot", "version": 10}
+
+
+@pytest.mark.asyncio
+async def test_capture_rejects_out_of_bounds_duration_before_network(tmp_path):
+    with pytest.raises(ValueError, match="duration_seconds"):
+        await run_capture(tmp_path, duration_seconds=30)
