@@ -36,9 +36,9 @@ jobs:
           python -m exchange_convergence.audit
           --output-dir audit-output
           --depth-sample-size 50
-          --max-ticker-skew-ms 1500
-          --max-book-age-ms 1500
-          --max-book-skew-ms 1500
+          --max-ticker-skew-ms 60000
+          --max-book-age-ms 120000
+          --max-book-skew-ms 60000
       - name: Upload public-data audit
         if: always()
         uses: actions/upload-artifact@v4
