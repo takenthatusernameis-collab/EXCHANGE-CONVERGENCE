@@ -38,6 +38,9 @@ def make_friction(**overrides: D) -> TradeFriction:
         "funding_cash_flow_usdt": D("-1"),
         "transfer_fees_usdt": D("1"),
         "capital_opportunity_cost_usdt": D("1"),
+        "execution_delay_cost_usdt": D("0"),
+        "capital_lockup_cost_usdt": D("0"),
+        "cancel_replace_costs_usdt": D("0"),
         "legging_risk_reserve_usdt": D("1"),
         "emergency_exit_reserve_usdt": D("1"),
         "model_uncertainty_reserve_usdt": D("1"),
@@ -141,6 +144,9 @@ def test_friction_builder_requires_both_legs_on_both_sides() -> None:
             funding_cash_flow_usdt=D("0"),
             transfer_fees_usdt=D("0"),
             capital_opportunity_cost_usdt=D("0"),
+            execution_delay_cost_usdt=D("0"),
+            capital_lockup_cost_usdt=D("0"),
+            cancel_replace_costs_usdt=D("0"),
             legging_risk_reserve_usdt=D("0"),
             emergency_exit_reserve_usdt=D("0"),
             model_uncertainty_reserve_usdt=D("0"),
@@ -238,6 +244,9 @@ def test_friction_builder_rejects_exit_quantity_mismatch() -> None:
             funding_cash_flow_usdt=D("0"),
             transfer_fees_usdt=D("0"),
             capital_opportunity_cost_usdt=D("0"),
+            execution_delay_cost_usdt=D("0"),
+            capital_lockup_cost_usdt=D("0"),
+            cancel_replace_costs_usdt=D("0"),
             legging_risk_reserve_usdt=D("0"),
             emergency_exit_reserve_usdt=D("0"),
             model_uncertainty_reserve_usdt=D("0"),
@@ -284,6 +293,9 @@ def test_authorized_pair_entry_requires_and_returns_net_profit_approval() -> Non
         funding_cash_flow_usdt=D("0"),
         transfer_fees_usdt=D("0"),
         capital_opportunity_cost_usdt=D("0"),
+        execution_delay_cost_usdt=D("0"),
+        capital_lockup_cost_usdt=D("0"),
+        cancel_replace_costs_usdt=D("0"),
         legging_risk_reserve_usdt=D("0"),
         emergency_exit_reserve_usdt=D("0"),
         model_uncertainty_reserve_usdt=D("0"),
@@ -338,6 +350,9 @@ def test_authorized_pair_entry_rejects_insufficient_expected_profit() -> None:
             funding_cash_flow_usdt=D("0"),
             transfer_fees_usdt=D("0"),
             capital_opportunity_cost_usdt=D("0"),
+            execution_delay_cost_usdt=D("0"),
+            capital_lockup_cost_usdt=D("0"),
+            cancel_replace_costs_usdt=D("0"),
             legging_risk_reserve_usdt=D("0"),
             emergency_exit_reserve_usdt=D("0"),
             model_uncertainty_reserve_usdt=D("0"),
@@ -367,8 +382,21 @@ def test_friction_builder_rejects_exit_side_that_does_not_close_position() -> No
             funding_cash_flow_usdt=D("0"),
             transfer_fees_usdt=D("0"),
             capital_opportunity_cost_usdt=D("0"),
+            execution_delay_cost_usdt=D("0"),
+            capital_lockup_cost_usdt=D("0"),
+            cancel_replace_costs_usdt=D("0"),
             legging_risk_reserve_usdt=D("0"),
             emergency_exit_reserve_usdt=D("0"),
             model_uncertainty_reserve_usdt=D("0"),
             other_costs_usdt=D("0"),
         )
+
+
+
+def test_delay_capital_lockup_and_cancel_replace_are_counted() -> None:
+    friction = make_friction(
+        execution_delay_cost_usdt=D("1"),
+        capital_lockup_cost_usdt=D("2"),
+        cancel_replace_costs_usdt=D("3"),
+    )
+    assert friction.net_frictions_usdt == D("17")
