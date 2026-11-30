@@ -3,6 +3,8 @@ from decimal import Decimal as D
 import pytest
 
 from exchange_convergence.adapters import (
+    BitgetPublicAdapter,
+    MexcPublicAdapter,
     parse_bitget_contracts,
     parse_bitget_depth,
     parse_bitget_tickers,
@@ -90,6 +92,21 @@ def mexc_contract_payload():
                 "state": 0,
                 "apiAllowed": True,
             },
+            {
+                "symbol": "ETH_USDT",
+                "baseCoin": "ETH",
+                "quoteCoin": "USDT",
+                "settleCoin": "USDT",
+                "contractSize": "0.01",
+                "futureType": 1,
+                "priceUnit": "0.01",
+                "volUnit": "1",
+                "minVol": "1",
+                "makerFeeRate": "0.0002",
+                "takerFeeRate": "0.0006",
+                "state": 3,
+                "apiAllowed": False,
+            },
         ],
     }
 
@@ -120,9 +137,11 @@ def test_mexc_contract_parser_uses_contract_size_and_keeps_paused_listing():
     assert btc.contract_size_base == D("0.001")
     assert btc.native_to_base_qty(D("100")) == D("0.100")
     assert btc.min_notional_usdt is None
-    assert btc.status == "paused"
+    assert btc.status == "pause"
     assert btc.api_trading_allowed is False
     assert specs[1].is_perpetual is False
+    assert specs[2].status == "offline"
+    assert specs[2].api_trading_allowed is False
 
 
 def test_complete_common_universe_does_not_drop_paused_contracts():
@@ -297,3 +316,39 @@ def test_bitget_ticker_parser_quarantines_invalid_spread():
     assert len(issues) == 1
     assert issues[0]["symbol"] == "LOCKEDUSDT"
     assert "invalid best bid/ask" in issues[0]["error"]
+
+
+class FakePublicClient:
+    def __init__(self, payload):
+        self.payload = payload
+        self.last_path = None
+
+    def get_json(self, path, params=None):
+        self.last_path = path
+        return self.payload
+
+
+def test_bitget_server_time_endpoint_parser():
+    client = FakePublicClient(
+        {
+            "code": "00000",
+            "msg": "success",
+            "data": {"serverTime": "1700000000123"},
+        }
+    )
+    adapter = BitgetPublicAdapter(client=client)
+    assert adapter.server_time_ms() == 1700000000123
+    assert client.last_path == "/api/v2/public/time"
+
+
+def test_mexc_server_time_endpoint_parser():
+    client = FakePublicClient(
+        {
+            "success": True,
+            "code": 0,
+            "data": 1700000000456,
+        }
+    )
+    adapter = MexcPublicAdapter(client=client)
+    assert adapter.server_time_ms() == 1700000000456
+    assert client.last_path == "/api/v1/contract/ping"
