@@ -151,7 +151,7 @@ def test_complete_common_universe_does_not_drop_paused_contracts():
     assert len(result.common) == 1
     assert result.common[0].base_asset == "BTC"
     assert result.common[0].bitget.status == "normal"
-    assert result.common[0].mexc.status == "paused"
+    assert result.common[0].mexc.status == "pause"
     # Availability/tradability is recorded separately from universe membership.
     assert result.common[0].mexc.api_trading_allowed is False
 
