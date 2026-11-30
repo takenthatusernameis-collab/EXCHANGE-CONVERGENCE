@@ -212,3 +212,21 @@ The latest six-minute full-universe validation run is the next acceptance attemp
 
 
 A third full-universe attempt (run 46535105142) eliminated the REST 510 failures and initialized all 511 MEXC books, with 112 pongs. It nevertheless encountered 13 simultaneous abrupt MEXC socket closures and one pong timeout; only 162 books remained valid at completion. Bitget again maintained all 511 books without reconnects. The next correction globally serializes MEXC subscription sends at 10 requests/second across the 13 shards, avoiding the earlier aggregate burst of hundreds of subscription messages per second. This pacing is a conservative implementation guard; the cited official futures documentation does not publish a definitive per-connection subscription cap.
+
+
+## MEXC incremental reader backpressure correction — 2026-12-01
+
+The third full-universe attempt (run 46535105142) showed 511/511 MEXC snapshots but only 162 valid books at completion, with 14 reconnects across 13 shards and 112 pongs. It also wrote a 108 MB compressed raw event journal in six minutes. The exact remote close cause was not returned by the exchange.
+
+A code-level backpressure path was found: the reader awaited insertion into a bounded queue while the shard fetched all 40 REST snapshots sequentially; the consumer did not drain the queue until the complete snapshot loop ended. A blocked queue write could therefore stop the reader from receiving heartbeat responses. This is a plausible explanation consistent with the observed disconnect pattern, not a proven exchange-side diagnosis.
+
+The MEXC pipeline now:
+1. Sends a subscription for one symbol, fetches its REST snapshot, and immediately reconciles buffered updates against the snapshot version before proceeding to the next symbol.
+2. Drains updates for already initialized symbols after every REST snapshot, rather than waiting for all symbols in the shard to initialize.
+3. Buffers only pre-snapshot updates for symbols whose snapshot has not yet been accepted.
+4. Uses non-blocking queue insertion and fails explicitly if the bounded queue overflows.
+5. Records per-shard maximum queue depth and pending-frame high-water marks for diagnosis.
+
+The source and test workflows pass (116 tests on the latest main revision). The revised live run is still the acceptance test; full-universe operational status remains pending until artifact evidence verifies all 511 books on both venues and quality-passing paired observations for all 511 contracts.
+
+Bitget protocol note: the current UTA v3 JSON depth channel uses seq/pseq continuity. Bitget's May 19, 2026 change log says the checksum field was removed from UTA depth channels and directs clients to use seq and pseq for consistency verification. Do not apply the legacy Classic v2 CRC32 checksum rules to the UTA v3 feed.
