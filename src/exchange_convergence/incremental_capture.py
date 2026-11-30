@@ -9,6 +9,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import gzip
+import hashlib
 import json
 import os
 import statistics
@@ -108,6 +109,16 @@ def _checkpoint(output_dir: Path, books: dict[str, IncrementalOrderBook], stamp:
         json.dump(payload, handle, separators=(",", ":"), default=str)
         handle.write("\n")
     os.replace(temp, target)
+    digest = hashlib.sha256(target.read_bytes()).hexdigest()
+    manifest_path = output_dir / "checkpoints" / "manifest.jsonl"
+    with manifest_path.open("a", encoding="utf-8") as manifest:
+        manifest.write(json.dumps({
+            "file": target.name,
+            "sha256": digest,
+            "size_bytes": target.stat().st_size,
+            "created_at_ms": stamp,
+            "schema_version": 1,
+        }, separators=(",", ":")) + "\\n")
 
 
 def _book_flags(
@@ -399,6 +410,16 @@ async def _mexc_shard(
                         )
                         frame.apply_to(books[symbol])
                         snapshot_received[symbol] = received
+                        raw.write({
+                            "exchange": "mexc",
+                            "shard": shard_id,
+                            "symbol": symbol,
+                            "event": "rest_snapshot",
+                            "received_timestamp_ms": received,
+                            "snapshot_version": frame.version,
+                            "snapshot_exchange_timestamp_ms": frame.timestamp_ms,
+                            "raw_payload": payload,
+                        })
                         metrics["snapshots"] += 1
                         metrics["symbols_with_snapshot"].add(symbol)
                     except Exception as exc:
@@ -451,6 +472,13 @@ async def _mexc_shard(
                             current_version=book.last_version,
                             observed_version=frame.version,
                         )
+                        raw.write({
+                            "exchange": "mexc",
+                            "shard": shard_id,
+                            "symbol": symbol,
+                            "event": "depth_commits_response",
+                            "raw_payload": commits_payload,
+                        })
                         for commit in chain:
                             commit.apply_to(book)
                             metrics["depth_commit_updates"] += 1
@@ -699,6 +727,17 @@ async def run_capture(
         mexc_snapshots = sum(len(m["symbols_with_snapshot"]) for m in mexc_metrics)
         bitget_valid = sum(book.valid for book in bitget_books.values())
         mexc_valid = sum(book.valid for book in mexc_books.values())
+        completed_at = _now_ms()
+        bitget_fresh = sum(
+            book.valid and book.received_timestamp_ms is not None
+            and 0 <= completed_at - book.received_timestamp_ms <= SCREEN_MAX_AGE_MS
+            for book in bitget_books.values()
+        )
+        mexc_fresh = sum(
+            book.valid and book.received_timestamp_ms is not None
+            and 0 <= completed_at - book.received_timestamp_ms <= SCREEN_MAX_AGE_MS
+            for book in mexc_books.values()
+        )
         shard_errors = {
             "bitget": [m["terminal_error"] for m in bitget_metrics if m.get("terminal_error")],
             "mexc": [m["terminal_error"] for m in mexc_metrics if m.get("terminal_error")],
@@ -706,8 +745,10 @@ async def run_capture(
         summary = {
             "schema_version": 1,
             "started_at_utc_ms": started,
-            "completed_at_utc_ms": _now_ms(),
+            "completed_at_utc_ms": completed_at,
             "duration_seconds_requested": duration_seconds,
+            "github_run_id": os.getenv("GITHUB_RUN_ID"),
+            "github_sha": os.getenv("GITHUB_SHA"),
             "universe": {
                 "bitget_source_contracts": len(bitget_contracts),
                 "mexc_source_contracts": len(mexc_contracts),
@@ -727,6 +768,7 @@ async def run_capture(
             "bitget": {
                 "symbols_with_snapshot": bitget_snapshots,
                 "valid_books_at_end": bitget_valid,
+                "fresh_books_at_end": bitget_fresh,
                 "updates": sum(m["updates"] for m in bitget_metrics),
                 "subscription_acks": sum(m["subscription_acks"] for m in bitget_metrics),
                 "connections": sum(m["connections"] for m in bitget_metrics),
@@ -739,6 +781,7 @@ async def run_capture(
             "mexc": {
                 "symbols_with_snapshot": mexc_snapshots,
                 "valid_books_at_end": mexc_valid,
+                "fresh_books_at_end": mexc_fresh,
                 "updates": sum(m["updates"] for m in mexc_metrics),
                 "subscription_requests": sum(m["subscription_requests"] for m in mexc_metrics),
                 "subscription_acks": sum(m["subscription_acks"] for m in mexc_metrics),
@@ -761,6 +804,9 @@ async def run_capture(
                 len(common) == full_count
                 and bitget_valid == full_count
                 and mexc_valid == full_count
+                and bitget_fresh == full_count
+                and mexc_fresh == full_count
+                and quality_pass_count > 0
                 and not shard_errors["bitget"]
                 and not shard_errors["mexc"]
             ),
@@ -787,10 +833,12 @@ async def run_capture(
                 "mexc_symbol": item.mexc.symbol,
                 "bitget_valid": b.valid,
                 "bitget_updates": b.applied_updates,
+                "bitget_received_timestamp_ms": b.received_timestamp_ms,
                 "bitget_sequence": b.last_sequence,
                 "bitget_reason": b.invalid_reason,
                 "mexc_valid": m.valid,
                 "mexc_updates": m.applied_updates,
+                "mexc_received_timestamp_ms": m.received_timestamp_ms,
                 "mexc_version": m.last_version,
                 "mexc_reason": m.invalid_reason,
             })
