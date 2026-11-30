@@ -6,7 +6,7 @@ Research and paper-simulation framework for a single-position Bitget–MEXC conv
 
 ## Universe construction: venue inventories first, intersection second
 
-The system retrieves the contract inventory independently from each venue. It preserves the full returned Bitget USDT-FUTURES catalog and the full MEXC contract catalog, including non-qualifying products, paused/offline listings and API restrictions where reported.
+The system retrieves the contract inventory independently from each venue. It preserves the full returned Bitget USDT-FUTURES catalog and the broad MEXC contract catalog. MEXC's separate country-aware catalog is retained as an availability/configuration overlay rather than allowed to narrow universe membership. Non-qualifying products, paused/offline listings and API restrictions remain visible where reported.
 
 It then identifies every USDT-quoted, USDT-settled linear perpetual on each venue. Only after both qualifying sets exist does it match the canonical economic identities and construct the common universe.
 
@@ -84,7 +84,8 @@ Both capture workflows can also be started through GitHub Actions. A positive ma
 ## Audit and capture outputs
 
 The public-universe audit creates:
-- all_exchange_contract_inventory.csv: all parsed contract rows returned by both configured venue endpoints.
+- all_exchange_contract_inventory.csv: all parsed contract rows returned by both broad venue catalog endpoints.
+- mexc_country_contract_inventory.csv: separate country-aware MEXC catalog and matching status.
 - qualifying_perpetual_inventory.csv: each venue's complete qualifying USDT-linear perpetual set, before matching.
 - common_universe.csv: the shared intersection only.
 - unmatched_and_quarantined.csv: qualified venue-only contracts and ambiguous identities.
