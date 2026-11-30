@@ -43,7 +43,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: exchange-convergence-public-audit-\${{ github.run_id }}
+          name: exchange-convergence-public-audit
           path: audit-output/
           if-no-files-found: warn
           retention-days: 30
