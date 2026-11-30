@@ -88,6 +88,9 @@ python -m exchange_convergence.depth_capture --output-dir depth-output --duratio
 # One-symbol public incremental-book protocol canary (diagnostic only).
 python -m exchange_convergence.incremental_depth_canary --output-dir incremental-depth-canary-output --duration-seconds 60
 
+# Full shared-universe incremental book capture (public data only).
+python -m exchange_convergence.incremental_capture --output-dir incremental-capture-output --duration-seconds 600 --max-symbols 0 --shard-size 40
+
 pytest
 ~~~
 
@@ -127,6 +130,7 @@ See STATUS.md, docs/STRATEGY_SPEC.md and docs/RESEARCH_FINDINGS.md.
 .
 ├── .github/workflows/
 │   ├── incremental-depth-canary.yml
+│   ├── incremental-universe-capture.yml
 │   ├── tests.yml
 │   ├── universe-audit.yml
 │   ├── bbo-stream-capture.yml
@@ -142,6 +146,7 @@ See STATUS.md, docs/STRATEGY_SPEC.md and docs/RESEARCH_FINDINGS.md.
 │   ├── depth_capture.py
 │   ├── depth_protocols.py
 │   ├── incremental_depth_canary.py
+│   ├── incremental_capture.py
 │   ├── orderbook.py
 │   ├── execution.py
 │   ├── profitability.py
@@ -167,3 +172,10 @@ See STATUS.md, docs/STRATEGY_SPEC.md and docs/RESEARCH_FINDINGS.md.
 - No real transfer or withdrawal code.
 - No claim of profitability before robust out-of-sample and forward-paper evidence.
 - No use of other repositories' strategy logic; only general operational lessons may be reused.
+
+
+## Incremental full-universe capture
+
+The separate incremental capture service is scheduled every 15 minutes in GitHub Actions. Each run captures for 10 minutes and uses 40-symbol shards for Bitget UTA v3 and MEXC futures incremental depth. It rebuilds the full common contract universe, writes compressed raw event and paired-observation journals, hashed checkpoints, health heartbeat and per-symbol status, then uploads the evidence for 90 days.
+
+The service is public-data-only and fails closed on sequence/version integrity failures. Every scheduled run cold-starts from new exchange-native snapshots; it never trusts an old checkpoint to resume a potentially broken sequence chain. The first full 511-contract run must pass its coverage and freshness gates before the incremental pipeline can be considered operationally accepted.
