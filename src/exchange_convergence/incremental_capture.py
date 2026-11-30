@@ -453,6 +453,9 @@ async def _mexc_shard(
                 if reader_task.done():
                     await reader_task
                     raise RuntimeError("mexc_websocket_reader_stopped_during_snapshot_initialization")
+                if heartbeat_task.done():
+                    await heartbeat_task
+                    raise RuntimeError("mexc_heartbeat_stopped_during_snapshot_initialization")
 
                 async def apply_frame(frame: BookFrame) -> None:
                     symbol = frame.symbol
@@ -565,7 +568,7 @@ async def _mexc_shard(
             })
             for symbol in symbols:
                 books[symbol].invalidate("mexc_shard_reconnect_requires_fresh_snapshot")
-            if attempt >= max_reconnects:
+            if attempt >= max_reconnects or loop.time() >= deadline:
                 metrics["terminal_error"] = f"{type(exc).__name__}: {exc}"
                 return
             await asyncio.sleep(min(20, 2 ** (attempt + 1)))
