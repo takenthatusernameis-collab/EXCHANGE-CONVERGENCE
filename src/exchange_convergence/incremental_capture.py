@@ -733,6 +733,7 @@ async def run_capture(
 
         observation_count = 0
         quality_pass_count = 0
+        quality_pass_symbols: set[str] = set()
         next_observation = asyncio.get_running_loop().time() + OBSERVATION_INTERVAL_SECONDS
         while asyncio.get_running_loop().time() < deadline:
             await asyncio.sleep(min(1.0, max(0.05, next_observation - asyncio.get_running_loop().time())))
@@ -754,6 +755,8 @@ async def run_capture(
                 paired.write(row)
                 observation_count += 1
                 quality_pass_count += int(passed)
+                if passed:
+                    quality_pass_symbols.add(item.base_asset)
             _checkpoint(output_dir, bitget_books, stamp)
             _checkpoint(output_dir, mexc_books, stamp)
             _atomic_json(output_dir / "heartbeat.json", {
@@ -764,7 +767,15 @@ async def run_capture(
                 "mexc_valid_books": sum(book.valid for book in mexc_books.values()),
                 "paired_observation_rows": observation_count,
                 "paired_quality_pass_rows": quality_pass_count,
+                "paired_quality_pass_unique_symbols": len(quality_pass_symbols),
             })
+            print(
+                f"CAPTURE_HEARTBEAT elapsed={int(stamp - started) // 1000}s "
+                f"bitget_valid={sum(book.valid for book in bitget_books.values())}/{len(common)} "
+                f"mexc_valid={sum(book.valid for book in mexc_books.values())}/{len(common)} "
+                f"paired_quality_symbols={len(quality_pass_symbols)}/{len(common)}",
+                flush=True,
+            )
             next_observation += OBSERVATION_INTERVAL_SECONDS
         await asyncio.gather(*tasks, return_exceptions=True)
         raw.flush()
@@ -858,6 +869,7 @@ async def run_capture(
                 "rows": observation_count,
                 "quality_pass_rows": quality_pass_count,
                 "quality_fail_rows": observation_count - quality_pass_count,
+                "quality_pass_unique_symbols": len(quality_pass_symbols),
             },
             "ticker_crosscheck": ticker_check,
             "operational_pass": (
@@ -866,7 +878,7 @@ async def run_capture(
                 and mexc_valid == full_count
                 and bitget_fresh == full_count
                 and mexc_fresh == full_count
-                and quality_pass_count > 0
+                and len(quality_pass_symbols) == full_count
                 and not shard_errors["bitget"]
                 and not shard_errors["mexc"]
             ),
