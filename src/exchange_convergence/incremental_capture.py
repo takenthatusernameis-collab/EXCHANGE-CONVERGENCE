@@ -1,0 +1,770 @@
+"""Sharded, persistent public incremental order-book capture for the full common universe.
+
+Each run starts from fresh exchange-native snapshots. A prior checkpoint is evidence,
+not a continuity anchor: a restarted process never resumes a book without a fresh
+snapshot and a new verified sequence/version chain.
+"""
+from __future__ import annotations
+
+import argparse
+import asyncio
+import gzip
+import json
+import os
+import statistics
+import time
+from pathlib import Path
+from typing import Any
+
+from websockets.asyncio.client import connect
+
+from .adapters import BitgetPublicAdapter, MexcPublicAdapter
+from .depth_protocols import (
+    BookFrame,
+    parse_bitget_uta_books,
+    parse_mexc_depth_update,
+    parse_mexc_rest_depth_snapshot,
+    parse_mexc_depth_commits,
+    select_mexc_commit_bridge,
+)
+from .models import Exchange
+from .orderbook import IncrementalOrderBook
+from .universe import CommonContract, build_common_universe
+
+BITGET_WS_URL = "wss://ws.bitget.com/v3/ws/public"
+MEXC_WS_URL = "wss://contract.mexc.com/edge"
+SHARD_SIZE = 40
+SCREEN_MAX_AGE_MS = 120_000
+SCREEN_MAX_SOURCE_SKEW_MS = 60_000
+OBSERVATION_INTERVAL_SECONDS = 60
+
+
+class JsonlGzipLog:
+    """Single-event-loop gzip JSONL writer with bounded flush frequency."""
+
+    def __init__(self, path: Path) -> None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        self.handle = gzip.open(path, "wt", encoding="utf-8", compresslevel=5)
+        self.count = 0
+
+    def write(self, row: dict[str, Any]) -> None:
+        self.handle.write(json.dumps(row, separators=(",", ":"), default=str) + "\n")
+        self.count += 1
+        if self.count % 100 == 0:
+            self.handle.flush()
+
+    def flush(self) -> None:
+        self.handle.flush()
+
+    def close(self) -> None:
+        self.handle.flush()
+        self.handle.close()
+
+
+def _now_ms() -> int:
+    return time.time_ns() // 1_000_000
+
+
+def _chunks(items: list[CommonContract], size: int) -> list[list[CommonContract]]:
+    return [items[i:i + size] for i in range(0, len(items), size)]
+
+
+def _state_row(book: IncrementalOrderBook) -> dict[str, Any]:
+    return {
+        "exchange": book.exchange.value,
+        "symbol": book.symbol,
+        "valid": book.valid,
+        "initialized": book.initialized,
+        "invalid_reason": book.invalid_reason,
+        "last_version": book.last_version,
+        "last_sequence": book.last_sequence,
+        "exchange_timestamp_ms": book.exchange_timestamp_ms,
+        "received_timestamp_ms": book.received_timestamp_ms,
+        "applied_updates": book.applied_updates,
+        "recovery_count": book.recovery_count,
+        "bids": [[str(p), level.quantity_text] for p, level in book.bids.items()],
+        "asks": [[str(p), level.quantity_text] for p, level in book.asks.items()],
+    }
+
+
+def _atomic_json(path: Path, payload: Any) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temp = path.with_suffix(path.suffix + ".tmp")
+    temp.write_text(json.dumps(payload, indent=2, default=str) + "\n", encoding="utf-8")
+    os.replace(temp, path)
+
+
+def _checkpoint(output_dir: Path, books: dict[str, IncrementalOrderBook], stamp: int) -> None:
+    payload = {
+        "schema_version": 1,
+        "created_at_ms": stamp,
+        "restart_policy": "cold_reinitialize_from_exchange_snapshot",
+        "books": [_state_row(book) for _, book in sorted(books.items())],
+    }
+    target = output_dir / "checkpoints" / f"books-{stamp}.json.gz"
+    target.parent.mkdir(parents=True, exist_ok=True)
+    temp = target.with_suffix(target.suffix + ".tmp")
+    with gzip.open(temp, "wt", encoding="utf-8", compresslevel=5) as handle:
+        json.dump(payload, handle, separators=(",", ":"), default=str)
+        handle.write("\n")
+    os.replace(temp, target)
+
+
+def _book_flags(
+    bitget: IncrementalOrderBook | None,
+    mexc: IncrementalOrderBook | None,
+    now: int,
+) -> tuple[dict[str, Any], bool]:
+    reasons: list[str] = []
+    output: dict[str, Any] = {"observed_at_ms": now}
+    for venue, book in (("bitget", bitget), ("mexc", mexc)):
+        if book is None or not book.valid:
+            reasons.append(f"{venue}_book_unavailable")
+            output[venue] = {"valid": False}
+            continue
+        try:
+            local = book.to_order_book()
+        except Exception as exc:
+            reasons.append(f"{venue}_book_unpublishable:{type(exc).__name__}")
+            output[venue] = {"valid": False}
+            continue
+        age = now - (local.received_timestamp_ms or now)
+        if age < 0 or age > SCREEN_MAX_AGE_MS:
+            reasons.append(f"{venue}_book_age_out_of_range")
+        output[venue] = {
+            "valid": True,
+            "symbol": local.symbol,
+            "best_bid": str(local.best_bid),
+            "best_ask": str(local.best_ask),
+            "mid": str(local.mid_price),
+            "exchange_timestamp_ms": local.exchange_timestamp_ms,
+            "received_timestamp_ms": local.received_timestamp_ms,
+            "age_ms": age,
+            "last_version": book.last_version,
+            "last_sequence": book.last_sequence,
+            "updates_applied": book.applied_updates,
+        }
+    if output.get("bitget", {}).get("valid") and output.get("mexc", {}).get("valid"):
+        bts = output["bitget"]["exchange_timestamp_ms"]
+        mts = output["mexc"]["exchange_timestamp_ms"]
+        skew = abs(bts - mts)
+        output["source_timestamp_skew_ms"] = skew
+        if skew > SCREEN_MAX_SOURCE_SKEW_MS:
+            reasons.append("cross_venue_source_skew_above_screening_limit")
+    else:
+        output["source_timestamp_skew_ms"] = None
+    output["quality_pass"] = not reasons
+    output["quality_failures"] = reasons
+    return output, not reasons
+
+
+async def _bitget_shard(
+    shard_id: int,
+    symbols: list[str],
+    books: dict[str, IncrementalOrderBook],
+    raw: JsonlGzipLog,
+    deadline: float,
+    metrics: dict[str, Any],
+    max_reconnects: int,
+) -> None:
+    loop = asyncio.get_running_loop()
+    for attempt in range(max_reconnects + 1):
+        try:
+            async with connect(
+                BITGET_WS_URL,
+                open_timeout=20,
+                close_timeout=5,
+                ping_interval=None,
+                max_size=2**23,
+                compression=None,
+            ) as websocket:
+                metrics["connections"] += 1
+                args = [
+                    {"instType": "usdt-futures", "topic": "books", "symbol": symbol}
+                    for symbol in symbols
+                ]
+                await websocket.send(json.dumps({"op": "subscribe", "args": args}))
+                next_ping = loop.time() + 25
+                last_pong = loop.time()
+                while loop.time() < deadline:
+                    timeout = min(1.0, max(0.05, next_ping - loop.time()))
+                    try:
+                        message = await asyncio.wait_for(websocket.recv(), timeout=timeout)
+                    except TimeoutError:
+                        if loop.time() >= next_ping:
+                            await websocket.send("ping")
+                            next_ping = loop.time() + 25
+                        if loop.time() - last_pong > 75:
+                            raise RuntimeError("bitget_text_pong_timeout")
+                        continue
+                    received = _now_ms()
+                    text = message.decode("utf-8", errors="replace") if isinstance(message, bytes) else message
+                    if text == "pong":
+                        last_pong = loop.time()
+                        metrics["pongs"] += 1
+                        continue
+                    raw.write({
+                        "exchange": "bitget",
+                        "shard": shard_id,
+                        "received_timestamp_ms": received,
+                        "raw_message": text,
+                    })
+                    try:
+                        frame = parse_bitget_uta_books(
+                            message, expected_symbol=None, received_timestamp_ms=received
+                        )
+                    except Exception as exc:
+                        metrics["parse_errors"] += 1
+                        raise RuntimeError(f"bitget_frame_parse_failure:{exc}") from exc
+                    if frame is None:
+                        try:
+                            event = json.loads(text)
+                        except json.JSONDecodeError:
+                            event = {}
+                        if event.get("event") == "subscribe":
+                            metrics["subscription_acks"] += 1
+                        continue
+                    book = books.get(frame.symbol)
+                    if book is None:
+                        raise RuntimeError(f"bitget_unexpected_symbol:{frame.symbol}")
+                    try:
+                        frame.apply_to(book)
+                    except Exception as exc:
+                        metrics["integrity_failures"] += 1
+                        raise RuntimeError(
+                            f"bitget_book_integrity_failure:{frame.symbol}:{exc}"
+                        ) from exc
+                    metrics["snapshots" if frame.action == "snapshot" else "updates"] += (
+                        1
+                    )
+                    metrics["symbols_with_snapshot"].add(frame.symbol)
+            metrics["shard_completed"] = True
+            return
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            metrics["reconnects"] += 1
+            raw.write({
+                "exchange": "bitget",
+                "shard": shard_id,
+                "event": "shard_disconnect_or_integrity_failure",
+                "attempt": attempt + 1,
+                "error": f"{type(exc).__name__}: {exc}",
+                "timestamp_ms": _now_ms(),
+            })
+            for symbol in symbols:
+                books[symbol].invalidate("bitget_shard_reconnect_requires_fresh_snapshot")
+            if attempt >= max_reconnects:
+                metrics["terminal_error"] = f"{type(exc).__name__}: {exc}"
+                return
+            await asyncio.sleep(min(20, 2 ** (attempt + 1)))
+
+
+async def _mexc_shard(
+    shard_id: int,
+    contracts: list[CommonContract],
+    books: dict[str, IncrementalOrderBook],
+    adapter: MexcPublicAdapter,
+    rest_lock: asyncio.Lock,
+    raw: JsonlGzipLog,
+    deadline: float,
+    metrics: dict[str, Any],
+    max_reconnects: int,
+) -> None:
+    symbols = [item.mexc.symbol for item in contracts]
+    contract_by_symbol = {item.mexc.symbol: item for item in contracts}
+    loop = asyncio.get_running_loop()
+    for attempt in range(max_reconnects + 1):
+        reader_task: asyncio.Task[None] | None = None
+        queue: asyncio.Queue[BookFrame] = asyncio.Queue(maxsize=100_000)
+        try:
+            async with connect(
+                MEXC_WS_URL,
+                open_timeout=20,
+                close_timeout=5,
+                ping_interval=None,
+                max_size=2**23,
+                compression=None,
+            ) as websocket:
+                metrics["connections"] += 1
+
+                async def reader() -> None:
+                    while True:
+                        message = await websocket.recv()
+                        received = _now_ms()
+                        text = message.decode("utf-8", errors="replace") if isinstance(message, bytes) else message
+                        raw.write({
+                            "exchange": "mexc",
+                            "shard": shard_id,
+                            "received_timestamp_ms": received,
+                            "raw_message": text,
+                        })
+                        frame = parse_mexc_depth_update(
+                            message, expected_symbol=None, received_timestamp_ms=received
+                        )
+                        if frame is not None:
+                            if frame.symbol not in books:
+                                raise RuntimeError(f"mexc_unexpected_symbol:{frame.symbol}")
+                            await queue.put(frame)
+                        else:
+                            try:
+                                ack = json.loads(text)
+                            except json.JSONDecodeError:
+                                ack = {}
+                            if str(ack.get("channel", "")).startswith("rs.sub.depth"):
+                                metrics["subscription_acks"] += 1
+                            if ack.get("channel") == "pong":
+                                metrics["pongs"] += 1
+
+                reader_task = asyncio.create_task(reader())
+                for symbol in symbols:
+                    await websocket.send(json.dumps({
+                        "method": "sub.depth",
+                        "param": {"symbol": symbol, "compress": False},
+                    }, separators=(",", ":")))
+                    metrics["subscription_requests"] += 1
+                    await asyncio.sleep(0.025)
+
+                # REST snapshots are serialized through one shared public client
+                # so its pacing state and exchange rate budget cannot race.
+                snapshot_received: dict[str, int] = {}
+                for symbol in symbols:
+                    if loop.time() >= deadline:
+                        break
+                    try:
+                        async with rest_lock:
+                            payload = await asyncio.to_thread(
+                                adapter.client.get_json, f"/api/v1/contract/depth/{symbol}"
+                            )
+                        received = _now_ms()
+                        frame = parse_mexc_rest_depth_snapshot(
+                            payload, expected_symbol=symbol, received_timestamp_ms=received
+                        )
+                        frame.apply_to(books[symbol])
+                        snapshot_received[symbol] = received
+                        metrics["snapshots"] += 1
+                        metrics["symbols_with_snapshot"].add(symbol)
+                    except Exception as exc:
+                        books[symbol].invalidate(f"mexc_snapshot_failed:{type(exc).__name__}")
+                        metrics["snapshot_failures"] += 1
+                        raw.write({
+                            "exchange": "mexc",
+                            "shard": shard_id,
+                            "symbol": symbol,
+                            "event": "snapshot_failure",
+                            "error": f"{type(exc).__name__}: {exc}",
+                            "timestamp_ms": _now_ms(),
+                        })
+
+                async def apply_frame(frame: BookFrame) -> None:
+                    symbol = frame.symbol
+                    book = books[symbol]
+                    if not book.valid:
+                        return
+                    if frame.version is None or book.last_version is None:
+                        raise RuntimeError(f"mexc_missing_version:{symbol}")
+                    if (
+                        frame.received_timestamp_ms <= snapshot_received.get(symbol, 0)
+                        and frame.version <= book.last_version
+                    ):
+                        metrics["buffered_covered_by_snapshot"] += 1
+                        return
+                    expected = book.last_version + 1
+                    if frame.version < expected:
+                        raise RuntimeError(
+                            f"mexc_stale_or_reordered:{symbol}:expected={expected}:got={frame.version}"
+                        )
+                    if frame.version > expected:
+                        gap = frame.version - expected
+                        if gap > 1000:
+                            raise RuntimeError(f"mexc_gap_exceeds_commit_window:{symbol}:{gap}")
+                        async with rest_lock:
+                            commits_payload = await asyncio.to_thread(
+                                adapter.client.get_json,
+                                f"/api/v1/contract/depth_commits/{symbol}/1000",
+                            )
+                        commits = parse_mexc_depth_commits(
+                            commits_payload,
+                            expected_symbol=symbol,
+                            timestamp_ms=frame.timestamp_ms,
+                            received_timestamp_ms=_now_ms(),
+                        )
+                        chain = select_mexc_commit_bridge(
+                            commits,
+                            current_version=book.last_version,
+                            observed_version=frame.version,
+                        )
+                        for commit in chain:
+                            commit.apply_to(book)
+                            metrics["depth_commit_updates"] += 1
+                        metrics["depth_commit_recoveries"] += 1
+                        raw.write({
+                            "exchange": "mexc",
+                            "shard": shard_id,
+                            "symbol": symbol,
+                            "event": "depth_commit_recovery",
+                            "applied_versions": [item.version for item in chain],
+                            "timestamp_ms": _now_ms(),
+                        })
+                    frame.apply_to(book)
+                    metrics["updates"] += 1
+
+                # Drain all events buffered while the REST snapshots were in flight.
+                while not queue.empty():
+                    await apply_frame(queue.get_nowait())
+
+                next_ping = loop.time() + 15
+                while loop.time() < deadline:
+                    if reader_task.done():
+                        await reader_task
+                        raise RuntimeError("mexc_websocket_reader_stopped")
+                    try:
+                        frame = await asyncio.wait_for(queue.get(), timeout=0.5)
+                    except TimeoutError:
+                        if loop.time() >= next_ping:
+                            await websocket.send('{"method":"ping"}')
+                            next_ping = loop.time() + 15
+                        continue
+                    await apply_frame(frame)
+                reader_task.cancel()
+                await asyncio.gather(reader_task, return_exceptions=True)
+                reader_task = None
+            metrics["shard_completed"] = True
+            return
+        except asyncio.CancelledError:
+            if reader_task is not None:
+                reader_task.cancel()
+                await asyncio.gather(reader_task, return_exceptions=True)
+            raise
+        except Exception as exc:
+            if reader_task is not None:
+                reader_task.cancel()
+                await asyncio.gather(reader_task, return_exceptions=True)
+            metrics["reconnects"] += 1
+            raw.write({
+                "exchange": "mexc",
+                "shard": shard_id,
+                "event": "shard_disconnect_or_integrity_failure",
+                "attempt": attempt + 1,
+                "error": f"{type(exc).__name__}: {exc}",
+                "timestamp_ms": _now_ms(),
+            })
+            for symbol in symbols:
+                books[symbol].invalidate("mexc_shard_reconnect_requires_fresh_snapshot")
+            if attempt >= max_reconnects:
+                metrics["terminal_error"] = f"{type(exc).__name__}: {exc}"
+                return
+            await asyncio.sleep(min(20, 2 ** (attempt + 1)))
+
+
+def _new_metrics() -> dict[str, Any]:
+    return {
+        "connections": 0,
+        "reconnects": 0,
+        "subscription_requests": 0,
+        "subscription_acks": 0,
+        "snapshots": 0,
+        "snapshot_failures": 0,
+        "updates": 0,
+        "depth_commit_recoveries": 0,
+        "depth_commit_updates": 0,
+        "buffered_covered_by_snapshot": 0,
+        "pongs": 0,
+        "parse_errors": 0,
+        "integrity_failures": 0,
+        "symbols_with_snapshot": set(),
+        "shard_completed": False,
+    }
+
+
+async def _ticker_crosscheck(
+    bitget_adapter: BitgetPublicAdapter,
+    mexc_adapter: MexcPublicAdapter,
+    common: list[CommonContract],
+    bitget_books: dict[str, IncrementalOrderBook],
+    mexc_books: dict[str, IncrementalOrderBook],
+) -> dict[str, Any]:
+    try:
+        bitget_tickers = await asyncio.to_thread(bitget_adapter.tickers)
+    except Exception as exc:
+        bitget_tickers = {}
+        bitget_error = f"{type(exc).__name__}: {exc}"
+    else:
+        bitget_error = None
+    try:
+        mexc_tickers = await asyncio.to_thread(mexc_adapter.tickers)
+    except Exception as exc:
+        mexc_tickers = {}
+        mexc_error = f"{type(exc).__name__}: {exc}"
+    else:
+        mexc_error = None
+
+    per_venue: dict[str, Any] = {}
+    for venue, tickers, books in (
+        ("bitget", bitget_tickers, bitget_books),
+        ("mexc", mexc_tickers, mexc_books),
+    ):
+        diffs: list[float] = []
+        matched = 0
+        time_aligned = 0
+        for symbol, book in books.items():
+            quote = tickers.get(symbol)
+            if quote is None or not book.valid:
+                continue
+            try:
+                local = book.to_order_book()
+            except Exception:
+                continue
+            if abs(local.received_timestamp_ms - quote.received_timestamp_ms) > 5_000:
+                continue
+            time_aligned += 1
+            bid_diff = abs(float(local.best_bid / quote.bid - 1) * 10_000)
+            ask_diff = abs(float(local.best_ask / quote.ask - 1) * 10_000)
+            diffs.extend((bid_diff, ask_diff))
+            matched += 1
+        per_venue[venue] = {
+            "tickers_received": len(tickers),
+            "time_aligned_books": time_aligned,
+            "matched_symbols": matched,
+            "median_absolute_bbo_difference_bps": statistics.median(diffs) if diffs else None,
+            "p95_absolute_bbo_difference_bps": (
+                sorted(diffs)[int(0.95 * (len(diffs) - 1))] if diffs else None
+            ),
+            "ticker_error": bitget_error if venue == "bitget" else mexc_error,
+        }
+    return {
+        "method": "independent public REST ticker response; compare only local books received within 5 seconds",
+        "threshold_configured": False,
+        "venues": per_venue,
+    }
+
+
+async def run_capture(
+    output_dir: Path,
+    *,
+    duration_seconds: int = 600,
+    max_symbols: int = 0,
+    shard_size: int = SHARD_SIZE,
+    max_reconnects: int = 3,
+) -> dict[str, Any]:
+    if not 60 <= duration_seconds <= 1800:
+        raise ValueError("duration_seconds must be between 60 and 1800")
+    if shard_size < 1 or shard_size > 40:
+        raise ValueError("shard_size must be between 1 and 40")
+    if max_symbols < 0 or max_reconnects < 0:
+        raise ValueError("max_symbols and max_reconnects cannot be negative")
+
+    output_dir.mkdir(parents=True, exist_ok=True)
+    raw = JsonlGzipLog(output_dir / "raw_incremental_events.jsonl.gz")
+    paired = JsonlGzipLog(output_dir / "paired_observations.jsonl.gz")
+    started = _now_ms()
+    bitget_adapter = BitgetPublicAdapter()
+    mexc_adapter = MexcPublicAdapter()
+    rest_lock = asyncio.Lock()
+    try:
+        bitget_contracts = await asyncio.to_thread(bitget_adapter.contracts)
+        mexc_contracts = await asyncio.to_thread(mexc_adapter.contracts)
+        universe = build_common_universe(bitget_contracts, mexc_contracts)
+        common = list(universe.common)
+        common.sort(key=lambda item: item.base_asset)
+        full_count = len(common)
+        if max_symbols:
+            common = common[:max_symbols]
+        if not common:
+            raise RuntimeError("common_universe_empty")
+        bitget_books = {
+            item.bitget.symbol: IncrementalOrderBook(Exchange.BITGET, item.bitget.symbol)
+            for item in common
+        }
+        mexc_books = {
+            item.mexc.symbol: IncrementalOrderBook(
+                Exchange.MEXC,
+                item.mexc.symbol,
+                contract_size_base=item.mexc.contract_size_base,
+            )
+            for item in common
+        }
+        bitget_shards = _chunks(common, shard_size)
+        mexc_shards = _chunks(common, shard_size)
+        deadline = asyncio.get_running_loop().time() + duration_seconds
+        bitget_metrics = [_new_metrics() for _ in bitget_shards]
+        mexc_metrics = [_new_metrics() for _ in mexc_shards]
+        tasks = [
+            asyncio.create_task(_bitget_shard(
+                i, [item.bitget.symbol for item in shard], bitget_books,
+                raw, deadline, bitget_metrics[i], max_reconnects,
+            ))
+            for i, shard in enumerate(bitget_shards)
+        ]
+        tasks.extend(
+            asyncio.create_task(_mexc_shard(
+                i, shard, mexc_books, mexc_adapter, rest_lock,
+                raw, deadline, mexc_metrics[i], max_reconnects,
+            ))
+            for i, shard in enumerate(mexc_shards)
+        )
+
+        observation_count = 0
+        quality_pass_count = 0
+        next_observation = asyncio.get_running_loop().time() + OBSERVATION_INTERVAL_SECONDS
+        while asyncio.get_running_loop().time() < deadline:
+            await asyncio.sleep(min(1.0, max(0.05, next_observation - asyncio.get_running_loop().time())))
+            now_loop = asyncio.get_running_loop().time()
+            if now_loop < next_observation:
+                continue
+            stamp = _now_ms()
+            for item in common:
+                row, passed = _book_flags(
+                    bitget_books.get(item.bitget.symbol),
+                    mexc_books.get(item.mexc.symbol),
+                    stamp,
+                )
+                row.update({
+                    "base_asset": item.base_asset,
+                    "bitget_symbol": item.bitget.symbol,
+                    "mexc_symbol": item.mexc.symbol,
+                })
+                paired.write(row)
+                observation_count += 1
+                quality_pass_count += int(passed)
+            _checkpoint(output_dir, bitget_books, stamp)
+            _checkpoint(output_dir, mexc_books, stamp)
+            next_observation += OBSERVATION_INTERVAL_SECONDS
+        await asyncio.gather(*tasks, return_exceptions=True)
+        raw.flush()
+        paired.flush()
+
+        ticker_check = await _ticker_crosscheck(
+            bitget_adapter, mexc_adapter, common, bitget_books, mexc_books
+        )
+        bitget_snapshots = sum(len(m["symbols_with_snapshot"]) for m in bitget_metrics)
+        mexc_snapshots = sum(len(m["symbols_with_snapshot"]) for m in mexc_metrics)
+        bitget_valid = sum(book.valid for book in bitget_books.values())
+        mexc_valid = sum(book.valid for book in mexc_books.values())
+        shard_errors = {
+            "bitget": [m["terminal_error"] for m in bitget_metrics if m.get("terminal_error")],
+            "mexc": [m["terminal_error"] for m in mexc_metrics if m.get("terminal_error")],
+        }
+        summary = {
+            "schema_version": 1,
+            "started_at_utc_ms": started,
+            "completed_at_utc_ms": _now_ms(),
+            "duration_seconds_requested": duration_seconds,
+            "universe": {
+                "bitget_source_contracts": len(bitget_contracts),
+                "mexc_source_contracts": len(mexc_contracts),
+                "common_intersection_full": full_count,
+                "selected_for_capture": len(common),
+                "diagnostic_subset": bool(max_symbols),
+                "unmatched_bitget": len(universe.unmatched_bitget),
+                "unmatched_mexc": len(universe.unmatched_mexc),
+                "ambiguous_identities": len(universe.ambiguous_keys),
+            },
+            "sharding": {
+                "shard_size": shard_size,
+                "bitget_shards": len(bitget_shards),
+                "mexc_shards": len(mexc_shards),
+                "bitget_recommended_under_50": shard_size < 50,
+            },
+            "bitget": {
+                "symbols_with_snapshot": bitget_snapshots,
+                "valid_books_at_end": bitget_valid,
+                "updates": sum(m["updates"] for m in bitget_metrics),
+                "subscription_acks": sum(m["subscription_acks"] for m in bitget_metrics),
+                "connections": sum(m["connections"] for m in bitget_metrics),
+                "reconnects": sum(m["reconnects"] for m in bitget_metrics),
+                "pongs": sum(m["pongs"] for m in bitget_metrics),
+                "integrity_failures": sum(m["integrity_failures"] for m in bitget_metrics),
+                "terminal_shard_errors": shard_errors["bitget"],
+            },
+            "mexc": {
+                "symbols_with_snapshot": mexc_snapshots,
+                "valid_books_at_end": mexc_valid,
+                "updates": sum(m["updates"] for m in mexc_metrics),
+                "subscription_requests": sum(m["subscription_requests"] for m in mexc_metrics),
+                "subscription_acks": sum(m["subscription_acks"] for m in mexc_metrics),
+                "connections": sum(m["connections"] for m in mexc_metrics),
+                "reconnects": sum(m["reconnects"] for m in mexc_metrics),
+                "pongs": sum(m["pongs"] for m in mexc_metrics),
+                "depth_commit_recoveries": sum(m["depth_commit_recoveries"] for m in mexc_metrics),
+                "depth_commit_updates": sum(m["depth_commit_updates"] for m in mexc_metrics),
+                "snapshot_failures": sum(m["snapshot_failures"] for m in mexc_metrics),
+                "terminal_shard_errors": shard_errors["mexc"],
+            },
+            "paired_observations": {
+                "rows": observation_count,
+                "quality_pass_rows": quality_pass_count,
+                "quality_fail_rows": observation_count - quality_pass_count,
+            },
+            "ticker_crosscheck": ticker_check,
+            "operational_pass": (
+                len(common) == full_count
+                and bitget_valid == full_count
+                and mexc_valid == full_count
+                and not shard_errors["bitget"]
+                and not shard_errors["mexc"]
+            ),
+            "restart_policy": (
+                "Each scheduled run starts from new exchange-native snapshots. "
+                "Checkpoints are audit evidence only and are never trusted to resume "
+                "a sequence/version chain after process restart."
+            ),
+            "limitations": [
+                "No trading, private endpoints, authenticated requests or transfers.",
+                "GitHub Actions scheduled execution is periodic, not a permanently resident process.",
+                "A scheduled run is operational only for symbols with fresh valid books; failures remain visible in per-symbol status.",
+                "A ticker comparison is diagnostic and has no arbitrary BBO discrepancy pass threshold.",
+                "This capture pipeline does not establish convergence-strategy profitability.",
+            ],
+        }
+        status_rows = []
+        for item in common:
+            b = bitget_books[item.bitget.symbol]
+            m = mexc_books[item.mexc.symbol]
+            status_rows.append({
+                "base_asset": item.base_asset,
+                "bitget_symbol": item.bitget.symbol,
+                "mexc_symbol": item.mexc.symbol,
+                "bitget_valid": b.valid,
+                "bitget_updates": b.applied_updates,
+                "bitget_sequence": b.last_sequence,
+                "bitget_reason": b.invalid_reason,
+                "mexc_valid": m.valid,
+                "mexc_updates": m.applied_updates,
+                "mexc_version": m.last_version,
+                "mexc_reason": m.invalid_reason,
+            })
+        _atomic_json(output_dir / "summary.json", summary)
+        _atomic_json(output_dir / "per_symbol_status.json", status_rows)
+        return summary
+    finally:
+        raw.close()
+        paired.close()
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--output-dir", type=Path, default=Path("incremental-capture-output"))
+    parser.add_argument("--duration-seconds", type=int, default=600)
+    parser.add_argument("--max-symbols", type=int, default=0,
+                        help="Diagnostic subset only; 0 means the complete common universe.")
+    parser.add_argument("--shard-size", type=int, default=SHARD_SIZE)
+    parser.add_argument("--max-reconnects", type=int, default=3)
+    args = parser.parse_args(argv)
+    try:
+        summary = asyncio.run(run_capture(
+            args.output_dir,
+            duration_seconds=args.duration_seconds,
+            max_symbols=args.max_symbols,
+            shard_size=args.shard_size,
+            max_reconnects=args.max_reconnects,
+        ))
+    except Exception as exc:
+        print(f"INCREMENTAL_CAPTURE_FAILED: {type(exc).__name__}: {exc}")
+        return 1
+    print(json.dumps(summary, indent=2, default=str))
+    return 0 if summary["operational_pass"] else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
