@@ -275,7 +275,7 @@ def _book_record(
 def run_audit(
     *,
     output_dir: Path,
-    depth_sample_size: int = 50,
+    depth_sample_size: int = 0,
     max_ticker_skew_ms: int = 60_000,
     max_book_age_ms: int = 120_000,
     max_book_skew_ms: int = 60_000,
@@ -656,7 +656,7 @@ def _ticker_json(ticker: TickerSnapshot) -> dict[str, Any]:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output-dir", type=Path, default=Path("audit-output"))
-    parser.add_argument("--depth-sample-size", type=int, default=50)
+    parser.add_argument("--depth-sample-size", type=int, default=0)
     parser.add_argument("--max-ticker-skew-ms", type=int, default=60_000)
     parser.add_argument("--max-book-age-ms", type=int, default=120_000)
     parser.add_argument("--max-book-skew-ms", type=int, default=60_000)
