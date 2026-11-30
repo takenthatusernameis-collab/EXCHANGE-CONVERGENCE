@@ -8,13 +8,14 @@ version = "0.2.0"
 description = "Research and paper-simulation framework for Bitget-MEXC USDT perpetual convergence"
 readme = "README.md"
 requires-python = ">=3.11"
-dependencies = []
+dependencies = ["websockets>=13,<16"]
 
 [project.optional-dependencies]
 dev = ["pytest>=8.0", "ruff>=0.6"]
 
 [project.scripts]
 exchange-convergence-audit = "exchange_convergence.audit:main"
+exchange-convergence-capture = "exchange_convergence.stream_capture:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
