@@ -10,6 +10,7 @@ from exchange_convergence.depth_protocols import (
     parse_bitget_uta_books,
     parse_mexc_depth_update,
     parse_mexc_rest_depth_snapshot,
+    parse_mexc_depth_commits,
 )
 
 
@@ -186,4 +187,29 @@ def test_bitget_parser_rejects_fractional_sequence_values():
     with pytest.raises(BookProtocolError, match="invalid_seq"):
         parse_bitget_uta_books(
             json.dumps(payload), expected_symbol="BTCUSDT", received_timestamp_ms=1000
+        )
+
+
+def test_mexc_depth_commits_are_sorted_and_duplicate_versions_rejected():
+    payload = {
+        "success": True,
+        "data": [
+            {"version": 12, "bids": [], "asks": [[102, 3, 1]]},
+            {"version": 11, "bids": [[100, 2, 1]], "asks": []},
+        ],
+    }
+    frames = parse_mexc_depth_commits(
+        payload,
+        expected_symbol="BTC_USDT",
+        timestamp_ms=1000,
+        received_timestamp_ms=1010,
+    )
+    assert [frame.version for frame in frames] == [11, 12]
+    payload["data"].append({"version": 12, "bids": [], "asks": []})
+    with pytest.raises(BookProtocolError, match="duplicate_mexc_depth_commit_version"):
+        parse_mexc_depth_commits(
+            payload,
+            expected_symbol="BTC_USDT",
+            timestamp_ms=1000,
+            received_timestamp_ms=1010,
         )
