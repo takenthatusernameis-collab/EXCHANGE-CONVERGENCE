@@ -115,7 +115,7 @@ The depth collector creates:
 
 ## Important data limitations
 
-The current depth collector stores repeated full-depth snapshots. A separate incremental state engine now enforces Bitget UTA v3 seq/pseq and MEXC version continuity in unit tests, but it is not yet wired into the live sockets or persistent storage. Long-duration historical MEXC order-book archives comparable to Bitget's downloadable futures depth have not been verified. A short live capture proves connectivity only; it does not establish realistic historical fills, convergence probability or profitability.
+The current depth collector stores repeated full-depth snapshots. A separate incremental state engine and strict protocol parsers now enforce Bitget UTA v3 seq/pseq and MEXC version continuity. A 60-second BTC canary on both venues passed, including one MEXC depth_commits recovery and exact best-bid/ask agreement with independent REST tickers. The engine is not yet wired into the full-universe collectors or persistent storage. Long-duration historical MEXC order-book archives comparable to Bitget's downloadable futures depth have not been verified. A short live capture proves connectivity only; it does not establish realistic historical fills, convergence probability or profitability.
 
 Minimum turnover and target-notional depth thresholds remain uncalibrated. They must be derived from observed coverage, planned trade size, executable depth and net-cost research rather than arbitrary thresholds.
 
