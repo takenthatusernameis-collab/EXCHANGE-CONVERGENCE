@@ -354,9 +354,17 @@ def test_mexc_server_time_endpoint_parser():
     assert client.last_path == "/api/v1/contract/ping"
 
 
-def test_mexc_contract_adapter_uses_current_full_contract_info_endpoint():
+def test_mexc_contract_adapter_uses_broad_public_contract_catalog():
     client = FakePublicClient(mexc_contract_payload())
     adapter = MexcPublicAdapter(client=client)
     contracts = adapter.contracts()
+    assert len(contracts) == 3
+    assert client.last_path == "/api/v1/contract/detail"
+
+
+def test_mexc_country_contract_adapter_keeps_regional_availability_overlay():
+    client = FakePublicClient(mexc_contract_payload())
+    adapter = MexcPublicAdapter(client=client)
+    contracts = adapter.country_contracts()
     assert len(contracts) == 3
     assert client.last_path == "/api/v1/contract/detail/country"
