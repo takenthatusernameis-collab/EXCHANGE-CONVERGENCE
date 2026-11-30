@@ -50,6 +50,12 @@ These relaxed screening tolerances are not fill assumptions. Before a simulated 
 
 Then compute expected net value after both-leg entry/exit fees, spread and depth costs, funding, legging risk, transfer/rebalancing costs, delay and capital unavailability. The same cost item must not be deducted twice.
 
+The forecast gross PnL supplied to the gate must be probability-weighted for the selected horizon and measured mark-to-mid before costs; a full-convergence target or unweighted best-case scenario is not an acceptable forecast. The round-trip friction breakdown must explicitly include entry fees, exit fees, entry VWAP shortfall, exit VWAP shortfall, signed funding cash flow, transfer fees, capital opportunity cost, legging-risk reserve, emergency-exit reserve, model-uncertainty reserve and other costs. Both entry legs and both exit legs must have modeled fills and venue-specific fee rates.
+
+VWAP shortfall versus synchronized mid already captures bid/ask crossing and depth impact. Do not deduct spread crossing or book-walk impact a second time. Price improvement is not credited against adverse shortfall. Funding cash flow is signed: expected receipts reduce friction and expected payments increase it.
+
+The pre-trade gate must fail closed if either book is stale, corrected source timestamps differ by more than the execution limit, any required cost input is missing, or expected net PnL is not strictly greater than the minimum net-profit hurdle. The gate returns an auditable decision/reason and must run immediately before a simulated fill is booked.
+
 Rank only opportunities that pass the minimum expected-net-profit hurdle. Rank by expected net economic value (and show risk/uncertainty alongside it), not raw spread or Z-score. Keep the selected opportunity single and auditable.
 
 ## Exit and switching
