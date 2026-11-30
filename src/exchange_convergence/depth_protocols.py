@@ -91,7 +91,7 @@ def _positive_int(value: Any, *, field: str, allow_zero: bool = False) -> int:
 def parse_bitget_uta_books(
     message: str | bytes,
     *,
-    expected_symbol: str,
+    expected_symbol: str | None,
     received_timestamp_ms: int,
 ) -> BookFrame | None:
     """Parse UTA v3 topic=books JSON; never accept Classic v2 frames here."""
@@ -111,7 +111,7 @@ def parse_bitget_uta_books(
     if arg.get("topic") != "books":
         raise BookProtocolError("bitget_wrong_topic_or_classic_schema")
     symbol = str(arg.get("symbol", ""))
-    if symbol != expected_symbol:
+    if not symbol or (expected_symbol is not None and symbol != expected_symbol):
         raise BookProtocolError("bitget_unexpected_symbol")
     action = payload.get("action")
     if action not in {"snapshot", "update"}:
@@ -143,7 +143,7 @@ def parse_bitget_uta_books(
 def parse_mexc_depth_update(
     message: str | bytes,
     *,
-    expected_symbol: str,
+    expected_symbol: str | None,
     received_timestamp_ms: int,
 ) -> BookFrame | None:
     """Parse MEXC push.depth; full-depth snapshots are not accepted as deltas."""
@@ -151,7 +151,7 @@ def parse_mexc_depth_update(
     channel = payload.get("channel")
     if channel == "pong":
         return None
-    if channel in {"rs.sub.depth", "rs.unsub.depth"}:
+    if channel in {"rs.sub.depth", "rs.unsub.depth"} or str(channel).startswith(("rs.sub.depth.", "rs.unsub.depth.")):
         if payload.get("data") != "success":
             raise BookProtocolError("mexc_subscription_ack_not_success")
         return None
@@ -160,7 +160,7 @@ def parse_mexc_depth_update(
     if channel != "push.depth":
         raise BookProtocolError("mexc_wrong_channel_or_full_snapshot_schema")
     symbol = str(payload.get("symbol", ""))
-    if symbol != expected_symbol:
+    if not symbol or (expected_symbol is not None and symbol != expected_symbol):
         raise BookProtocolError("mexc_unexpected_symbol")
     data = payload.get("data")
     if not isinstance(data, dict):
