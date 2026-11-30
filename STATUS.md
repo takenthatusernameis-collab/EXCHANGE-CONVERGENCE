@@ -32,10 +32,10 @@
 
 ## Not yet completed
 - Paper exit/close events, realized PnL/funding reconciliation and capital-transfer state transitions; the current ledger safely books authorized entries but does not yet close or recycle positions.
-- Long-duration repeated collection and capture-gap monitoring across the common universe.
-- Integration of the incremental state engine into live Bitget UTA v3 and MEXC WebSocket capture, including MEXC REST-snapshot race buffering, per-symbol reconnect invalidation and automatic snapshot recovery.
-- Durable local-book checkpoints/event journal and restart recovery with integrity revalidation.
 - Full-universe 511-contract live incremental validation and reconstructed-BBO comparison against the independent ticker stream.
+- Multi-run, multi-day reliability measurement, capture-gap monitoring and alerting. GitHub Actions is periodic rather than a permanently resident process; each run cold-starts from exchange snapshots.
+- Per-symbol recovery isolation: current recovery reconnects and reinitializes the affected shard. A terminal shard failure is reported; more granular per-symbol resubscription remains a future hardening step.
+- Durable event/checkpoint evidence is currently retained as GitHub Actions artifacts (90 days); no external long-term data warehouse or indefinite retention is configured.
 - Empirically calibrated liquidity, turnover, target-notional depth and fee assumptions.
 - Historical universe membership for expired/delisted instruments.
 - The actual convergence forecast/event-study model and evidence required to generate validated forecasts across 1h, 4h, 12h, 24h, 3d and 7d.
@@ -58,3 +58,16 @@ Public unauthenticated market-data endpoints only. No trading credentials, priva
 - Added `incremental_depth_canary.py` and `.github/workflows/incremental-depth-canary.yml`: a public-only, one-symbol diagnostic that buffers MEXC updates while taking a REST snapshot, validates contiguous versions, recovers a complete gap from public depth commits, and compares final local BBO to independent public REST tickers. The 60-second BTC canary passed on run `46522772436`.
 - Latest test run [46522772348](https://github.com/takenthatusernameis-collab/EXCHANGE-CONVERGENCE/actions/runs/46522772348) passed: **104 tests**.
 - **Not claimed:** no production integration of incremental feeds into the existing 511-contract collectors, no automatic reconnect controller, no durable book journal/checkpoint or restart recovery, no multi-symbol/full-universe incremental validation, and no profitability evidence.
+
+
+## Sharded incremental capture deployment — 2026-12-01
+
+- Added src/exchange_convergence/incremental_capture.py and the exchange-convergence-incremental-capture CLI.
+- The complete common universe is rebuilt from the two public exchange inventories at the start of every run. --max-symbols 0 is the production default; a positive value is explicitly diagnostic only.
+- Each venue is sharded in batches of 40 symbols. This is intentionally conservative: Bitget's official UTA Quick Start recommends fewer than 50 channel subscriptions per connection. The MEXC batch size is an implementation safety setting, not a claim about a published MEXC futures hard limit.
+- Bitget books use UTA v3 snapshot plus seq/pseq updates. MEXC books use incremental sub.depth, buffered updates during serialized REST snapshot acquisition, strict version continuity, and public depth_commits recovery when a complete bridge is available.
+- On shard disconnect or integrity failure, every book in that shard is invalidated and the shard reconnects; no prior levels are published while invalid. MEXC snapshot failures and symbol-attributed subscription errors remain visible in per-symbol status.
+- The service writes compressed raw WebSocket/REST event JSONL, one-minute paired observations, per-minute gzip book checkpoints, a SHA-256 checkpoint manifest, a heartbeat file, a run-start record, final per-symbol status and a run summary.
+- Checkpoints are audit evidence, not trusted continuity anchors. Every scheduled run reacquires fresh exchange-native snapshots and rebuilds the books from a new sequence/version chain.
+- Workflow incremental-universe-capture.yml is scheduled every 15 minutes for a 10-minute capture and retains evidence artifacts for 90 days. GitHub scheduled execution is periodic and may be delayed; it is not a permanently resident daemon.
+- Deployment status: code, tests and schedule are present. Full-universe live operational acceptance remains pending until a run demonstrates the complete common intersection initialized and fresh on both venues, with paired observations and no terminal shard failures.
