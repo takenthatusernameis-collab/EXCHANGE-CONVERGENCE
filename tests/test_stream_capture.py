@@ -258,6 +258,7 @@ def test_pair_tracker_uses_clock_corrected_timestamps(tmp_path):
         max_source_skew_ms=150,
         max_receive_skew_ms=150,
         max_quote_age_ms=150,
+        observation_interval_ms=60_000,
         bitget_clock=ClockCalibration(
             Exchange.BITGET,
             server_time_ms=1_000,
@@ -496,8 +497,8 @@ def test_bbo_pair_observations_are_decimated_to_one_per_minute(tmp_path):
                 bid=D("102"),
                 ask=D("103"),
                 last=D("102.5"),
-                exchange_timestamp_ms=timestamp + 60_000,
-                received_timestamp_ms=timestamp + 60_100,
+                exchange_timestamp_ms=timestamp + 61_000,
+                received_timestamp_ms=timestamp + 61_100,
             ),
             connection_id="one-minute",
             raw_payload={"sample": "one-minute"},
