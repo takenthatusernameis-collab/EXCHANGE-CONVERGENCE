@@ -75,6 +75,8 @@ def parse_bitget_books15(
     pair_by_symbol: dict[str, CommonContract],
 ) -> tuple[str, str, DepthSnapshot | None, dict[str, Any]]:
     text = message.decode("utf-8") if isinstance(message, bytes) else message
+    if text == "pong":
+        return "pong", "", None, {"raw": text}
     payload = json.loads(text)
     if not isinstance(payload, dict):
         raise ValueError("Bitget depth frame must be a JSON object")
@@ -133,7 +135,9 @@ def parse_mexc_depth_full(
     data = payload.get("data")
     if not isinstance(data, dict):
         raise ValueError("MEXC full-depth frame omitted data object")
-    timestamp = data.get("timestamp") or payload.get("ts")
+    # MEXC added cts as the matching-engine timestamp; prefer it to the
+    # outer stream-server timestamp when present.
+    timestamp = data.get("cts") or data.get("timestamp") or payload.get("ts")
     if timestamp is None:
         raise ValueError("MEXC depth frame omitted timestamp")
     snapshot = DepthSnapshot(
