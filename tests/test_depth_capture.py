@@ -181,6 +181,7 @@ def test_inventory_export_contains_each_venue_listing_and_common_intersection(tm
         tmp_path,
         bitget_contracts=(pair.bitget, non_qualifying),
         mexc_contracts=(pair.mexc,),
+        mexc_country_contracts=(pair.mexc,),
         universe=universe,
         selected=(pair,),
     )
@@ -189,6 +190,8 @@ def test_inventory_export_contains_each_venue_listing_and_common_intersection(tm
     ) as handle:
         inventory = list(csv.DictReader(handle))
     assert len(inventory) == 3
+    assert inventory[2]["country_overlay_present"] == "True"
+    assert inventory[2]["country_overlay_status"] == "enabled"
     assert sum(
         row["qualified_usdt_linear_perpetual"] == "True" for row in inventory
     ) == 2
@@ -201,6 +204,12 @@ def test_inventory_export_contains_each_venue_listing_and_common_intersection(tm
         common = list(csv.DictReader(handle))
     assert len(common) == 1
     assert common[0]["selected_for_capture"] == "True"
+    with (tmp_path / "mexc_country_contract_inventory.csv").open(
+        encoding="utf-8", newline=""
+    ) as handle:
+        country = list(csv.DictReader(handle))
+    assert len(country) == 1
+    assert country[0]["present_in_global_catalog"] == "True"
 
 
 def test_depth_screening_observations_are_minute_cadence_and_stale_books_are_flagged(
