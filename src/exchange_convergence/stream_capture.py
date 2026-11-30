@@ -63,6 +63,68 @@ class LiveQuote:
 
 
 @dataclass(frozen=True, slots=True)
+class ClockCalibration:
+    """Map venue event timestamps into the collector's local UTC clock domain.
+
+    offset_ms = local_clock - venue_clock, estimated from the midpoint of a
+    public server-time request. The lowest-RTT probe is retained to minimize
+    uncertainty from network round-trip delay.
+    """
+
+    exchange: Exchange
+    server_time_ms: int
+    local_before_ms: int
+    local_after_ms: int
+
+    def __post_init__(self) -> None:
+        if self.server_time_ms <= 0 or self.local_before_ms <= 0:
+            raise ValueError("clock calibration timestamps must be positive")
+        if self.local_after_ms < self.local_before_ms:
+            raise ValueError("clock calibration local times are reversed")
+
+    @property
+    def round_trip_ms(self) -> int:
+        return self.local_after_ms - self.local_before_ms
+
+    @property
+    def offset_ms(self) -> int:
+        local_midpoint = (self.local_before_ms + self.local_after_ms) // 2
+        return local_midpoint - self.server_time_ms
+
+    @property
+    def uncertainty_ms(self) -> int:
+        return (self.round_trip_ms + 1) // 2
+
+    def to_local_time_ms(self, venue_timestamp_ms: int) -> int:
+        return venue_timestamp_ms + self.offset_ms
+
+
+def measure_clock_calibration(
+    adapter: Any,
+    exchange: Exchange,
+    *,
+    sample_count: int = 5,
+) -> ClockCalibration:
+    """Probe the exchange public server-time endpoint and keep the lowest RTT."""
+    if sample_count < 1:
+        raise ValueError("sample_count must be at least one")
+    measurements: list[ClockCalibration] = []
+    for _ in range(sample_count):
+        local_before = time.time_ns() // 1_000_000
+        server_time = adapter.server_time_ms()
+        local_after = time.time_ns() // 1_000_000
+        measurements.append(
+            ClockCalibration(
+                exchange=exchange,
+                server_time_ms=server_time,
+                local_before_ms=local_before,
+                local_after_ms=local_after,
+            )
+        )
+    return min(measurements, key=lambda item: item.round_trip_ms)
+
+
+@dataclass(frozen=True, slots=True)
 class ParsedFrame:
     quote: LiveQuote | None
     event_type: str
@@ -216,19 +278,30 @@ class CaptureState:
         pair_writer: JsonlWriter,
         max_source_skew_ms: int,
         max_receive_skew_ms: int,
+        max_quote_age_ms: int,
+        bitget_clock: ClockCalibration,
+        mexc_clock: ClockCalibration,
     ) -> None:
         self.pairs = pairs
         self.raw_writer = raw_writer
         self.pair_writer = pair_writer
         self.max_source_skew_ms = max_source_skew_ms
         self.max_receive_skew_ms = max_receive_skew_ms
+        self.max_quote_age_ms = max_quote_age_ms
+        self.clock_calibrations = {
+            Exchange.BITGET: bitget_clock,
+            Exchange.MEXC: mexc_clock,
+        }
         self.latest: dict[tuple[Exchange, str], LiveQuote] = {}
         self.bitget_to_pair = {p.bitget.symbol: p for p in pairs}
         self.mexc_to_pair = {p.mexc.symbol: p for p in pairs}
         self.stats: Counter[str] = Counter()
         self.errors: list[dict[str, Any]] = []
         self.source_skew_samples: list[int] = []
+        self.raw_source_skew_samples: list[int] = []
         self.receive_skew_samples: list[int] = []
+        self.bitget_quote_age_samples: list[int] = []
+        self.mexc_quote_age_samples: list[int] = []
         self.max_metric_samples = 100_000
 
     def record_message(
@@ -307,14 +380,28 @@ class CaptureState:
         if bitget_quote is None or mexc_quote is None:
             return
 
-        source_skew = abs(
+        bitget_clock = self.clock_calibrations[Exchange.BITGET]
+        mexc_clock = self.clock_calibrations[Exchange.MEXC]
+        bitget_event_local_ms = bitget_clock.to_local_time_ms(
+            bitget_quote.exchange_timestamp_ms
+        )
+        mexc_event_local_ms = mexc_clock.to_local_time_ms(
+            mexc_quote.exchange_timestamp_ms
+        )
+        raw_source_skew = abs(
             bitget_quote.exchange_timestamp_ms - mexc_quote.exchange_timestamp_ms
         )
+        source_skew = abs(bitget_event_local_ms - mexc_event_local_ms)
         receive_skew = abs(
             bitget_quote.received_timestamp_ms - mexc_quote.received_timestamp_ms
         )
+        bitget_quote_age = bitget_quote.received_timestamp_ms - bitget_event_local_ms
+        mexc_quote_age = mexc_quote.received_timestamp_ms - mexc_event_local_ms
+        self._append_metric(self.raw_source_skew_samples, raw_source_skew)
         self._append_metric(self.source_skew_samples, source_skew)
         self._append_metric(self.receive_skew_samples, receive_skew)
+        self._append_metric(self.bitget_quote_age_samples, bitget_quote_age)
+        self._append_metric(self.mexc_quote_age_samples, mexc_quote_age)
 
         spread = Decimal("100") * (bitget_quote.mid / mexc_quote.mid).ln()
         if spread > 0:
@@ -333,9 +420,19 @@ class CaptureState:
 
         quality_reasons: list[str] = []
         if source_skew > self.max_source_skew_ms:
-            quality_reasons.append("exchange_timestamp_skew")
+            quality_reasons.append("clock_corrected_exchange_timestamp_skew")
         if receive_skew > self.max_receive_skew_ms:
             quality_reasons.append("local_receive_time_skew")
+        if (
+            bitget_quote_age > self.max_quote_age_ms
+            or bitget_quote_age < -bitget_clock.uncertainty_ms
+        ):
+            quality_reasons.append("bitget_quote_age_out_of_range")
+        if (
+            mexc_quote_age > self.max_quote_age_ms
+            or mexc_quote_age < -mexc_clock.uncertainty_ms
+        ):
+            quality_reasons.append("mexc_quote_age_out_of_range")
         quality = not quality_reasons
         self.stats["paired_observations"] += 1
         if quality:
@@ -353,8 +450,17 @@ class CaptureState:
             "mexc_exchange_timestamp_ms": mexc_quote.exchange_timestamp_ms,
             "bitget_received_timestamp_ms": bitget_quote.received_timestamp_ms,
             "mexc_received_timestamp_ms": mexc_quote.received_timestamp_ms,
-            "exchange_timestamp_skew_ms": source_skew,
+            "raw_exchange_timestamp_skew_ms": raw_source_skew,
+            "clock_corrected_exchange_timestamp_skew_ms": source_skew,
             "local_receive_time_skew_ms": receive_skew,
+            "bitget_clock_offset_ms": bitget_clock.offset_ms,
+            "mexc_clock_offset_ms": mexc_clock.offset_ms,
+            "bitget_clock_rtt_ms": bitget_clock.round_trip_ms,
+            "mexc_clock_rtt_ms": mexc_clock.round_trip_ms,
+            "bitget_corrected_event_local_ms": bitget_event_local_ms,
+            "mexc_corrected_event_local_ms": mexc_event_local_ms,
+            "bitget_quote_age_ms": bitget_quote_age,
+            "mexc_quote_age_ms": mexc_quote_age,
             "bitget_bid": str(bitget_quote.bid),
             "bitget_ask": str(bitget_quote.ask),
             "mexc_bid": str(mexc_quote.bid),
@@ -373,18 +479,33 @@ class CaptureState:
             target.append(value)
 
     def summary(self) -> dict[str, Any]:
+        def median(values: list[int]) -> float | int | None:
+            return statistics.median(values) if values else None
+
         return {
             "stats": dict(self.stats),
-            "paired_observation_source_skew_ms_median": (
-                statistics.median(self.source_skew_samples)
-                if self.source_skew_samples
-                else None
+            "clock_calibrations": {
+                exchange.value: {
+                    "server_time_ms": calibration.server_time_ms,
+                    "local_before_ms": calibration.local_before_ms,
+                    "local_after_ms": calibration.local_after_ms,
+                    "local_minus_server_offset_ms": calibration.offset_ms,
+                    "round_trip_ms": calibration.round_trip_ms,
+                    "uncertainty_ms": calibration.uncertainty_ms,
+                }
+                for exchange, calibration in self.clock_calibrations.items()
+            },
+            "paired_observation_raw_exchange_skew_ms_median": median(
+                self.raw_source_skew_samples
             ),
-            "paired_observation_receive_skew_ms_median": (
-                statistics.median(self.receive_skew_samples)
-                if self.receive_skew_samples
-                else None
+            "paired_observation_clock_corrected_source_skew_ms_median": median(
+                self.source_skew_samples
             ),
+            "paired_observation_receive_skew_ms_median": median(
+                self.receive_skew_samples
+            ),
+            "bitget_quote_age_ms_median": median(self.bitget_quote_age_samples),
+            "mexc_quote_age_ms_median": median(self.mexc_quote_age_samples),
             "source_skew_sample_count": len(self.source_skew_samples),
             "receive_skew_sample_count": len(self.receive_skew_samples),
             "errors_sample": self.errors,
@@ -638,6 +759,7 @@ async def run_capture(
     batch_size: int = 40,
     max_source_skew_ms: int = 1_500,
     max_receive_skew_ms: int = 1_500,
+    max_quote_age_ms: int = 1_500,
 ) -> dict[str, Any]:
     if duration_seconds < 10:
         raise ValueError("duration_seconds must be at least 10")
@@ -645,7 +767,7 @@ async def run_capture(
         raise ValueError("max_symbols must be zero (all) or a positive integer")
     if batch_size < 1 or batch_size > 50:
         raise ValueError("batch_size must be between 1 and 50")
-    if min(max_source_skew_ms, max_receive_skew_ms) < 0:
+    if min(max_source_skew_ms, max_receive_skew_ms, max_quote_age_ms) < 0:
         raise ValueError("timestamp tolerances must be non-negative")
 
     output_dir.mkdir(parents=True, exist_ok=True)
@@ -658,6 +780,12 @@ async def run_capture(
     bitget_tickers = bitget.tickers()
     mexc_tickers = mexc.tickers()
     universe = build_common_universe(bitget_contracts, mexc_contracts)
+
+    # Calibrate both venue clocks using public server-time endpoints. This
+    # distinguishes actual quote-event delay from a fixed inter-venue clock
+    # offset before source timestamps are compared.
+    bitget_clock = measure_clock_calibration(bitget, Exchange.BITGET)
+    mexc_clock = measure_clock_calibration(mexc, Exchange.MEXC)
 
     bitget_turnover = {
         symbol: ticker.turnover_24h_usdt for symbol, ticker in bitget_tickers.items()
@@ -699,6 +827,9 @@ async def run_capture(
         pair_writer=pair_writer,
         max_source_skew_ms=max_source_skew_ms,
         max_receive_skew_ms=max_receive_skew_ms,
+        max_quote_age_ms=max_quote_age_ms,
+        bitget_clock=bitget_clock,
+        mexc_clock=mexc_clock,
     )
 
     bitget_symbols = [pair.bitget.symbol for pair in selected_pairs]
@@ -759,6 +890,7 @@ async def run_capture(
         "mexc_connection_batch_count": len(mexc_batches),
         "max_source_skew_ms": max_source_skew_ms,
         "max_receive_skew_ms": max_receive_skew_ms,
+        "max_quote_age_ms": max_quote_age_ms,
         **state.summary(),
         "important": (
             "This is forward best-bid/ask collection only. It does not reconstruct "
@@ -787,6 +919,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--batch-size", type=int, default=40)
     parser.add_argument("--max-source-skew-ms", type=int, default=1_500)
     parser.add_argument("--max-receive-skew-ms", type=int, default=1_500)
+    parser.add_argument("--max-quote-age-ms", type=int, default=1_500)
     args = parser.parse_args(argv)
     try:
         summary = asyncio.run(
@@ -797,6 +930,7 @@ def main(argv: list[str] | None = None) -> int:
                 batch_size=args.batch_size,
                 max_source_skew_ms=args.max_source_skew_ms,
                 max_receive_skew_ms=args.max_receive_skew_ms,
+                max_quote_age_ms=args.max_quote_age_ms,
             )
         )
     except (PublicApiError, ValueError, OSError, TimeoutError) as exc:
