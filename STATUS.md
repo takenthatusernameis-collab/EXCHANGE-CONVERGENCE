@@ -98,7 +98,7 @@ Third full-universe attempt — run 46535105142 (6-minute capture):
 
 Further code-level diagnosis: the MEXC reader awaited a bounded queue write while all REST snapshots for a shard were fetched. The queue was not consumed until the entire shard snapshot loop completed. This created a backpressure path in which the reader could stop consuming WebSocket messages, including pong responses, while the socket remained active. This is consistent with the simultaneous closures and invalidation pattern; the artifact did not record queue high-water marks, so the exact close trigger remains an inference rather than a proven exchange-side cause.
 
-Current correction: each MEXC symbol is now subscribed and snapshotted individually. The reader remains independent; buffered frames are drained after each snapshot, updates for already initialized symbols continue to be applied during REST I/O, and pre-snapshot frames are held per symbol until its snapshot version is known. Queue writes are non-blocking and an explicit queue-overflow error fails the shard. Per-shard maximum queue depth and pending-frame high-water marks are included in run metrics. The next live run must validate that this removes the MEXC disconnect/backpressure failure.
+Current correction: each MEXC symbol is now subscribed and snapshotted individually. The reader remains independent; buffered frames are drained after each snapshot, updates for already initialized symbols continue to be applied during REST I/O, and pre-snapshot frames are held per symbol until its snapshot version is known. Queue writes are non-blocking and an explicit queue-overflow error fails the shard. Queue draining is bounded to 2,000 frames per batch so a continuously active stream cannot starve the next REST snapshot or the outer observation loop. Per-shard maximum queue depth and pending-frame high-water marks are included in run metrics. The next live run must validate that this removes the MEXC disconnect/backpressure failure.
 
 
 Fourth incremental-capture attempt — run 46537256537:
@@ -107,3 +107,9 @@ Fourth incremental-capture attempt — run 46537256537:
 - Queue insertion is non-blocking. Queue overflow is an explicit terminal error, not a reader stall. Per-shard queue and pending-buffer high-water marks are recorded.
 - Tests: 116 passed on the current main branch.
 - Live result: pending; do not treat as deployed until the run artifact confirms 511/511 fresh valid books on both exchanges, full quality-pass symbol coverage, no terminal shard errors and sustained operation.
+
+
+Fifth incremental-capture attempt — run 46538269689:
+- Added a 2,000-frame bound to each MEXC queue-drain batch after identifying a second possible starvation path: a drain-until-empty loop could fail to return while updates arrived continuously.
+- The current live run uses the per-symbol subscription/snapshot/reconciliation flow, non-blocking queue writes, and bounded drains.
+- Latest test workflow: 116 passed. Public universe audit: success. Live acceptance: pending.
