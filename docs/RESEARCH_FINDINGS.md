@@ -188,3 +188,24 @@ Each run:
 9. Uploads all evidence as a GitHub Actions artifact retained for 90 days.
 
 A checkpoint is never used as a restart continuity anchor. Each scheduled run starts from fresh exchange snapshots. The schedule runs every 15 minutes with a 10-minute capture; GitHub Actions is periodic infrastructure, not an always-on daemon. Full 511-contract live acceptance and multi-day reliability are not yet claimed.
+
+
+## Full-universe incremental deployment failures and fixes — 2026-12-01
+
+The first full live capture attempt (run 46532623301) demonstrated that Bitget UTA v3 scales across the 511-symbol intersection: 511/511 snapshots, 2,690,903 updates, 13 connections, zero reconnects and zero integrity failures. MEXC, however, returned 510 errors on 285 REST snapshots, recorded zero pongs and repeatedly closed/reconnected channels after the client failed to keep the heartbeat active during the long snapshot initialization. The run did not pass.
+
+A second run (46534096642) with independent heartbeats recorded 98 MEXC pongs and 500,931 updates, but still returned 75 REST code-510 responses and encountered a delayed MEXC update whose version was lower than the version already included in the REST snapshot. That run also failed the full-universe gate.
+
+The implementation was revised accordingly:
+- MEXC heartbeats run independently of snapshot fetching and data traffic; the server's documented ping interval is 10–20 seconds and the service sends every 15 seconds.
+- REST depth and depth_commits calls share a serialized 300ms request interval. The official MEXC documentation lists a rate limit of 20 requests per 2 seconds for both endpoints. Code-510 responses receive bounded retries.
+- Snapshot synchronization now discards every event at or below the REST snapshot version, even if it is received after the REST response due to network buffering. Only versions newer than the snapshot are replayed, and they must be exactly contiguous.
+- An unattributed idle-channel timeout notice is logged without automatically destroying every book in the shard; freshness and subsequent version continuity remain mandatory.
+
+Official MEXC references:
+- Depth endpoint and rate limit: https://mexcdevelop.github.io/apidocs/contract_v1_en/#get-the-contracts-depth-information
+- Depth-commit endpoint and rate limit: https://mexcdevelop.github.io/apidocs/contract_v1_en/#get-a-snapshot-of-the-latest-n-depth-information-of-the-contract
+- WebSocket ping/pong and one-minute timeout: https://mexcdevelop.github.io/apidocs/contract_v1_en/#detailed-data-interaction-commands
+- Incremental depth synchronization and exact version continuity: https://mexcdevelop.github.io/apidocs/contract_v1_en/#how-is-depth-information-maintained
+
+The latest six-minute full-universe validation run is the next acceptance attempt. No production pass is claimed until it demonstrates all 511 books valid and fresh on both venues and at least one quality-passing paired observation for every common contract.
