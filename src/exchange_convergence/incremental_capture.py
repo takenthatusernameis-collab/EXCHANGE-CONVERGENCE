@@ -30,6 +30,7 @@ from .depth_protocols import (
 )
 from .models import Exchange
 from .orderbook import IncrementalOrderBook
+from .stream_capture import ClockCalibration, measure_clock_calibration
 from .universe import CommonContract, build_common_universe
 
 BITGET_WS_URL = "wss://ws.bitget.com/v3/ws/public"
@@ -125,6 +126,9 @@ def _book_flags(
     bitget: IncrementalOrderBook | None,
     mexc: IncrementalOrderBook | None,
     now: int,
+    *,
+    bitget_clock: ClockCalibration | None = None,
+    mexc_clock: ClockCalibration | None = None,
 ) -> tuple[dict[str, Any], bool]:
     reasons: list[str] = []
     output: dict[str, Any] = {"observed_at_ms": now}
@@ -158,6 +162,10 @@ def _book_flags(
     if output.get("bitget", {}).get("valid") and output.get("mexc", {}).get("valid"):
         bts = output["bitget"]["exchange_timestamp_ms"]
         mts = output["mexc"]["exchange_timestamp_ms"]
+        if bitget_clock is not None:
+            bts = bitget_clock.to_local_time_ms(bts)
+        if mexc_clock is not None:
+            mts = mexc_clock.to_local_time_ms(mts)
         skew = abs(bts - mts)
         output["source_timestamp_skew_ms"] = skew
         if skew > SCREEN_MAX_SOURCE_SKEW_MS:
@@ -692,6 +700,12 @@ async def run_capture(
         bitget_contracts = await asyncio.to_thread(bitget_adapter.contracts)
         mexc_contracts = await asyncio.to_thread(mexc_adapter.contracts)
         universe = build_common_universe(bitget_contracts, mexc_contracts)
+        bitget_clock = await asyncio.to_thread(
+            measure_clock_calibration, bitget_adapter, Exchange.BITGET, sample_count=5
+        )
+        mexc_clock = await asyncio.to_thread(
+            measure_clock_calibration, mexc_adapter, Exchange.MEXC, sample_count=5
+        )
         common = list(universe.common)
         common.sort(key=lambda item: item.base_asset)
         full_count = len(common)
@@ -746,6 +760,8 @@ async def run_capture(
                     bitget_books.get(item.bitget.symbol),
                     mexc_books.get(item.mexc.symbol),
                     stamp,
+                    bitget_clock=bitget_clock,
+                    mexc_clock=mexc_clock,
                 )
                 row.update({
                     "base_asset": item.base_asset,
@@ -819,6 +835,18 @@ async def run_capture(
                 "unmatched_bitget": len(universe.unmatched_bitget),
                 "unmatched_mexc": len(universe.unmatched_mexc),
                 "ambiguous_identities": len(universe.ambiguous_keys),
+            },
+            "clock_calibration": {
+                "bitget": {
+                    "offset_ms": bitget_clock.offset_ms,
+                    "round_trip_ms": bitget_clock.round_trip_ms,
+                    "uncertainty_ms": bitget_clock.uncertainty_ms,
+                },
+                "mexc": {
+                    "offset_ms": mexc_clock.offset_ms,
+                    "round_trip_ms": mexc_clock.round_trip_ms,
+                    "uncertainty_ms": mexc_clock.uncertainty_ms,
+                },
             },
             "sharding": {
                 "shard_size": shard_size,
