@@ -112,6 +112,8 @@ def test_ledger_books_only_authorized_pair_entry_and_persists_audit(tmp_path):
     assert '"expected_net_pnl_usdt"' in content
     assert '"model_id":"validated-model"' in content
     assert '"net_frictions"' in content
+    assert '"validation_evidence"' in content
+    assert '"report_sha256"' in content
 
 
 def test_ledger_rejects_raw_pair_entry(tmp_path):
