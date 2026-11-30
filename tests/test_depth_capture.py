@@ -285,3 +285,52 @@ def test_depth_screening_observations_are_minute_cadence_and_stale_books_are_fla
     assert rows[2]["data_quality_pass"] is False
     assert "bitget_screening_book_age_outside_tolerance" in rows[2]["data_quality_reasons"]
     assert "mexc_screening_book_age_outside_tolerance" in rows[2]["data_quality_reasons"]
+
+
+
+def test_mexc_depth_subscription_ack_is_counted_without_symbol():
+    pair = make_pair()
+    timestamp = 1_700_000_000_000
+    raw = Jsonl(Path("unused-raw.jsonl"))
+    snapshots = Jsonl(Path("unused-snapshots.jsonl"))
+    paired = Jsonl(Path("unused-paired.jsonl"))
+    state = DepthState(
+        pairs=(pair,),
+        raw=raw,
+        snapshots=snapshots,
+        paired=paired,
+        bitget_clock=ClockCalibration(
+            Exchange.BITGET, timestamp, timestamp, timestamp
+        ),
+        mexc_clock=ClockCalibration(
+            Exchange.MEXC, timestamp, timestamp, timestamp
+        ),
+        max_age_ms=120_000,
+        max_skew_ms=60_000,
+        observation_interval_ms=60_000,
+    )
+    try:
+        # MEXC's documented rs.sub.depth.full success response has no symbol.
+        state.record(
+            Exchange.MEXC,
+            "rs.sub.depth.full",
+            "",
+            timestamp,
+            '{"channel":"rs.sub.depth.full","data":"success","ts":"1700000000000"}',
+            None,
+        )
+        summary = state.summary()
+    finally:
+        raw.close()
+        snapshots.close()
+        paired.close()
+        for path in (
+            Path("unused-raw.jsonl"),
+            Path("unused-snapshots.jsonl"),
+            Path("unused-paired.jsonl"),
+        ):
+            path.unlink(missing_ok=True)
+
+    assert summary["mexc_subscription_ack_frames"] == 1
+    assert summary["mexc_observed_depth_symbols"] == []
+    assert summary["selected_pair_count"] == 1
