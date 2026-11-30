@@ -147,6 +147,11 @@ def test_mexc_ack_and_protocol_errors_are_explicit():
         received_timestamp_ms=1000,
     )
     assert ack is None
+    pong = parse_mexc_depth_update(
+        json.dumps({"channel": "pong", "data": 1700000000000}),
+        expected_symbol="BTC_USDT", received_timestamp_ms=1000,
+    )
+    assert pong is None
     with pytest.raises(BookProtocolError, match="wrong_channel"):
         parse_mexc_depth_update(
             json.dumps({"channel": "push.depth.full", "symbol": "BTC_USDT", "data": {}}),
