@@ -81,7 +81,7 @@ def test_bitget_subsequent_updates_require_exact_pseq_continuity():
     with pytest.raises(BookIntegrityError, match="sequence_gap"):
         book.apply_delta(DepthDelta(
             bids=(), asks=(), timestamp_ms=1300, received_timestamp_ms=1310,
-            seq=104, pseq=102,
+            seq=104, pseq=101,
         ))
     assert not book.valid
     assert not book.asks
