@@ -6,6 +6,8 @@ from exchange_convergence.execution import BookFill, build_marketable_pair_entry
 from exchange_convergence.models import BookLevel, Exchange, OrderBook, OrderSide
 from exchange_convergence.profitability import (
     AuthorizedPairEntry,
+    ConvergenceForecast,
+    ForecastScenario,
     FillCostInput,
     authorize_pair_entry,
     TradeFriction,
@@ -258,6 +260,20 @@ def test_friction_builder_rejects_exit_quantity_mismatch() -> None:
 
 
 
+def make_forecast(expected_gross: D) -> ConvergenceForecast:
+    return ConvergenceForecast(
+        horizon="24h",
+        model_id="test-model-v1",
+        holdout_id="test-holdout-2026-01",
+        out_of_sample_validated=True,
+        calibration_observation_count=100,
+        scenarios=(
+            ForecastScenario("partial-convergence", D("0.5"), expected_gross * D("2")),
+            ForecastScenario("no-convergence", D("0.5"), D("0")),
+        ),
+    )
+
+
 def test_authorized_pair_entry_requires_and_returns_net_profit_approval() -> None:
     bitget = make_execution_book(
         Exchange.BITGET, source_ts=99_900, received_ts=99_950
@@ -306,7 +322,7 @@ def test_authorized_pair_entry_requires_and_returns_net_profit_approval() -> Non
         now_ms=100_000,
         bitget_clock_offset_ms=0,
         mexc_clock_offset_ms=0,
-        expected_gross_pnl_usdt=D("100"),
+        forecast=make_forecast(D("100")),
         minimum_net_profit_usdt=D("1"),
     )
     assert isinstance(authorized, AuthorizedPairEntry)
@@ -363,7 +379,7 @@ def test_authorized_pair_entry_rejects_insufficient_expected_profit() -> None:
             now_ms=100_000,
             bitget_clock_offset_ms=0,
             mexc_clock_offset_ms=0,
-            expected_gross_pnl_usdt=D("10"),
+            forecast=make_forecast(D("10")),
             minimum_net_profit_usdt=D("0"),
         )
 
@@ -403,3 +419,49 @@ def test_delay_capital_lockup_and_cancel_replace_are_counted() -> None:
         cancel_replace_costs_usdt=D("3"),
     )
     assert friction.net_frictions_usdt == D("17")
+
+
+
+def test_forecast_uses_probability_weighted_convergence_and_adverse_scenarios() -> None:
+    forecast = ConvergenceForecast(
+        horizon="12h",
+        model_id="validated-model-v2",
+        holdout_id="holdout-2026-Q3",
+        out_of_sample_validated=True,
+        calibration_observation_count=250,
+        scenarios=(
+            ForecastScenario("partial-convergence", D("0.75"), D("100")),
+            ForecastScenario("adverse-divergence", D("0.25"), D("-20")),
+        ),
+    )
+    assert forecast.expected_gross_pnl_usdt == D("70.00")
+
+
+def test_uncalibrated_forecast_cannot_authorize_trades() -> None:
+    with pytest.raises(ValueError, match="uncalibrated or unvalidated"):
+        ConvergenceForecast(
+            horizon="24h",
+            model_id="draft-model",
+            holdout_id="not-validated",
+            out_of_sample_validated=False,
+            calibration_observation_count=100,
+            scenarios=(
+                ForecastScenario("convergence", D("0.5"), D("100")),
+                ForecastScenario("adverse", D("0.5"), D("-50")),
+            ),
+        )
+
+
+def test_forecast_rejects_probabilities_that_do_not_sum_to_one() -> None:
+    with pytest.raises(ValueError, match="probabilities must sum to one"):
+        ConvergenceForecast(
+            horizon="24h",
+            model_id="validated-model",
+            holdout_id="holdout-1",
+            out_of_sample_validated=True,
+            calibration_observation_count=100,
+            scenarios=(
+                ForecastScenario("convergence", D("0.6"), D("100")),
+                ForecastScenario("adverse", D("0.3"), D("-50")),
+            ),
+        )
