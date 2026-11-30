@@ -1,0 +1,51 @@
+project:
+  name: bitget-mexc-cross-exchange-convergence
+  mode: research_and_paper_only
+  real_orders_allowed: false
+  private_endpoints_allowed: false
+
+portfolio:
+  active_underlying_positions: 1
+  leverage_per_leg: 2.0
+  equal_usdt_notional_legs: true
+  no_averaging: true
+  no_pyramiding: true
+  initial_capital_usdt: null # Set only after the user specifies the desired research capital.
+
+universe:
+  required_quote_asset: USDT
+  required_settlement_asset: USDT
+  required_contract_type: perpetual
+  required_structure: linear
+  starting_universe: complete_common_universe
+  preserve_excluded_rows: true
+
+eligibility:
+  min_turnover_24h_usdt_per_venue: null # Research parameter; calibrate, do not guess.
+  max_book_age_ms: 1500
+  max_cross_venue_timestamp_skew_ms: 500
+  min_depth_notional_usdt_per_venue: null # Must scale with target trade size.
+
+signals:
+  signed_spread: "100 * ln(bitget_mid / mexc_mid)"
+  compare: [absolute_log_spread, rolling_zscore, historical_percentile]
+  lookbacks: ["24h", "72h", "7d", "14d"]
+  use_future_data: false
+
+execution:
+  default_fee_model: taker_conservative
+  require_full_depth_for_modeled_fill: true
+  partial_fill_support: planned
+  sequential_leg_risk: mandatory_in_model
+  spread_and_slippage_double_counting: prohibited
+
+backtest:
+  independent_holdout_required: true
+  historical_mexc_depth_claimed_available: false
+  forward_paired_orderbook_capture_required_for_execution_validation: true
+
+paper:
+  public_market_data_only: true
+  simulated_orders_only: true
+  simulated_transfers_only: true
+  persistent_ledger_required: true
