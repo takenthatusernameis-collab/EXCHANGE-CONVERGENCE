@@ -351,6 +351,7 @@ class CaptureState:
         max_source_skew_ms: int,
         max_receive_skew_ms: int,
         max_quote_age_ms: int,
+        observation_interval_ms: int,
         bitget_clock: ClockCalibration,
         mexc_clock: ClockCalibration,
     ) -> None:
@@ -360,6 +361,8 @@ class CaptureState:
         self.max_source_skew_ms = max_source_skew_ms
         self.max_receive_skew_ms = max_receive_skew_ms
         self.max_quote_age_ms = max_quote_age_ms
+        self.observation_interval_ms = observation_interval_ms
+        self.last_pair_emitted_ms: dict[str, int] = {}
         self.clock_calibrations = {
             Exchange.BITGET: bitget_clock,
             Exchange.MEXC: mexc_clock,
@@ -464,6 +467,13 @@ class CaptureState:
         mexc_quote = self.latest.get((Exchange.MEXC, pair.mexc.symbol))
         if bitget_quote is None or mexc_quote is None:
             return
+        previous_emit = self.last_pair_emitted_ms.get(pair.base_asset, 0)
+        if (
+            previous_emit
+            and quote.received_timestamp_ms - previous_emit < self.observation_interval_ms
+        ):
+            return
+        self.last_pair_emitted_ms[pair.base_asset] = quote.received_timestamp_ms
 
         bitget_clock = self.clock_calibrations[Exchange.BITGET]
         mexc_clock = self.clock_calibrations[Exchange.MEXC]
@@ -593,6 +603,8 @@ class CaptureState:
             "mexc_quote_age_ms_median": median(self.mexc_quote_age_samples),
             "source_skew_sample_count": len(self.source_skew_samples),
             "receive_skew_sample_count": len(self.receive_skew_samples),
+            "observation_interval_ms": self.observation_interval_ms,
+            "paired_base_assets_observed": len(self.last_pair_emitted_ms),
             "errors_sample": self.errors,
         }
 
@@ -838,9 +850,10 @@ async def run_capture(
     duration_seconds: int = 300,
     max_symbols: int = 50,
     batch_size: int = 40,
-    max_source_skew_ms: int = 1_500,
-    max_receive_skew_ms: int = 1_500,
-    max_quote_age_ms: int = 1_500,
+    max_source_skew_ms: int = 60_000,
+    max_receive_skew_ms: int = 60_000,
+    max_quote_age_ms: int = 120_000,
+    observation_interval_ms: int = 60_000,
 ) -> dict[str, Any]:
     if duration_seconds < 10:
         raise ValueError("duration_seconds must be at least 10")
@@ -850,6 +863,8 @@ async def run_capture(
         raise ValueError("batch_size must be between 1 and 50")
     if min(max_source_skew_ms, max_receive_skew_ms, max_quote_age_ms) < 0:
         raise ValueError("timestamp tolerances must be non-negative")
+    if observation_interval_ms < 1:
+        raise ValueError("observation_interval_ms must be positive")
 
     output_dir.mkdir(parents=True, exist_ok=True)
     started_at = time.time_ns() // 1_000_000
@@ -887,7 +902,7 @@ async def run_capture(
     ranked.sort(key=lambda item: item[0], reverse=True)
     ordered_pairs = [pair for _, pair in ranked] + unranked
     if max_symbols == 0:
-        selected_pairs = tuple(ordered_pairs)
+        selected_pairs = tuple(universe.common)
     else:
         selected_pairs = tuple(ordered_pairs[:max_symbols])
     selected_base_symbols = {pair.base_asset for pair in selected_pairs}
@@ -909,6 +924,7 @@ async def run_capture(
         max_source_skew_ms=max_source_skew_ms,
         max_receive_skew_ms=max_receive_skew_ms,
         max_quote_age_ms=max_quote_age_ms,
+        observation_interval_ms=observation_interval_ms,
         bitget_clock=bitget_clock,
         mexc_clock=mexc_clock,
     )
@@ -968,6 +984,14 @@ async def run_capture(
         "max_source_skew_ms": max_source_skew_ms,
         "max_receive_skew_ms": max_receive_skew_ms,
         "max_quote_age_ms": max_quote_age_ms,
+        "max_source_skew_ms": max_source_skew_ms,
+        "max_receive_skew_ms": max_receive_skew_ms,
+        "observation_interval_ms": observation_interval_ms,
+        "selection_mode": (
+            "all_shared_qualifying_contracts"
+            if max_symbols == 0
+            else "explicit_diagnostic_top_n_by_weaker_venue_turnover"
+        ),
         **state.summary(),
         "important": (
             "This is forward best-bid/ask collection only. It does not reconstruct "
@@ -990,13 +1014,14 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--max-symbols",
         type=int,
-        default=50,
+        default=0,
         help="0 subscribes all common contracts; positive values select by weaker-venue turnover",
     )
     parser.add_argument("--batch-size", type=int, default=40)
-    parser.add_argument("--max-source-skew-ms", type=int, default=1_500)
-    parser.add_argument("--max-receive-skew-ms", type=int, default=1_500)
-    parser.add_argument("--max-quote-age-ms", type=int, default=1_500)
+    parser.add_argument("--max-source-skew-ms", type=int, default=60_000)
+    parser.add_argument("--max-receive-skew-ms", type=int, default=60_000)
+    parser.add_argument("--max-quote-age-ms", type=int, default=120_000)
+    parser.add_argument("--observation-interval-seconds", type=int, default=60)
     args = parser.parse_args(argv)
     try:
         summary = asyncio.run(
@@ -1008,6 +1033,7 @@ def main(argv: list[str] | None = None) -> int:
                 max_source_skew_ms=args.max_source_skew_ms,
                 max_receive_skew_ms=args.max_receive_skew_ms,
                 max_quote_age_ms=args.max_quote_age_ms,
+                observation_interval_ms=args.observation_interval_seconds * 1000,
             )
         )
     except (PublicApiError, ValueError, OSError, TimeoutError) as exc:
