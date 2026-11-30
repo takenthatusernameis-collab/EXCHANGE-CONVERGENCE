@@ -153,7 +153,7 @@ The repository now contains a pure, deterministic state machine in `src/exchange
 - Invalidation clears all local levels. No stale book can be returned by the publication method.
 - MEXC contract-count quantities are converted to base units only when producing the normalized immutable `OrderBook`; native raw quantities remain the state-machine input.
 
-The tests cover snapshot initialization, Bitget first-update bridging and subsequent sequence continuity, sequence gaps, absolute replacement, zero deletion, MEXC version gaps, quantity normalization, malformed/crossed snapshots, recovery by a new snapshot, strict Bitget UTA and MEXC frame parsing, rejection of Classic-vs-UTA schema mixing, REST snapshot parsing, acknowledgements, heartbeat responses, subscription errors, depth-commit sorting and contiguous gap-bridge selection. The latest GitHub Actions test run [46522772348](https://github.com/takenthatusernameis-collab/EXCHANGE-CONVERGENCE/actions/runs/46522772348) passed: 104 tests.
+The tests cover snapshot initialization, Bitget first-update bridging and subsequent sequence continuity, sequence gaps, absolute replacement, zero deletion, MEXC version gaps, quantity normalization, malformed/crossed snapshots, recovery by a new snapshot, strict Bitget UTA and MEXC frame parsing, rejection of Classic-vs-UTA schema mixing, REST snapshot parsing, acknowledgements, heartbeat responses, subscription errors, depth-commit sorting and contiguous gap-bridge selection. The latest GitHub Actions test run [46535119977](https://github.com/takenthatusernameis-collab/EXCHANGE-CONVERGENCE/actions/runs/46535119977) passed: 115 tests.
 
 ### Refined next implementation sequence
 
