@@ -15,7 +15,6 @@ import gzip
 import json
 import statistics
 import sys
-import time
 from dataclasses import asdict
 from datetime import datetime, timezone
 from decimal import Decimal
@@ -360,13 +359,6 @@ def run_audit(
         snapshot_rows,
     )
 
-    raw_payload = {
-        "captured_at_utc": started_at,
-        "bitget_contracts": bitget_contracts,
-        "mexc_contracts": mexc_contracts,
-        "bitget_tickers": bitget_tickers,
-        "mexc_tickers": mexc_tickers,
-    }
     # Keep raw exchange payloads only in the normalized/parsed form here. The
     # raw book responses are embedded in paired_depth.jsonl.gz for sampled rows.
     with gzip.open(output_dir / "parsed_market_inputs.json.gz", "wt", encoding="utf-8") as handle:
