@@ -179,3 +179,8 @@ See STATUS.md, docs/STRATEGY_SPEC.md and docs/RESEARCH_FINDINGS.md.
 The separate incremental capture service is scheduled every 15 minutes in GitHub Actions. Each run captures for 10 minutes and uses 40-symbol shards for Bitget UTA v3 and MEXC futures incremental depth. It rebuilds the full common contract universe, writes compressed raw event and paired-observation journals, hashed checkpoints, health heartbeat and per-symbol status, then uploads the evidence for 90 days.
 
 The service is public-data-only and fails closed on sequence/version integrity failures. Every scheduled run cold-starts from new exchange-native snapshots; it never trusts an old checkpoint to resume a potentially broken sequence chain. The first full 511-contract run must pass its coverage and freshness gates before the incremental pipeline can be considered operationally accepted.
+
+
+## Incremental capture diagnostics and storage
+
+Production scheduled capture stores compressed protocol/control events, paired observations, SHA-256 checkpoint manifests and per-symbol status. It does not retain every raw WebSocket frame by default, keeping routine run artifacts compact. For a short diagnostic run, pass --record-raw-frames to the CLI or set the record-raw-frames workflow_dispatch input to true; full wire-frame capture should be used sparingly because it can produce very large artifacts.
