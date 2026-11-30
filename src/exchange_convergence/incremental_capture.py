@@ -188,6 +188,7 @@ async def _bitget_shard(
 ) -> None:
     loop = asyncio.get_running_loop()
     for attempt in range(max_reconnects + 1):
+        heartbeat_task: asyncio.Task[None] | None = None
         try:
             async with connect(
                 BITGET_WS_URL,
@@ -203,16 +204,23 @@ async def _bitget_shard(
                     for symbol in symbols
                 ]
                 await websocket.send(json.dumps({"op": "subscribe", "args": args}))
-                next_ping = loop.time() + 25
                 last_pong = loop.time()
+
+                async def heartbeat() -> None:
+                    while True:
+                        await asyncio.sleep(25)
+                        await websocket.send("ping")
+                        if loop.time() - last_pong > 75:
+                            raise RuntimeError("bitget_text_pong_timeout")
+
+                heartbeat_task = asyncio.create_task(heartbeat())
                 while loop.time() < deadline:
-                    timeout = min(1.0, max(0.05, next_ping - loop.time()))
+                    if heartbeat_task.done():
+                        await heartbeat_task
+                        raise RuntimeError("bitget_heartbeat_task_stopped")
                     try:
-                        message = await asyncio.wait_for(websocket.recv(), timeout=timeout)
+                        message = await asyncio.wait_for(websocket.recv(), timeout=1.0)
                     except TimeoutError:
-                        if loop.time() >= next_ping:
-                            await websocket.send("ping")
-                            next_ping = loop.time() + 25
                         if loop.time() - last_pong > 75:
                             raise RuntimeError("bitget_text_pong_timeout")
                         continue
