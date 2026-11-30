@@ -37,15 +37,16 @@ A contract remains in the source inventory even when paused, offline, delivery-o
 
 ## Incremental order-book reconstruction protocol — verified 2026-11-30
 
-The current production capture path is still snapshot-only: Bitget Classic v2 `books15` and MEXC `sub.depth.full`. These streams are suitable for the verified screening capture above, but they do not produce a sequence-verified persistent local book. The following documented incremental protocols are the basis for the next implementation; do not mix fields from different Bitget API generations.
+The current production capture path is still snapshot-only: Bitget Classic v2 `books15` and MEXC `sub.depth.full`. These streams are suitable for the verified screening capture above, but they do not produce a sequence-verified persistent local book. The incremental implementation must use Bitget UTA v3 `books` with `seq/pseq`, separately from the Classic v2 collector, and MEXC `sub.depth` with strict `version` continuity.
 
-### Bitget Classic v2 (the repository's current gateway)
+### Bitget: keep Classic v2 and UTA v3 as separate protocols
 
-- The official Classic v2 futures WebSocket documentation describes `books` as a full-depth channel: the first push is a complete snapshot and subsequent pushes are incremental updates. The documented `books` channel returns up to 200 levels per side; `books15` is a repeated 15-level snapshot channel.
-- Merge each update by price. A changed quantity replaces the previous quantity at that price; quantity zero removes the level; an unknown price is inserted in sorted order.
-- Classic v2 documents a CRC32 checksum over the top 25 bid and ask levels, interleaved bid1, ask1, bid2, ask2, etc. The checksum string uses the original price and quantity text representation. Preserve raw decimal strings until checksum verification; do not normalize values such as `0.5000` to `0.5` before computing it.
-- A checksum mismatch must invalidate the local book. It must not be used for paired observations or simulated execution until a fresh valid snapshot and subsequent updates restore integrity.
-- The newer UTA WebSocket documentation describes a different `topic` subscription format and `seq/pseq` fields. The current collector uses Classic v2 `channel/instId` subscriptions; do not assume UTA `seq/pseq` semantics apply to the Classic v2 stream without an explicit migration and live protocol validation.
+- The existing repository collector uses the Classic v2 public socket `wss://ws.bitget.com/v2/ws/public` with `instType=USDT-FUTURES`, `channel=books15` and `instId`. The documented Classic v2 depth channel used by the current collector is a repeated 15-level snapshot; its successful 511-symbol capture does not establish incremental reconstruction.
+- The recommended incremental feed is the current UTA v3 public depth channel on the same public WebSocket domain, using `instType=usdt-futures`, `topic=books` and `symbol`. Its first push is a full snapshot and subsequent pushes are incremental updates. Do not mix the UTA `topic/symbol` message schema with the Classic `channel/instId` schema.
+- UTA v3 depth frames contain `seq` and `pseq`. The snapshot's `seq` must lie within the inclusive `[pseq, seq]` range of the first incremental update received after it. Thereafter, the previous update's `seq` must equal the next update's `pseq`, and `seq` must increase. A mismatch, reset, reconnect or uncertain ordering invalidates the book and requires a fresh WebSocket snapshot.
+- Bitget removed the depth `checksum` field from UTA `books`/related channels on 2026-05-19. The current UTA integrity mechanism is sequence continuity, not CRC32. Do not apply an older CRC32 implementation to the current UTA stream.
+- Do not seed a UTA sequence-verified book from an unrelated Classic v2 REST snapshot unless Bitget documents a shared sequence domain. Initialize from the UTA WebSocket snapshot itself; after reconnect, resubscribe and wait for a fresh snapshot before publication.
+- The current implementation keeps the existing Classic v2 snapshot collector intact. A separate UTA v3 incremental adapter and live canary are required before rollout.
 
 ### MEXC futures
 
@@ -58,7 +59,7 @@ The current production capture path is still snapshot-only: Bitget Classic v2 `b
 
 - Maintain independent local-book state and integrity status for every venue/symbol pair. Never compare sequence or version numbers across exchanges.
 - A paired book is publishable only when both venue books are independently initialized, integrity-verified, uncrossed, fresh under the selected screening or execution policy, and timestamp-compatible.
-- On any gap, checksum failure, reconnect, or invalid update, invalidate only the affected venue/symbol book, retain the raw event and reason, and suppress paired observations until recovery. Do not silently fall back to a last-known book for execution.
+- On any gap, sequence/version failure, reconnect, or invalid update, invalidate only the affected venue/symbol book, retain the raw event and reason, and suppress paired observations until recovery. Do not silently fall back to a last-known book for execution.
 - Preserve the existing separation: 120-second age / 60-second skew is screening-only; 15-second age / 10-second corrected skew remains the stricter initial execution gate.
 
 Official protocol references:
@@ -151,15 +152,15 @@ The repository now contains a pure, deterministic state machine in `src/exchange
 - Invalidation clears all local levels. No stale book can be returned by the publication method.
 - MEXC contract-count quantities are converted to base units only when producing the normalized immutable `OrderBook`; native raw quantities remain the state-machine input.
 
-The tests cover snapshot initialization, raw-text checksum handling, checksum mismatch, absolute replacement, zero deletion, missing checksum, MEXC version gaps, quantity normalization, malformed/crossed snapshots and recovery by a new snapshot. GitHub Actions test run [46521231222](https://github.com/takenthatusernameis-collab/EXCHANGE-CONVERGENCE/actions/runs/46521231222) passed on commit `1e44c71`.
+The tests cover snapshot initialization, Bitget first-update bridging and subsequent sequence continuity, sequence gaps, absolute replacement, zero deletion, MEXC version gaps, quantity normalization, malformed/crossed snapshots and recovery by a new snapshot. GitHub Actions test run [46521231222](https://github.com/takenthatusernameis-collab/EXCHANGE-CONVERGENCE/actions/runs/46521231222) passed on commit `1e44c71`.
 
 ### Refined next implementation sequence
 
 1. **Protocol-boundary adapters:** add strict parsers for Bitget Classic v2 `books` snapshot/update frames and MEXC `push.depth` frames. Preserve raw decimal text, timestamps, checksum/version and native quantities. Treat subscription errors, unexpected channel names and malformed payloads as explicit failures.
 2. **Bitget live canary before broad rollout:** validate the current `wss://ws.bitget.com/v2/ws/public` endpoint, its Classic v2 `instType/channel/instId` subscription values, `books` snapshot/update actions and checksum payload against a small public-symbol canary. Do not copy the newer UTA `topic/seq/pseq` schema into the current Classic adapter. The existing `books15` success does not by itself prove the `books` incremental channel uses identical subscription metadata.
 3. **MEXC snapshot synchronization:** subscribe to `sub.depth`, start buffering incoming versioned events, fetch a REST depth snapshot, initialize from its version, discard buffered events at or below that version, and replay only a contiguous chain. If the buffer does not bridge exactly, use recent `depth_commits` only if their ordering and merge semantics can be proven; otherwise fetch a fresh full snapshot and restart the buffer. Do not assume a REST snapshot and WebSocket stream are atomically synchronized.
-4. **Per-symbol recovery controller:** invalidate immediately on disconnect, parse error, checksum mismatch, version gap, crossed book or stale state. Reconnect and reinitialize each affected symbol; never publish during recovery. Preserve raw frames and reason codes.
-5. **Durable journal and restart behavior:** append raw events and state transitions with receive timestamps, exchange timestamps, versions/checksums and recovery reasons. Checkpoints must include schema/version metadata and a digest. On restart, revalidate checkpoint integrity and resume only if continuity can be established; otherwise obtain a new snapshot. A journal is not proof of continuity if events were dropped before durable append.
+4. **Per-symbol recovery controller:** invalidate immediately on disconnect, parse error, sequence/version gap, crossed book or stale state. Reconnect and reinitialize each affected symbol; never publish during recovery. Preserve raw frames and reason codes.
+5. **Durable journal and restart behavior:** append raw events and state transitions with receive timestamps, exchange timestamps, versions/sequences and recovery reasons. Checkpoints must include schema/version metadata and a digest. On restart, revalidate checkpoint integrity and resume only if continuity can be established; otherwise obtain a new snapshot. A journal is not proof of continuity if events were dropped before durable append.
 6. **Canary-to-universe rollout:** test one symbol, then a small diverse batch, then the full 511-contract intersection. Report per-venue/per-symbol initialized time, valid-update counts, checksum/version failures, reconnects, recovery duration, stale time, missing coverage and publication suppression.
 7. **Independent BBO cross-check:** compare reconstructed best bid/ask with the separate ticker feed using aligned timestamps and explicit tolerances. Count missing, stale, crossed and discrepant frames; do not silently repair either source. Investigate discrepancies before marking a symbol validated.
 8. **Long-duration observation:** only after integrity and coverage gates pass, run repeated low-frequency paired observations for multiple days. Track capture gaps and coverage by symbol, venue and hour. Keep the 120s/60s screening limits separate from 15s/10s execution freshness requirements.
