@@ -10,7 +10,7 @@
 - One-minute paired screening observations with 120-second book-age and 60-second source-skew tolerances; failed observations remain flagged.
 - MEXC contract-count to base-asset quantity normalization.
 - Fail-closed cumulative round-trip profitability gate with explicit entry/exit fees, mid-relative VWAP shortfall, signed funding, transfer fees, capital opportunity cost, execution delay, capital lockup, cancel/replace costs, legging risk, emergency-exit reserve, model-uncertainty reserve and other costs.
-- The gate enforces 15-second local book-receipt age and 10-second clock-corrected source-timestamp skew before approval. Expected net profit must strictly exceed the configured hurdle.
+- The gate requires an out-of-sample-validated probability-weighted forecast with model/holdout IDs, calibration observation count, profitable and adverse scenarios, and scenario probabilities summing to one. It enforces 15-second local book-receipt age and 10-second clock-corrected source-timestamp skew. Expected net profit must strictly exceed the configured hurdle.
 - Unit tests cover fill-side slippage, two-leg fee accounting, funding direction, friction coverage, equality rejection, stale books and excessive timestamp skew.
 - GitHub Actions workflows for tests, full-universe inventory audit, BBO capture and depth capture.
 
@@ -33,12 +33,12 @@
 - Persistent incremental order-book reconstruction with sequence/version continuity, snapshot recovery and reconnect-gap detection.
 - Empirically calibrated liquidity, turnover, target-notional depth and fee assumptions.
 - Historical universe membership for expired/delisted instruments.
-- Probability-calibrated convergence/adverse-divergence event studies across 1h, 4h, 12h, 24h, 3d and 7d.
+- The actual convergence forecast/event-study model and evidence required to generate validated forecasts across 1h, 4h, 12h, 24h, 3d and 7d.
 - Funding ledger, sequential-leg execution simulation, legging-risk model and simulated capital-transfer state machine.
 - Historical backtest with independent chronological holdout, restart-safe paper ledger and equity/drawdown reports.
 
 ## Critical limitation
-The new profitability gate is a tested authorization primitive, not yet integrated into a complete paper portfolio or event-driven simulator. No profitability claim is established. The current depth collector stores repeated full-depth snapshots and does not reconstruct a sequence-verified persistent book.
+The new profitability gate is a tested authorization primitive, not yet integrated into a complete paper portfolio or event-driven simulator. No validated forecast model currently exists, so no opportunity can yet be authorized through a production research workflow. No profitability claim is established. The current depth collector stores repeated full-depth snapshots and does not reconstruct a sequence-verified persistent book.
 
 ## Safety boundary
 Public unauthenticated market-data endpoints only. No trading credentials, private endpoints, real orders, deposits, withdrawals or external bot control are implemented.
