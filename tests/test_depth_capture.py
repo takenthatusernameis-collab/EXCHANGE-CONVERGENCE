@@ -327,4 +327,7 @@ def test_mexc_depth_subscription_ack_is_counted_without_symbol(tmp_path):
 
     assert summary["mexc_subscription_ack_frames"] == 1
     assert summary["mexc_observed_depth_symbols"] == []
+    assert summary["bitget_no_depth_snapshot_symbols"] == ["BTC"]
+    assert summary["mexc_no_depth_snapshot_symbols"] == ["BTC"]
+    assert summary["no_paired_depth_snapshot_symbols"] == ["BTC"]
     assert summary["selected_pair_count"] == 1
