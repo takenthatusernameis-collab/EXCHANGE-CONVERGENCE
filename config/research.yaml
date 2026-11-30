@@ -26,6 +26,13 @@ eligibility:
   max_cross_venue_timestamp_skew_ms: 500
   min_depth_notional_usdt_per_venue: null # Must scale with target trade size.
 
+audit:
+  depth_sample_size: 50 # Diagnostic sample only; not a universe or eligibility filter.
+  max_ticker_skew_ms: 1500
+  max_book_age_ms: 1500
+  max_book_skew_ms: 1500
+  artifact_retention_days: 30
+
 signals:
   signed_spread: "100 * ln(bitget_mid / mexc_mid)"
   compare: [absolute_log_spread, rolling_zscore, historical_percentile]
