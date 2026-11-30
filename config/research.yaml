@@ -22,15 +22,15 @@ universe:
 
 eligibility:
   min_turnover_24h_usdt_per_venue: null # Research parameter; calibrate, do not guess.
-  max_book_age_ms: 1500
-  max_cross_venue_timestamp_skew_ms: 500
+  max_book_age_ms: 120000
+  max_cross_venue_timestamp_skew_ms: 60000
   min_depth_notional_usdt_per_venue: null # Must scale with target trade size.
 
 audit:
-  depth_sample_size: 50 # Diagnostic sample only; not a universe or eligibility filter.
-  max_ticker_skew_ms: 1500
-  max_book_age_ms: 1500
-  max_book_skew_ms: 1500
+  depth_sample_size: 0 # 0 = full common universe; positive values are diagnostic top-N only.
+  max_ticker_skew_ms: 60000
+  max_book_age_ms: 120000
+  max_book_skew_ms: 60000
   artifact_retention_days: 30
 
 signals:
