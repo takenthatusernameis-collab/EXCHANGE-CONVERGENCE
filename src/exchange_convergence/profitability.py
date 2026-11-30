@@ -11,7 +11,7 @@ from decimal import Decimal
 from collections.abc import Sequence
 
 from .execution import BookFill
-from .models import OrderBook, OrderSide, ZERO
+from .models import Exchange, OrderBook, OrderSide, ZERO
 
 
 @dataclass(frozen=True, slots=True)
@@ -145,6 +145,11 @@ def build_trade_friction(
     """
     if len(entry_fills) != 2 or len(exit_fills) != 2:
         raise ValueError("exactly two entry fills and two exit fills are required")
+    for leg_index, (entry, exit_fill) in enumerate(zip(entry_fills, exit_fills, strict=True)):
+        if entry.fill.quantity_base != exit_fill.fill.quantity_base:
+            raise ValueError(
+                f"entry and exit base quantities must match for leg {leg_index}"
+            )
 
     entry_fees = sum(
         (item.fill.notional_usdt * item.fee_rate for item in entry_fills), ZERO
@@ -238,8 +243,8 @@ def require_profitable_pair_trade(
     expected_gross_pnl_usdt: Decimal,
     frictions: TradeFriction,
     minimum_net_profit_usdt: Decimal,
-    bitget_clock_offset_ms: int = 0,
-    mexc_clock_offset_ms: int = 0,
+    bitget_clock_offset_ms: int,
+    mexc_clock_offset_ms: int,
     max_book_age_ms: int = 15_000,
     max_pair_timestamp_skew_ms: int = 10_000,
 ) -> ProfitabilityDecision:
@@ -251,6 +256,10 @@ def require_profitable_pair_trade(
     """
     if now_ms <= 0 or max_book_age_ms < 0 or max_pair_timestamp_skew_ms < 0:
         raise ValueError("execution clock and freshness limits must be valid")
+    if bitget_book.exchange is not Exchange.BITGET:
+        raise ValueError("bitget_book must contain a Bitget order book")
+    if mexc_book.exchange is not Exchange.MEXC:
+        raise ValueError("mexc_book must contain a MEXC order book")
     for label, book in (("Bitget", bitget_book), ("MEXC", mexc_book)):
         book.validate(max_age_ms=max_book_age_ms)
         receipt_age_ms = now_ms - book.received_timestamp_ms
