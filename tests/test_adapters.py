@@ -234,3 +234,66 @@ def test_mexc_contract_parser_requires_nonzero_contract_size():
     payload["data"][0]["contractSize"] = "0"
     with pytest.raises(ValueError):
         parse_mexc_contracts(payload)
+
+
+def test_mexc_ticker_parser_quarantines_missing_best_bid_without_aborting():
+    issues: list[dict[str, str]] = []
+    payload = {
+        "success": True,
+        "code": 0,
+        "data": [
+            {
+                "symbol": "BTC_USDT",
+                "lastPrice": 100.5,
+                "bid1": 100,
+                "ask1": 101,
+                "amount24": 1234,
+                "timestamp": 1700000000000,
+            },
+            {
+                "symbol": "PAUSED_USDT",
+                "lastPrice": 1,
+                "ask1": 1.01,
+                "amount24": 10,
+                "timestamp": 1700000000000,
+            },
+        ],
+    }
+    tickers = parse_mexc_tickers(
+        payload, received_timestamp_ms=1700000000050, issues=issues
+    )
+    assert set(tickers) == {"BTC_USDT"}
+    assert len(issues) == 1
+    assert issues[0]["symbol"] == "PAUSED_USDT"
+    assert "bid1" in issues[0]["error"]
+    assert "bid1" not in issues[0]["available_fields"]
+
+
+def test_bitget_ticker_parser_quarantines_invalid_spread():
+    issues: list[dict[str, str]] = []
+    payload = {
+        "code": "00000",
+        "data": [
+            {
+                "symbol": "BTCUSDT",
+                "bidPr": "100",
+                "askPr": "101",
+                "quoteVolume": "1000",
+                "ts": "1700000000000",
+            },
+            {
+                "symbol": "LOCKEDUSDT",
+                "bidPr": "100",
+                "askPr": "100",
+                "quoteVolume": "1000",
+                "ts": "1700000000000",
+            },
+        ],
+    }
+    tickers = parse_bitget_tickers(
+        payload, received_timestamp_ms=1700000000050, issues=issues
+    )
+    assert set(tickers) == {"BTCUSDT"}
+    assert len(issues) == 1
+    assert issues[0]["symbol"] == "LOCKEDUSDT"
+    assert "invalid best bid/ask" in issues[0]["error"]
