@@ -23,10 +23,10 @@
 - Usable paired ticker rows: **511/511**. Median source skew: **1,732 ms**; median local receipt skew: **611 ms**.
 
 ## Verified full-universe capture runs
-- **Depth run 46507098451**, commit `de2671d`: all **511/511** common contracts selected; all 511 observed on Bitget and MEXC; 468,854 Bitget and 76,404 MEXC depth snapshots; **2,044** paired observations, **2,043** passing screening quality. Median book ages: Bitget 1,924 ms, MEXC 2,041 ms; median source skew 1,301 ms.
-- **BBO run 46508167424**, commit `b3eb238`: all **511/511** common contracts selected and paired; **2,555** paired observations, all 2,555 passing screening quality. Median quote ages: Bitget 100 ms, MEXC 1,872 ms; median clock-corrected source skew 2,870 ms.
-- An earlier depth attempt failed because the MEXC heartbeat was not sent during the 56-second subscription warm-up. The collector was corrected to ping every 15 seconds; the full-universe run above verifies that the correction works.
-- These short capture windows prove connectivity and coverage, not persistent local-book reconstruction, realistic historical fills or profitability.
+- **Depth run 46507098451**, commit `de2671d`: all **511/511** common contracts selected; all 511 observed on both venues; 468,854 Bitget and 76,404 MEXC full-depth snapshots; **2,044** paired observations (four per contract), **2,043 passing (99.95%)**. The sole failed observation was correctly flagged for 74.0-second source skew on CLANKER, above the 60-second screen tolerance; it was not silently discarded. Median book ages: Bitget 1,924 ms, MEXC 2,041 ms; median source skew 1,301 ms. MEXC emitted 511 connection-level subscription acknowledgements, zero subscription-error frames and two transient connection errors; all 511 symbols still produced depth snapshots on both venues.
+- **BBO run 46508167424**, commit `b3eb238`: all **511/511** common contracts selected and paired; **2,555** paired observations (five per contract), all 2,555 passing screening quality. Median quote ages: Bitget 100 ms, MEXC 1,872 ms; median clock-corrected source skew 2,870 ms; median receive skew 433 ms. Two crossed BTC ticker frames from MEXC were rejected by the parser; BTC still had valid observations and remained in the 511-symbol paired set.
+- An earlier depth attempt failed because the MEXC heartbeat was not sent during the 56-second subscription warm-up. The collector was corrected to ping every 15 seconds; the successful full-universe run above verifies the correction.
+- These short capture windows prove connectivity and screening coverage, not persistent local-book reconstruction, realistic historical fills or profitability.
 
 ## Not yet completed
 - Paper exit/close events, realized PnL/funding reconciliation and capital-transfer state transitions; the current ledger safely books authorized entries but does not yet close or recycle positions.
