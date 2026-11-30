@@ -16,6 +16,7 @@ from exchange_convergence.incremental_capture import (
 )
 from exchange_convergence.models import Exchange
 from exchange_convergence.orderbook import IncrementalOrderBook
+from exchange_convergence.stream_capture import ClockCalibration
 
 
 def _valid_books(now: int):
@@ -92,3 +93,29 @@ def test_gzip_event_log_is_readable_jsonl(tmp_path):
 def test_capture_rejects_out_of_bounds_duration_before_network(tmp_path):
     with pytest.raises(ValueError, match="duration_seconds"):
         asyncio.run(run_capture(tmp_path, duration_seconds=30))
+
+
+
+def test_pair_skew_uses_venue_clock_calibration_offsets():
+    now = 1_800_000_000_000
+    bitget, mexc = _valid_books(now)
+    bitget_clock = ClockCalibration(
+        exchange=Exchange.BITGET,
+        server_time_ms=now - 5_000,
+        local_before_ms=now,
+        local_after_ms=now,
+    )
+    mexc_clock = ClockCalibration(
+        exchange=Exchange.MEXC,
+        server_time_ms=now - 100,
+        local_before_ms=now,
+        local_after_ms=now,
+    )
+    row, passed = _book_flags(
+        bitget, mexc, now,
+        bitget_clock=bitget_clock,
+        mexc_clock=mexc_clock,
+    )
+    assert passed
+    assert row["source_timestamp_skew_ms"] == 5_000
+    assert row["clock_calibration_uncertainty_ms"] == 0
