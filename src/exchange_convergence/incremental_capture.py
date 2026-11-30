@@ -364,7 +364,8 @@ async def _mexc_shard(
     for attempt in range(max_reconnects + 1):
         reader_task: asyncio.Task[None] | None = None
         heartbeat_task: asyncio.Task[None] | None = None
-        queue: asyncio.Queue[BookFrame] = asyncio.Queue(maxsize=100_000)
+        consumer_task: asyncio.Task[None] | None = None
+        queue: asyncio.Queue[tuple[str, Any]] = asyncio.Queue(maxsize=100_000)
         try:
             async with connect(
                 MEXC_WS_URL,
@@ -450,7 +451,7 @@ async def _mexc_shard(
                             if frame.symbol not in books:
                                 raise RuntimeError(f"mexc_unexpected_symbol:{frame.symbol}")
                             try:
-                                queue.put_nowait(frame)
+                                queue.put_nowait(("frame", frame))
                             except asyncio.QueueFull as exc:
                                 metrics["queue_overflows"] = metrics.get("queue_overflows", 0) + 1
                                 raise RuntimeError("mexc_depth_event_queue_overflow") from exc
@@ -475,9 +476,9 @@ async def _mexc_shard(
 
                 reader_task = asyncio.create_task(reader())
                 heartbeat_task = asyncio.create_task(heartbeat())
-                # Subscribe and snapshot one symbol at a time. This keeps the
-                # pre-snapshot delta buffer bounded while allowing already
-                # initialized symbols to continue being applied during REST I/O.
+                # A dedicated consumer continuously reconciles updates while
+                # REST snapshots are fetched. Snapshot-ready markers share the
+                # same FIFO queue as websocket frames, preserving arrival order.
                 snapshot_versions: dict[str, int | None] = {}
                 pending_frames: dict[str, list[BookFrame]] = {}
 
@@ -562,29 +563,71 @@ async def _mexc_shard(
                     frame.apply_to(book)
                     metrics["updates"] += 1
 
-                async def consume_frame(frame: BookFrame) -> None:
-                    if not _buffer_mexc_frame_until_snapshot(
-                        frame, snapshot_versions, pending_frames
-                    ):
-                        metrics["max_pending_frames"] = max(
-                            metrics.get("max_pending_frames", 0),
-                            sum(len(items) for items in pending_frames.values()),
-                        )
-                        return
-                    await apply_frame(frame)
+                async def consumer() -> None:
+                    while True:
+                        event_type, payload = await queue.get()
+                        if event_type == "stop":
+                            return
+                        if event_type == "snapshot":
+                            symbol, frame, raw_payload, received = payload
+                            frame.apply_to(books[symbol])
+                            if frame.version is None:
+                                raise RuntimeError(f"mexc_snapshot_missing_version:{symbol}")
+                            snapshot_versions[symbol] = frame.version
+                            raw.write({
+                                "exchange": "mexc",
+                                "shard": shard_id,
+                                "symbol": symbol,
+                                "event": "rest_snapshot",
+                                "received_timestamp_ms": received,
+                                "snapshot_version": frame.version,
+                                "snapshot_exchange_timestamp_ms": frame.timestamp_ms,
+                                "raw_payload": raw_payload,
+                            })
+                            metrics["snapshots"] += 1
+                            metrics["symbols_with_snapshot"].add(symbol)
+                            for buffered in pending_frames.pop(symbol, []):
+                                await apply_frame(buffered)
+                            continue
+                        if event_type == "snapshot_failed":
+                            symbol, reason = payload
+                            snapshot_versions[symbol] = None
+                            books[symbol].invalidate(reason)
+                            pending_frames.pop(symbol, None)
+                            metrics["snapshot_failures"] += 1
+                            raw.write({
+                                "exchange": "mexc",
+                                "shard": shard_id,
+                                "symbol": symbol,
+                                "event": "snapshot_failure",
+                                "error": reason,
+                                "timestamp_ms": _now_ms(),
+                            })
+                            continue
+                        if event_type != "frame":
+                            raise RuntimeError(f"unknown_mexc_queue_event:{event_type}")
+                        frame = payload
+                        if not _buffer_mexc_frame_until_snapshot(
+                            frame, snapshot_versions, pending_frames
+                        ):
+                            metrics["max_pending_frames"] = max(
+                                metrics.get("max_pending_frames", 0),
+                                sum(len(items) for items in pending_frames.values()),
+                            )
+                            continue
+                        await apply_frame(frame)
 
-                async def drain_queue(max_items: int = 2_000) -> int:
-                    # Bound each drain so a continuously active stream cannot
-                    # starve the next REST snapshot or the outer observation loop.
-                    processed = 0
-                    while not queue.empty() and processed < max_items:
-                        await consume_frame(queue.get_nowait())
-                        processed += 1
-                    return processed
+                consumer_task = asyncio.create_task(consumer())
 
                 for symbol in symbols:
                     if loop.time() >= deadline:
                         break
+                    if consumer_task.done():
+                        await consumer_task
+                        raise RuntimeError("mexc_book_consumer_stopped_during_initialization")
+                    if reader_task.done():
+                        await reader_task
+                        raise RuntimeError("mexc_websocket_reader_stopped_during_initialization")
                     async with subscribe_lock:
                         await websocket.send(json.dumps({
                             "method": "sub.depth",
@@ -600,46 +643,12 @@ async def _mexc_shard(
                         frame = parse_mexc_rest_depth_snapshot(
                             payload, expected_symbol=symbol, received_timestamp_ms=received
                         )
-                        frame.apply_to(books[symbol])
-                        if frame.version is None:
-                            raise RuntimeError(f"mexc_snapshot_missing_version:{symbol}")
-                        snapshot_versions[symbol] = frame.version
-                        raw.write({
-                            "exchange": "mexc",
-                            "shard": shard_id,
-                            "symbol": symbol,
-                            "event": "rest_snapshot",
-                            "received_timestamp_ms": received,
-                            "snapshot_version": frame.version,
-                            "snapshot_exchange_timestamp_ms": frame.timestamp_ms,
-                            "raw_payload": payload,
-                        })
-                        metrics["snapshots"] += 1
-                        metrics["symbols_with_snapshot"].add(symbol)
-                        for buffered in pending_frames.pop(symbol, []):
-                            await apply_frame(buffered)
-                        await drain_queue()
+                        await queue.put(("snapshot", (symbol, frame, payload, received)))
                     except Exception as exc:
-                        snapshot_versions[symbol] = None
-                        books[symbol].invalidate(f"mexc_snapshot_failed:{type(exc).__name__}")
-                        metrics["snapshot_failures"] += 1
-                        raw.write({
-                            "exchange": "mexc",
-                            "shard": shard_id,
-                            "symbol": symbol,
-                            "event": "snapshot_failure",
-                            "error": f"{type(exc).__name__}: {exc}",
-                            "timestamp_ms": _now_ms(),
-                        })
-                        await drain_queue()
-
-                await drain_queue()
-                if reader_task.done():
-                    await reader_task
-                    raise RuntimeError("mexc_websocket_reader_stopped_during_snapshot_initialization")
-                if heartbeat_task.done():
-                    await heartbeat_task
-                    raise RuntimeError("mexc_heartbeat_stopped_during_snapshot_initialization")
+                        await queue.put((
+                            "snapshot_failed",
+                            (symbol, f"{type(exc).__name__}: {exc}"),
+                        ))
 
                 while loop.time() < deadline:
                     if reader_task.done():
@@ -648,11 +657,20 @@ async def _mexc_shard(
                     if heartbeat_task is not None and heartbeat_task.done():
                         await heartbeat_task
                         raise RuntimeError("mexc_heartbeat_task_stopped")
-                    try:
-                        frame = await asyncio.wait_for(queue.get(), timeout=0.5)
-                    except TimeoutError:
-                        continue
-                    await apply_frame(frame)
+                    if consumer_task.done():
+                        await consumer_task
+                        raise RuntimeError("mexc_book_consumer_stopped")
+                    await asyncio.sleep(0.5)
+
+                if reader_task.done():
+                    await reader_task
+                    raise RuntimeError("mexc_websocket_reader_stopped_at_deadline")
+                if heartbeat_task.done():
+                    await heartbeat_task
+                    raise RuntimeError("mexc_heartbeat_task_stopped_at_deadline")
+                if consumer_task.done():
+                    await consumer_task
+                    raise RuntimeError("mexc_book_consumer_stopped_at_deadline")
                 reader_task.cancel()
                 await asyncio.gather(reader_task, return_exceptions=True)
                 reader_task = None
@@ -660,6 +678,9 @@ async def _mexc_shard(
                     heartbeat_task.cancel()
                     await asyncio.gather(heartbeat_task, return_exceptions=True)
                     heartbeat_task = None
+                await queue.put(("stop", None))
+                await consumer_task
+                consumer_task = None
             metrics["shard_completed"] = True
             return
         except asyncio.CancelledError:
@@ -669,6 +690,9 @@ async def _mexc_shard(
             if heartbeat_task is not None:
                 heartbeat_task.cancel()
                 await asyncio.gather(heartbeat_task, return_exceptions=True)
+            if consumer_task is not None:
+                consumer_task.cancel()
+                await asyncio.gather(consumer_task, return_exceptions=True)
             raise
         except Exception as exc:
             if reader_task is not None:
@@ -677,6 +701,9 @@ async def _mexc_shard(
             if heartbeat_task is not None:
                 heartbeat_task.cancel()
                 await asyncio.gather(heartbeat_task, return_exceptions=True)
+            if consumer_task is not None:
+                consumer_task.cancel()
+                await asyncio.gather(consumer_task, return_exceptions=True)
             metrics["reconnects"] += 1
             raw.write({
                 "exchange": "mexc",
