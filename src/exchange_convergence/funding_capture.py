@@ -138,12 +138,19 @@ def capture(output_dir: Path, *, state_dir: Path | None = None, limit: int = 100
         for row in all_records:
             output.write(json.dumps(row, sort_keys=True, separators=(",", ":")) + "\n")
 
+    complete_for_all_pairs = (
+        bool(universe.common)
+        and not errors
+        and counts["pairs_completed"] == len(universe.common)
+    )
     summary = {
-        "schema_version": 2, "captured_at_utc": captured_at,
+        "schema_version": 2,
+        "status": "complete" if complete_for_all_pairs else "partial",
+        "captured_at_utc": captured_at,
         "common_universe_count": len(universe.common), "worker_count": workers,
         "counts": counts, "errors_count": len(errors), "errors_sample": errors[:100],
         "funding_observations_path": output_path.name,
-        "complete_for_all_pairs": bool(universe.common) and not errors and counts["pairs_completed"] == len(universe.common),
+        "complete_for_all_pairs": complete_for_all_pairs,
         "current_funding_records_included": True, "zero_funding_assumed": False,
         "paper_entry_authorized": False,
         "limitations": [
