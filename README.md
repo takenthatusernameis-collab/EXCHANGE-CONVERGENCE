@@ -29,7 +29,7 @@ A `NO_TRADE` result is a valid operating outcome. The system must not weaken a g
 flowchart TD
     A[Common USDT perpetual universe] --> B[Public REST and WebSocket capture]
     B --> C[Paired depth and data-quality screening]
-    C --> D[Matched 120-day daily-basis history]
+    C --> D[Matched 180-day daily-basis history]
     D --> E[Chronological walk-forward forecast]
     C --> F[Fresh executable-book cost model]
     E --> G[Candidate net-value and risk gates]
@@ -58,7 +58,7 @@ A candidate forecast is not authorized merely because its spread is large or its
 
 The execution model walks current venue-specific depth, applies the effective taker-fee schedule, accounts for funding, estimates slippage/impact and legging risk, and checks venue-specific margin exposure. It simulates sequential and partial fills, failure handling, emergency hedging/unwind, exits and switching. Paper-ledger writes are idempotent and persisted across workflow runs.
 
-The full per-run capture is archived separately. The persistent live feature cache is compacted to the latest quality-passed observation per asset per UTC hour for 16 days; a separate one-minute execution-risk tape is retained for eight hours. The long-horizon forecast history is stored separately in the 120-day daily-basis ledger.
+The full per-run capture is archived separately. The persistent live feature cache is compacted to the latest quality-passed observation per asset per UTC hour for 16 days; a separate one-minute execution-risk tape is retained for eight hours. The long-horizon forecast history is stored separately in the 180-day daily-basis ledger.
 
 ## MEXC API compatibility
 
