@@ -246,7 +246,10 @@ jobs:
           if [[ -f "${GITHUB_WORKSPACE}/paper-state/background_event_study.json" ]]; then
             cp "${GITHUB_WORKSPACE}/paper-state/background_event_study.json" .
           fi
-          git add portfolio_state.json paper_cycle_events.jsonl paper_positions.jsonl latest_cycle_report.json research_observations.jsonl background_event_study.json walk_forward_forecast.json
+          git add portfolio_state.json paper_cycle_events.jsonl paper_positions.jsonl latest_cycle_report.json
+          for file in research_observations.jsonl background_event_study.json walk_forward_forecast.json; do
+            if [[ -f "$file" ]]; then git add "$file"; fi
+          done
           if git diff --cached --quiet; then
             echo "Paper state is unchanged; no persistence commit required."
           else
