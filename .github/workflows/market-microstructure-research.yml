@@ -1,0 +1,113 @@
+name: "🧰 MARKET MICROSTRUCTURE — BACKGROUND RESEARCH"
+run-name: "🧰 Funding + executable depth • ${{ github.event_name }} • ${{ github.run_number }}"
+
+on:
+  schedule:
+    - cron: "31 * * * *"
+  workflow_run:
+    workflows: ["🚦 LIVE PAPER SIMULATION — ACTION RUNNER"]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: exchange-convergence-background-research
+  cancel-in-progress: false
+
+jobs:
+  collect-and-analyze:
+    name: "Full-universe depth → fees → funding → execution friction"
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - name: Check out strategy code
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install research environment
+        run: python -m pip install -e .
+
+      - name: Restore accumulated public funding research
+        run: |
+          set -euo pipefail
+          mkdir -p research-state
+          if git ls-remote --exit-code origin refs/heads/research-state >/dev/null 2>&1; then
+            git fetch origin research-state:refs/remotes/origin/research-state
+            git archive refs/remotes/origin/research-state | tar -x -C research-state
+          fi
+
+      - name: Capture full-universe paired multi-level depth and live contract fee metadata
+        run: |
+          python -m exchange_convergence.depth_capture \
+            --output-dir depth-capture-output \
+            --duration-seconds 120 \
+            --max-symbols 0 \
+            --observation-interval-seconds 60 \
+            --max-quote-age-ms 120000 \
+            --max-source-skew-ms 60000
+
+      - name: Capture public Bitget and MEXC funding history
+        run: |
+          python -m exchange_convergence.funding_capture \
+            --output-dir funding-capture-output \
+            --state-dir research-state \
+            --limit 100
+
+      - name: Calculate executable $10-per-leg immediate round-trip friction
+        run: |
+          python -m exchange_convergence.execution_research \
+            --capture-dir depth-capture-output \
+            --output execution-cost-report.json
+
+      - name: Persist research reports and funding history on dedicated branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cp execution-cost-report.json research-state/latest_execution_cost_report.json
+          cp depth-capture-output/summary.json research-state/latest_depth_capture_summary.json
+          cp funding-capture-output/funding_summary.json research-state/latest_funding_summary.json
+          cp depth-capture-output/paired_depth_observations.jsonl research-state/latest_paired_depth_observations.jsonl
+          rm -rf /tmp/exchange-convergence-research-state
+          git clone --quiet "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" /tmp/exchange-convergence-research-state
+          cd /tmp/exchange-convergence-research-state
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if git ls-remote --exit-code origin refs/heads/research-state >/dev/null 2>&1; then
+            git fetch --quiet origin research-state
+            git checkout -B research-state FETCH_HEAD
+          else
+            git checkout --orphan research-state
+            git rm -rf . >/dev/null 2>&1 || true
+          fi
+          cp "${GITHUB_WORKSPACE}/research-state/funding_observations.jsonl" .
+          cp "${GITHUB_WORKSPACE}/research-state/latest_execution_cost_report.json" .
+          cp "${GITHUB_WORKSPACE}/research-state/latest_depth_capture_summary.json" .
+          cp "${GITHUB_WORKSPACE}/research-state/latest_funding_summary.json" .
+          cp "${GITHUB_WORKSPACE}/research-state/latest_paired_depth_observations.jsonl" .
+          git add funding_observations.jsonl latest_execution_cost_report.json latest_depth_capture_summary.json latest_funding_summary.json latest_paired_depth_observations.jsonl
+          if git diff --cached --quiet; then
+            echo "Research branch is unchanged."
+          else
+            git commit -m "Update automated funding and execution research ${GITHUB_RUN_ID}"
+            git push origin research-state
+          fi
+
+      - name: Upload complete market microstructure evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: exchange-convergence-market-microstructure-${{ github.run_id }}
+          path: |
+            depth-capture-output/
+            funding-capture-output/
+            execution-cost-report.json
+            research-state/
+          if-no-files-found: warn
+          retention-days: 30
