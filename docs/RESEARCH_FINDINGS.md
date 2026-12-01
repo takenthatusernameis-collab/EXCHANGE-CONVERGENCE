@@ -253,3 +253,14 @@ The next implementation improves snapshot throughput without removing the global
 Routine raw WebSocket frames are no longer persisted by default. The production evidence set consists of protocol/control events, one-minute paired observations, per-minute hashed checkpoints, run metadata and per-symbol status. Full wire-frame journaling remains available with the explicit --record-raw-frames diagnostic option. This avoids creating roughly 95 MB of compressed raw wire logs per short run by default.
 
 The current live validation is run 46540741789 on commit b0ee0a4. Tests pass (117). The run must demonstrate all 511 MEXC snapshots, no terminal shard errors, 511 valid books at completion, and quality-passing paired coverage across all 511 contracts before acceptance.
+
+
+## Order-book hot-path and MEXC rate-limit optimization — 2026-12-01
+
+The eighth live attempt (run 46540741789) maintained Bitget 511/511 with 2.43 million updates and no reconnects. MEXC initialized 238 snapshots, ended with 186 valid books, applied 3.34 million updates, and encountered 64 code-510 REST rate-limit retries, six snapshot failures and six reconnects. Fourteen depth-commit recoveries applied 398 commits, but one gap could not be bridged because the returned 1,000-commit window no longer contained the required versions. The collector correctly invalidated that shard rather than publishing an uncertain book.
+
+The main CPU hot path was also identified: the order-book state machine sorted both full sides and recomputed max/min after every delta. It now caches best bid/ask, updates them incrementally, and trims only when a side exceeds the configured level cap. This reduces repeated work on the millions of incremental frames observed during a 10-minute run.
+
+MEXC REST request-start pacing is reduced to 0.25 seconds (4 requests/second) while retaining up to eight in-flight requests. Full raw WebSocket journaling is now correctly opt-in on both venues; production artifacts retain protocol/control events, one-minute paired observations, hashed book checkpoints and per-symbol status without the 100 MB raw frame log.
+
+The new source/test state has 121 passing tests. Live full-universe validation remains pending; the next run must confirm that lower CPU cost and lower REST request pressure prevent consumer lag, 510 responses and unrecoverable version gaps.
