@@ -32,7 +32,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: exchange-convergence-live-paper-action-runner-v2
+  group: exchange-convergence-live-paper-action-runner-v3
   cancel-in-progress: true
 
 jobs:
@@ -71,8 +71,9 @@ jobs:
           fi
 
       - name: Capture the full shared Bitget–MEXC perpetual universe
+        timeout-minutes: 15
         env:
-          DURATION_SECONDS: "${{ github.event_name == 'push' && '600' || inputs['duration-seconds'] || '600' }}"
+          DURATION_SECONDS: "${{ github.event_name == 'push' && '180' || inputs['duration-seconds'] || '600' }}"
           RECOVERY_GRACE_SECONDS: "${{ github.event_name == 'workflow_dispatch' && inputs['recovery-grace-seconds'] || '120' }}"
           RECORD_RAW_FRAMES: "${{ github.event_name == 'workflow_dispatch' && inputs['record-raw-frames'] || 'false' }}"
         run: |
@@ -97,6 +98,7 @@ jobs:
             --output-dir shadow-observation-output
 
       - name: Capture full-universe executable depth and venue fee metadata
+        timeout-minutes: 5
         id: depth
         if: always()
         run: |
@@ -116,6 +118,7 @@ jobs:
             --output execution-cost-report.json
 
       - name: Validate incremental book sequencing and gap recovery
+        timeout-minutes: 3
         if: always()
         continue-on-error: true
         run: |
