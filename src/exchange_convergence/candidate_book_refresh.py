@@ -100,22 +100,13 @@ def refresh_candidate_books(
                 mexc_future = venue_pool.submit(mexc.depth, mexc_spec)
                 bitget_book, _ = bitget_future.result()
                 mexc_book, _ = mexc_future.result()
-            observed_at_ms = now_ms or time.time_ns() // 1_000_000
             bitget_event_ms = clocks["bitget"].to_local_time_ms(bitget_book.exchange_timestamp_ms)
             mexc_event_ms = clocks["mexc"].to_local_time_ms(mexc_book.exchange_timestamp_ms)
-            bitget_age_ms = observed_at_ms - bitget_event_ms
-            mexc_age_ms = observed_at_ms - mexc_event_ms
             source_skew_ms = abs(bitget_event_ms - mexc_event_ms)
             receive_skew_ms = abs(bitget_book.received_timestamp_ms - mexc_book.received_timestamp_ms)
             bitget_mid = bitget_book.mid_price
             mexc_mid = mexc_book.mid_price
             spread = Decimal("100") * (bitget_mid / mexc_mid).ln()
-            quality_pass = (
-                0 <= bitget_age_ms <= MAX_BOOK_AGE_MS
-                and 0 <= mexc_age_ms <= MAX_BOOK_AGE_MS
-                and source_skew_ms <= MAX_SOURCE_SKEW_MS
-                and receive_skew_ms <= MAX_SOURCE_SKEW_MS
-            )
             funding_rows: list[dict[str, Any]] = []
             funding_errors: list[str] = []
             if funding_observations_path is not None:
@@ -137,6 +128,15 @@ def refresh_candidate_books(
                             funding_errors.append(
                                 f"{venue}:{type(exc).__name__}:{exc}"
                             )
+            observed_at_ms = now_ms or time.time_ns() // 1_000_000
+            bitget_age_ms = observed_at_ms - bitget_event_ms
+            mexc_age_ms = observed_at_ms - mexc_event_ms
+            quality_pass = (
+                0 <= bitget_age_ms <= MAX_BOOK_AGE_MS
+                and 0 <= mexc_age_ms <= MAX_BOOK_AGE_MS
+                and source_skew_ms <= MAX_SOURCE_SKEW_MS
+                and receive_skew_ms <= MAX_SOURCE_SKEW_MS
+            )
             research = {
                 "source_type": "candidate_scoped_public_rest_refresh",
                 "base_asset": asset,
@@ -260,6 +260,12 @@ def refresh_candidate_books(
         ),
         "funding_refresh_errors": funding_errors,
         "diagnostics": diagnostics,
+        "funding_refresh_count": len(funding_rows),
+        "funding_refresh_complete": (
+            funding_observations_path is None
+            or (len(funding_rows) == 2 * len(assets) and not funding_errors)
+        ),
+        "funding_refresh_errors": funding_errors,
         "public_read_only": True,
     }
     summary_path.write_text(json.dumps(summary, indent=2, sort_keys=True) + "\n", encoding="utf-8")
