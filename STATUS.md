@@ -281,3 +281,11 @@ Current performance correction on main:
 - The integrated paper decision was `NO_TRADE`; no position opened, the ledger remained at 10 USDT equity with zero drawdown, and strategy entries remained disabled.
 - The current hard blocker is the multi-day reliability gate: 19/24 successful scheduled capture cycles, 1/3 distinct UTC days, 3/12 incremental-protocol canaries and 1/3 canary days. This is a time-based evidence requirement and must not be bypassed by lowering thresholds.
 - The candidate authorization diagnostics were not produced because operational reliability was not ready. Candidate-level full-cost profitability and paired execution authorization therefore remain unproven, despite complete funding capture and successful candidate-book refresh.
+
+## State-branch concurrency finding — 2026-12-01
+
+- Legacy push-triggered run [#207](https://github.com/takenthatusernameis-collab/EXCHANGE-CONVERGENCE/actions/runs/46647461867) failed closed while persisting both `research-state` and `paper-state`: the branch head had advanced after that run restored its base SHA. It did not overwrite newer state; it published its evidence artifact and then refused the stale writes.
+- The successful run #206 had already advanced both state branches. This confirms that overlapping legacy runs could restore the same old base and collide at persistence, even though stale-overwrite protection prevented corruption.
+- The current main workflow now has a dedicated job-level `exchange-convergence-state-writer-v3` concurrency group in addition to the workflow-level lock. Verify that a new run on current main restores state only after acquiring this lock and completes both state writes. Do not remove the stale-SHA guard.
+- Legacy run #208, created before the push trigger was removed and before the latest state-writer workflow change, was still running at inspection. Treat it as legacy evidence, not proof of the current-main serialization fix.
+- CI after the latest documentation updates: runs #627 and #628 succeeded; the code validation run #624 reported 226 passing tests and a clean linter.
