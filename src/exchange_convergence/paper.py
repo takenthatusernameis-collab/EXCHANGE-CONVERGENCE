@@ -107,10 +107,16 @@ class PaperLedger:
 
     @property
     def reserved_margin_by_venue_usdt(self) -> dict[str, Decimal]:
-        reserved = ZERO
-        if self._positions:
-            reserved = self.margin_per_venue_usdt
-        return {"bitget": reserved, "mexc": reserved}
+        reserved = {"bitget": ZERO, "mexc": ZERO}
+        for position in self._positions.values():
+            if position.rich_entry_fill is None or position.cheap_entry_fill is None:
+                raise ValueError("open position is missing fills required for margin accounting")
+            rich_margin = position.rich_entry_fill.notional_usdt / self.leverage_per_leg
+            cheap_margin = position.cheap_entry_fill.notional_usdt / self.leverage_per_leg
+            cheap_venue = "mexc" if position.rich_venue == "bitget" else "bitget"
+            reserved[position.rich_venue] += rich_margin
+            reserved[cheap_venue] += cheap_margin
+        return reserved
 
     @property
     def available_margin_by_venue_usdt(self) -> dict[str, Decimal]:
@@ -142,12 +148,18 @@ class PaperLedger:
         if self._positions:
             raise ValueError("only one underlying spread may be open at a time")
         balances = self.venue_balances_usdt
-        for venue in ("bitget", "mexc"):
-            if balances[venue] < self.margin_per_venue_usdt:
-                raise ValueError(
-                    f"blocked: {venue} paper balance {balances[venue]} is below "
-                    f"required margin {self.margin_per_venue_usdt}; transfers are disabled"
-                )
+        rich_venue = authorization.pair_entry.rich_venue
+        cheap_venue = "mexc" if rich_venue == "bitget" else "bitget"
+        rich_margin = authorization.pair_entry.rich_fill.notional_usdt / self.leverage_per_leg
+        cheap_margin = authorization.pair_entry.cheap_fill.notional_usdt / self.leverage_per_leg
+        rich_fee = authorization.entry_fills[0].fee_usdt
+        cheap_fee = authorization.entry_fills[1].fee_usdt
+        if rich_margin > self.margin_per_venue_usdt or cheap_margin > self.margin_per_venue_usdt:
+            raise ValueError("paper_position_exceeds_per_venue_margin_cap")
+        if balances[rich_venue] < rich_margin + rich_fee:
+            raise ValueError(f"insufficient_prefunded_{rich_venue}_margin_and_entry_fee")
+        if balances[cheap_venue] < cheap_margin + cheap_fee:
+            raise ValueError(f"insufficient_prefunded_{cheap_venue}_margin_and_entry_fee")
 
         event = self._entry_event(
             position_id=position_id,
