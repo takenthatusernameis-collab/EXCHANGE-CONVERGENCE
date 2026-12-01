@@ -337,3 +337,54 @@ def test_failed_reentry_after_switch_exit_is_recorded_as_exit_not_hold(tmp_path,
     assert report["cycle"]["paper_positions_opened_this_cycle"] == 0
     assert report["portfolio"]["open_positions_count"] == 0
     assert any("failed after closing" in blocker for blocker in report["cycle"]["activation_blockers"])
+
+
+
+def test_ledger_rejection_is_audited_without_aborting_cycle(tmp_path, monkeypatch):
+    from exchange_convergence import paper_cycle as module
+
+    class RejectingLedger:
+        open_positions = ()
+        closed_positions = ()
+
+        def __init__(self, path):
+            pass
+
+        @property
+        def venue_balances_usdt(self):
+            return {"bitget": Decimal("5"), "mexc": Decimal("5")}
+
+        def book_entry(self, **kwargs):
+            raise ValueError("insufficient_prefunded_bitget_margin_and_entry_fee")
+
+    state = tmp_path / "state"
+    state.mkdir()
+    (state / "paper_positions.jsonl").write_text("", encoding="utf-8")
+    summary = tmp_path / "summary.json"
+    summary.write_text(json.dumps({"input_present": True, "counts": {}}), encoding="utf-8")
+    forecast = tmp_path / "forecast.json"
+    forecast.write_text(json.dumps({
+        "holdout_validated": True,
+        "candidate_forecasts": {"BTC": {"holdout_validated": True}},
+    }), encoding="utf-8")
+    authorization = SimpleNamespace(
+        decision=SimpleNamespace(expected_net_pnl_usdt=Decimal("0.05")),
+    )
+    monkeypatch.setattr(module, "PaperLedger", RejectingLedger)
+    monkeypatch.setattr(
+        module, "build_candidate_authorization",
+        lambda **kwargs: (authorization, {"base_asset": "BTC"}),
+    )
+    report = module.run_cycle(
+        observation_summary=summary,
+        state_dir=state,
+        run_id="ledger-reject",
+        forecast_report=forecast,
+        depth_dir=tmp_path / "depth",
+        funding_observations=tmp_path / "funding.jsonl",
+    )
+    assert report["cycle"]["decision"] == "NO_TRADE"
+    assert report["cycle"]["paper_positions_opened_this_cycle"] == 0
+    assert any("insufficient_prefunded_bitget_margin" in item
+               for item in report["cycle"]["activation_blockers"])
+    assert report["portfolio"]["open_positions_count"] == 0
