@@ -38,7 +38,9 @@ jobs:
           mkdir -p background-research-state
           git fetch origin paper-state:refs/remotes/origin/paper-state
           git archive refs/remotes/origin/paper-state | tar -x -C background-research-state
-          test -f background-research-state/research_observations.jsonl
+          if [[ ! -f background-research-state/research_observations.jsonl ]]; then
+            touch background-research-state/research_observations.jsonl
+          fi
       - name: Run exploratory forward-convergence event study
         run: |
           python -m exchange_convergence.research_background \
