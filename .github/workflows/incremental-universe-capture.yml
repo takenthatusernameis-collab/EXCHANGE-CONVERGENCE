@@ -196,7 +196,7 @@ jobs:
             --run-attempt "$GITHUB_RUN_ATTEMPT" \
             --execution-cost-report execution-cost-report.json \
             --funding-summary funding-capture-output/funding_summary.json \
-            --event-study-report paper-state/background_event_study.json \\
+            --event-study-report paper-state/background_event_study.json \
             --forecast-report paper-state/walk_forward_forecast.json
           mkdir -p paper-simulation-output
           cp -a paper-state/. paper-simulation-output/
