@@ -106,6 +106,13 @@ jobs:
           mkdir -p paper-simulation-output
           cp -a paper-state/. paper-simulation-output/
 
+      - name: Queue new observations for independent background research
+        if: always()
+        run: |
+          python -m exchange_convergence.research_background \\
+            --append-file shadow-observation-output/shadow_observations.jsonl \\
+            --state-dir paper-state
+
       - name: Persist append-only paper ledger and portfolio state
         if: always()
         env:
@@ -131,7 +138,10 @@ jobs:
           cp "${GITHUB_WORKSPACE}/paper-state/portfolio_state.json" .
           cp "${GITHUB_WORKSPACE}/paper-state/paper_cycle_events.jsonl" .
           cp "${GITHUB_WORKSPACE}/paper-state/latest_cycle_report.json" .
-          git add portfolio_state.json paper_cycle_events.jsonl latest_cycle_report.json
+          if [[ -f "${GITHUB_WORKSPACE}/paper-state/research_observations.jsonl" ]]; then
+            cp "${GITHUB_WORKSPACE}/paper-state/research_observations.jsonl" .
+          fi
+          git add portfolio_state.json paper_cycle_events.jsonl latest_cycle_report.json research_observations.jsonl
           if git diff --cached --quiet; then
             echo "Paper state is unchanged; no persistence commit required."
           else
