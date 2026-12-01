@@ -558,6 +558,15 @@ class PaperLedger:
                 "top_of_book_price": dec(fill.top_of_book_price),
             }
 
+        cheap_venue = "mexc" if pair.rich_venue == "bitget" else "bitget"
+        rich_entry_fee = (
+            authorization.entry_fills[0].fill.notional_usdt
+            * authorization.entry_fills[0].fee_rate
+        )
+        cheap_entry_fee = (
+            authorization.entry_fills[1].fill.notional_usdt
+            * authorization.entry_fills[1].fee_rate
+        )
         return {
             "event": "paper_entry",
             "position_id": position_id,
@@ -567,6 +576,14 @@ class PaperLedger:
             "entry_fills": {
                 "rich_leg": fill_record(pair.rich_fill),
                 "cheap_leg": fill_record(pair.cheap_fill),
+            },
+            "entry_fees_by_venue_usdt": {
+                pair.rich_venue: dec(rich_entry_fee),
+                cheap_venue: dec(cheap_entry_fee),
+            },
+            "margin_reserved_by_venue_usdt": {
+                "bitget": dec(self.margin_per_venue_usdt) if hasattr(self, "margin_per_venue_usdt") else "5",
+                "mexc": dec(self.margin_per_venue_usdt) if hasattr(self, "margin_per_venue_usdt") else "5",
             },
             "forecast": {
                 "horizon": forecast.horizon,
@@ -650,6 +667,10 @@ class PaperLedger:
                         rich_fill = self._fill_from_record(fills["rich_leg"])
                         cheap_fill = self._fill_from_record(fills["cheap_leg"])
                         entry_fees = Decimal(str(event["frictions_usdt"]["entry_fees"]))
+                        entry_fees_by_venue = {
+                            str(venue).lower(): Decimal(str(value))
+                            for venue, value in event["entry_fees_by_venue_usdt"].items()
+                        }
                         timestamp = int(event["timestamp_ms"])
                         symbol = str(event["symbol"])
                         rich_venue = str(event["rich_venue"]).lower()
@@ -659,6 +680,13 @@ class PaperLedger:
                         raise ValueError(f"invalid rich venue at line {line_number}")
                     if timestamp <= 0 or not entry_fees.is_finite() or entry_fees < ZERO:
                         raise ValueError(f"invalid entry timestamp or fees at line {line_number}")
+                    cheap_venue = "mexc" if rich_venue == "bitget" else "bitget"
+                    if set(entry_fees_by_venue) != {"bitget", "mexc"}:
+                        raise ValueError(f"invalid venue entry fee attribution at line {line_number}")
+                    if any(not value.is_finite() or value < ZERO for value in entry_fees_by_venue.values()):
+                        raise ValueError(f"invalid venue entry fee amount at line {line_number}")
+                    if sum(entry_fees_by_venue.values(), ZERO) != entry_fees:
+                        raise ValueError(f"venue entry fees do not reconcile at line {line_number}")
                     if rich_fill.side is not OrderSide.SELL or cheap_fill.side is not OrderSide.BUY:
                         raise ValueError(f"entry sides are invalid at line {line_number}")
                     position = PaperPosition(
@@ -670,6 +698,8 @@ class PaperLedger:
                         rich_entry_fill=rich_fill,
                         cheap_entry_fill=cheap_fill,
                         entry_fees_usdt=entry_fees,
+                        rich_entry_fee_usdt=entry_fees_by_venue[rich_venue],
+                        cheap_entry_fee_usdt=entry_fees_by_venue[cheap_venue],
                     )
                     self._positions[position_id] = position
                     self._entry_ids.add(position_id)
