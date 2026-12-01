@@ -88,6 +88,186 @@ def _positive_int(value: Any, *, field: str, allow_zero: bool = False) -> int:
     return result
 
 
+def _protobuf_varint(data: bytes, offset: int) -> tuple[int, int]:
+    value = 0
+    shift = 0
+    while offset < len(data) and shift < 70:
+        byte = data[offset]
+        offset += 1
+        value |= (byte & 0x7F) << shift
+        if byte < 0x80:
+            return value, offset
+        shift += 7
+    raise BookProtocolError("malformed_protobuf_varint")
+
+
+def _protobuf_fields(data: bytes):
+    """Yield (field number, wire type, value) while safely skipping unknown fields."""
+    offset = 0
+    while offset < len(data):
+        tag, offset = _protobuf_varint(data, offset)
+        field_number, wire_type = tag >> 3, tag & 0x07
+        if field_number <= 0:
+            raise BookProtocolError("invalid_protobuf_field_number")
+        if wire_type == 0:
+            value, offset = _protobuf_varint(data, offset)
+        elif wire_type == 1:
+            if offset + 8 > len(data):
+                raise BookProtocolError("truncated_protobuf_fixed64")
+            value, offset = data[offset:offset + 8], offset + 8
+        elif wire_type == 2:
+            length, offset = _protobuf_varint(data, offset)
+            if length < 0 or offset + length > len(data):
+                raise BookProtocolError("truncated_protobuf_length_delimited")
+            value, offset = data[offset:offset + length], offset + length
+        elif wire_type == 5:
+            if offset + 4 > len(data):
+                raise BookProtocolError("truncated_protobuf_fixed32")
+            value, offset = data[offset:offset + 4], offset + 4
+        else:
+            raise BookProtocolError(f"unsupported_protobuf_wire_type:{wire_type}")
+        yield field_number, wire_type, value
+
+
+def _protobuf_text(value: bytes, *, field: str) -> str:
+    try:
+        return value.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        raise BookProtocolError(f"invalid_protobuf_utf8:{field}") from exc
+
+
+def _decode_depth_item(data: bytes) -> tuple[str, str]:
+    price = volume = ""
+    for field, wire, value in _protobuf_fields(data):
+        if field in {1, 2}:
+            if wire != 2:
+                raise BookProtocolError("invalid_depth_item_wire_type")
+            text = _protobuf_text(value, field="depth_item")
+            if field == 1:
+                price = text
+            else:
+                volume = text
+    if not price or not volume:
+        raise BookProtocolError("protobuf_depth_item_missing_price_or_volume")
+    return price, volume
+
+
+def _decode_depth_levels(data: bytes) -> tuple[tuple[str, str], ...]:
+    return tuple(
+        _decode_depth_item(value)
+        for field, wire, value in _protobuf_fields(data)
+        if field in {1, 2} and wire == 2
+    )
+
+
+def parse_mexc_protobuf_wrapper(message: bytes) -> dict[str, Any]:
+    """Decode MEXC's ContractWrapper envelope for depth and ticker market pushes.
+
+    Field numbers are pinned to mexcdevelop/websocket-future-proto:
+    ContractWrapper.depthInfo=2015, depthMerge=2016, tickerDetail=2017.
+    """
+    if not isinstance(message, bytes) or not message:
+        raise BookProtocolError("mexc_protobuf_frame_must_be_nonempty_bytes")
+    symbol = channel = ""
+    wrapper_timestamp = 0
+    data_field = 0
+    nested = b""
+    for field, wire, value in _protobuf_fields(message):
+        if field in {1, 2}:
+            if wire != 2:
+                raise BookProtocolError("invalid_mexc_wrapper_string_wire_type")
+            text = _protobuf_text(value, field="contract_wrapper")
+            if field == 1:
+                symbol = text
+            else:
+                channel = text
+        elif field == 3:
+            if wire != 0:
+                raise BookProtocolError("invalid_mexc_wrapper_timestamp_wire_type")
+            wrapper_timestamp = value
+        elif field in {2015, 2016, 2017}:
+            if wire != 2:
+                raise BookProtocolError("invalid_mexc_wrapper_data_wire_type")
+            data_field, nested = field, value
+    if not symbol or not channel or not nested:
+        raise BookProtocolError("mexc_protobuf_wrapper_missing_identity_or_payload")
+
+    data: dict[str, Any] = {}
+    if data_field in {2015, 2016}:
+        for field, wire, value in _protobuf_fields(nested):
+            if field in {1, 2}:
+                if wire != 2:
+                    raise BookProtocolError("invalid_mexc_depth_levels_wire_type")
+                key = "asks" if field == 1 else "bids"
+                data[key] = [list(level) for level in _decode_depth_levels(value)]
+            elif field in {3, 4, 5, 6}:
+                if wire != 0:
+                    raise BookProtocolError("invalid_mexc_depth_integer_wire_type")
+                key = (
+                    {3: "version", 4: "cts"}
+                    if data_field == 2015
+                    else {3: "beginVersion", 4: "endVersion", 5: "timestamp", 6: "cts"}
+                )[field]
+                data[key] = value
+        data.setdefault("asks", [])
+        data.setdefault("bids", [])
+        if data_field == 2015:
+            data["timestamp"] = data.get("cts") or wrapper_timestamp
+        else:
+            data["version"] = data.get("endVersion", 0)
+            data["timestamp"] = data.get("cts") or data.get("timestamp") or wrapper_timestamp
+    elif data_field == 2017:
+        names = {1: "symbol", 2: "lastPrice", 12: "timestamp", 13: "bid1", 14: "ask1"}
+        for field, wire, value in _protobuf_fields(nested):
+            if field in {1, 2, 13, 14}:
+                if wire != 2:
+                    raise BookProtocolError("invalid_mexc_ticker_string_wire_type")
+                data[names[field]] = _protobuf_text(value, field="ticker_detail")
+            elif field == 12:
+                if wire != 0:
+                    raise BookProtocolError("invalid_mexc_ticker_timestamp_wire_type")
+                data["timestamp"] = value
+        data.setdefault("timestamp", wrapper_timestamp)
+    return {
+        "symbol": symbol,
+        "channel": channel,
+        "ts": wrapper_timestamp,
+        "data": data,
+        "_protobuf_data_field": data_field,
+    }
+
+
+def parse_mexc_depth_full_protobuf(
+    message: bytes,
+    *,
+    expected_symbol: str | None,
+    received_timestamp_ms: int,
+) -> BookFrame:
+    payload = parse_mexc_protobuf_wrapper(message)
+    if payload["channel"] not in {"push.depth.full", "push.depth"}:
+        raise BookProtocolError("mexc_protobuf_wrong_full_depth_channel")
+    if payload["_protobuf_data_field"] not in {2015, 2016}:
+        raise BookProtocolError("mexc_protobuf_full_depth_payload_missing")
+    symbol = payload["symbol"]
+    if expected_symbol is not None and symbol != expected_symbol:
+        raise BookProtocolError("mexc_unexpected_symbol")
+    data = payload["data"]
+    version = data.get("endVersion", data.get("version"))
+    timestamp = data.get("timestamp") or payload.get("ts")
+    if version is None or timestamp is None:
+        raise BookProtocolError("mexc_protobuf_full_depth_missing_version_or_timestamp")
+    return BookFrame(
+        exchange=Exchange.MEXC,
+        symbol=symbol,
+        action="snapshot",
+        bids=_levels(data.get("bids", []), side="bids"),
+        asks=_levels(data.get("asks", []), side="asks"),
+        timestamp_ms=_positive_int(timestamp, field="timestamp"),
+        received_timestamp_ms=_positive_int(received_timestamp_ms, field="received_timestamp"),
+        version=_positive_int(version, field="version", allow_zero=True),
+    )
+
+
 def parse_bitget_uta_books(
     message: str | bytes,
     *,
@@ -147,7 +327,12 @@ def parse_mexc_depth_update(
     received_timestamp_ms: int,
 ) -> BookFrame | None:
     """Parse MEXC push.depth; full-depth snapshots are not accepted as deltas."""
-    payload = _json_object(message)
+    if isinstance(message, bytes) and not message.lstrip().startswith(b"{"):
+        payload = parse_mexc_protobuf_wrapper(message)
+        if payload.get("_protobuf_data_field") != 2015:
+            raise BookProtocolError("mexc_protobuf_incremental_depth_payload_missing")
+    else:
+        payload = _json_object(message)
     channel = payload.get("channel")
     if channel == "pong":
         return None
