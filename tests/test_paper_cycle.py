@@ -255,8 +255,9 @@ def test_cycle_drops_shadow_stage_holdout_blocker_after_forecast_validation(tmp_
     )
 
     assert "matured non-overlapping 24h training and independent holdout evidence" not in report["cycle"]["activation_blockers"]
-    assert "multi-day scheduled capture, state persistence and gap-recovery reliability evidence" in report["cycle"]["activation_blockers"]
+    assert "multi-day scheduled capture, state persistence and gap-recovery reliability evidence" not in report["cycle"]["activation_blockers"]
     assert report["cycle"]["operational_reliability"]["ready"] is False
+    assert report["cycle"]["operational_warnings"]
 
 
 
@@ -402,7 +403,7 @@ def test_ledger_rejection_is_audited_without_aborting_cycle(tmp_path, monkeypatc
 
 
 
-def test_operational_reliability_is_a_binding_entry_gate(tmp_path, monkeypatch):
+def test_operational_reliability_is_monitoring_only_when_candidate_is_authorized(tmp_path, monkeypatch):
     from exchange_convergence import paper_cycle as module
 
     class CountingLedger:
@@ -446,10 +447,11 @@ def test_operational_reliability_is_a_binding_entry_gate(tmp_path, monkeypatch):
         depth_dir=tmp_path / "depth",
         funding_observations=tmp_path / "funding.jsonl",
     )
-    assert report["cycle"]["decision"] == "NO_TRADE"
-    assert report["cycle"]["paper_positions_opened_this_cycle"] == 0
-    assert ledger.entries == 0
-    assert "multi-day reliability evidence incomplete" in report["cycle"]["activation_blockers"]
+    assert report["cycle"]["decision"] == "ENTER"
+    assert report["cycle"]["paper_positions_opened_this_cycle"] == 1
+    assert ledger.entries == 1
+    assert "multi-day reliability evidence incomplete" in report["cycle"]["operational_warnings"]
+    assert "multi-day reliability evidence incomplete" not in report["cycle"]["activation_blockers"]
 
 
 

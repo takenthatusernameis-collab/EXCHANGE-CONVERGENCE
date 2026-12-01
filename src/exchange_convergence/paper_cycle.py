@@ -111,13 +111,17 @@ def run_cycle(
         run_attempt=str(run_attempt),
         now=now,
     )
-    if operational_reliability["ready"]:
-        blockers = [
-            item for item in blockers
-            if "multi-day scheduled capture, state persistence and gap-recovery reliability evidence" not in str(item)
-        ]
-    else:
-        blockers.extend(operational_reliability["blockers"])
+    # Multi-day operational reliability is monitored, not used to suppress
+    # exploratory paper entries. Each entry still has to pass the independent
+    # forecast, current paired-book, funding, cost, margin and execution gates.
+    blockers = [
+        item for item in blockers
+        if "multi-day scheduled capture, state persistence and gap-recovery reliability evidence" not in str(item)
+    ]
+    operational_warnings = (
+        [] if operational_reliability["ready"]
+        else list(operational_reliability["blockers"])
+    )
 
     decision = decide_cycle(
         summary=summary,
@@ -160,7 +164,6 @@ def run_cycle(
         and depth_dir is not None
         and funding_observations is not None
         and forecast_data.get("holdout_validated") is True
-        and operational_reliability["ready"] is True
     ):
         for asset, candidate_forecast in forecast_data.get("candidate_forecasts", {}).items():
             try:
@@ -327,10 +330,6 @@ def run_cycle(
                         "switching_evaluation": switching_evaluation,
                         "activation_blockers": list(dict.fromkeys([
                             *(
-                                operational_reliability["blockers"]
-                                if not operational_reliability["ready"] else []
-                            ),
-                            *(
                                 [f"alternative paper entry failed after closing the prior position: {switch_entry_error}"]
                                 if switch_entry_error else []
                             ),
@@ -363,14 +362,6 @@ def run_cycle(
                     "entry_authorized": False,
                     "activation_blockers": [f"exit management requires reconciled evidence: {exc}"],
                 }
-    elif not open_positions and not operational_reliability["ready"]:
-        decision = {
-            **decision,
-            "decision": "NO_TRADE",
-            "reason": "candidate entry deferred until the rolling multi-day capture, persistence and incremental-protocol reliability gate passes",
-            "entry_authorized": False,
-            "activation_blockers": list(operational_reliability["blockers"]),
-        }
     elif authorizations:
         asset, authorization, diagnostic = authorizations[0]
         position_id = f"{cycle_id}:{asset}"
@@ -476,6 +467,7 @@ def run_cycle(
         "reason": decision["reason"],
         "activation_blockers": list(dict.fromkeys(str(item) for item in blockers)),
         "operational_reliability": operational_reliability,
+        "operational_warnings": operational_warnings,
     }
     if cycle_id not in seen_cycle_ids:
         with ledger_path.open("a", encoding="utf-8") as ledger:
@@ -509,6 +501,7 @@ def run_cycle(
         "available_margin_by_venue_usdt": {venue: str(value) for venue, value in available_margin.items()} if isinstance(available_margin, dict) else None,
         "accounting_status": "append_only_venue_reconciled_paper_ledger; real_orders_disabled",
         "operational_reliability": operational_reliability,
+        "operational_warnings": operational_warnings,
         "activation_blockers": cycle["activation_blockers"],
     }
     state_path.write_text(json.dumps(portfolio, indent=2, sort_keys=True) + "\n", encoding="utf-8")

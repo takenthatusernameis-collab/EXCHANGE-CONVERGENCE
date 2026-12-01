@@ -29,9 +29,9 @@ The `paper-state` branch is machine state, not strategy source. It contains:
 
 ## Current activation boundary
 
-This deploys the scheduled/manual operational runner and durable observation/accounting heartbeat. It does **not** yet activate strategy entries. The current cycle deliberately records zero fills and leaves the $10.00 USDT paper equity unchanged because the repository still lacks a validated independent chronological convergence forecast, calibrated target-notional paired execution and friction model, reconciled funding/capital-transfer costs, and the separate authorization object required by `PaperLedger`.
+The runner now evaluates the strategy on every completed cycle and can open and manage simulated positions when a candidate independently clears the authorization path. The rolling multi-day collector, persistence and protocol-canary reliability score is recorded as an operational warning, not a prerequisite for exploratory paper entries. This avoids delaying strategy learning while still exposing unreliable infrastructure in every report.
 
-A spread ranking, large mid-price divergence, or successful data-capture run is not an entry authorization. Do not remove the fail-closed boundary merely to make the ledger show trades. Actual simulated entries and exits require the validated authorization and executable paired fills; no private endpoints, real orders, transfers or testnet actions are part of this workflow.
+A spread ranking, large mid-price divergence, or successful data-capture run is not an entry authorization. Every paper entry must still pass the independent chronological forecast, current synchronized executable books, paired-fill and sequential-leg risk, funding history and settlement timing, complete cost model, positive net-profit hurdle, venue-margin and ledger checks. Missing or stale per-trade evidence continues to produce `NO_TRADE`; do not fabricate fills or impute missing costs. No private endpoints, real orders, transfers or testnet actions are part of this workflow.
 
 ## Acceptance checks
 
