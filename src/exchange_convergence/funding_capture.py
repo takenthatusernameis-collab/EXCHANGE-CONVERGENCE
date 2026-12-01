@@ -35,7 +35,9 @@ def capture(output_dir: Path, *, state_dir: Path | None = None, limit: int = 100
     output_dir.mkdir(parents=True, exist_ok=True)
     bitget, mexc = BitgetPublicAdapter(), MexcPublicAdapter()
     universe = build_common_universe(bitget.contracts(), mexc.contracts())
-    captured_at = datetime.now(timezone.utc).isoformat()
+    captured_now = datetime.now(timezone.utc)
+    captured_at = captured_now.isoformat()
+    captured_at_ms = int(captured_now.timestamp() * 1000)
     output_path = output_dir / "funding_observations.jsonl"
     errors: list[dict[str, str]] = []
     counts = {
@@ -120,6 +122,7 @@ def capture(output_dir: Path, *, state_dir: Path | None = None, limit: int = 100
                             "funding_time_reference_kind": reference_kind,
                             "funding_interval_hours": interval,
                             "captured_at_utc": captured_at,
+                            "captured_at_ms": captured_at_ms,
                             "source": "public_current_funding_endpoint",
                         }
                         output.write(json.dumps(current_record, sort_keys=True, separators=(",", ":")) + "\n")
@@ -156,14 +159,24 @@ def capture(output_dir: Path, *, state_dir: Path | None = None, limit: int = 100
             for line in target.read_text(encoding="utf-8").splitlines():
                 try:
                     old = json.loads(line)
-                    old_time = old.get("settlement_timestamp_ms") or old.get("funding_time_reference_ms")
-                    seen.add((str(old.get("record_type", "historical")), str(old["venue"]), str(old["symbol"]), int(old_time)))
+                    old_type = str(old.get("record_type", "historical"))
+                    old_time = (
+                        old.get("captured_at_ms")
+                        if old_type == "current_estimate"
+                        else old.get("settlement_timestamp_ms")
+                    )
+                    seen.add((old_type, str(old["venue"]), str(old["symbol"]), int(old_time)))
                 except (ValueError, KeyError, TypeError, json.JSONDecodeError):
                     continue
         with target.open("a", encoding="utf-8") as handle:
             for row in records:
-                row_time = row.get("settlement_timestamp_ms") or row.get("funding_time_reference_ms")
-                key = (row.get("record_type", "historical"), row["venue"], row["symbol"], int(row_time))
+                row_type = row.get("record_type", "historical")
+                row_time = (
+                    row.get("captured_at_ms")
+                    if row_type == "current_estimate"
+                    else row.get("settlement_timestamp_ms")
+                )
+                key = (row_type, row["venue"], row["symbol"], int(row_time))
                 if key not in seen:
                     handle.write(json.dumps(row, sort_keys=True, separators=(",", ":")) + "\n")
                     seen.add(key)
