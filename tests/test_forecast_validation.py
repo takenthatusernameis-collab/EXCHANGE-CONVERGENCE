@@ -179,3 +179,22 @@ def test_forecast_validation_requires_cross_sectional_asset_coverage(tmp_path):
     assert report["holdout_validated"] is False
     assert report["training_asset_count"] <= 1
     assert "insufficient distinct-asset coverage across training and holdout" in report["blockers"]
+
+
+
+def test_holdout_calibration_uses_independent_block_means():
+    from exchange_convergence.forecast_validation import _block_calibration_error
+
+    holdout = [
+        {"independent_block_id": 1, "z_bucket": "1.5_to_2", "outcome": "converged"},
+        {"independent_block_id": 1, "z_bucket": "1.5_to_2", "outcome": "adverse"},
+        {"independent_block_id": 2, "z_bucket": "1.5_to_2", "outcome": "converged"},
+        {"independent_block_id": 2, "z_bucket": "1.5_to_2", "outcome": "converged"},
+    ]
+    error, details = _block_calibration_error(
+        holdout,
+        {"1.5_to_2": 0.75, "2_to_3": None, "3_plus": None},
+    )
+    assert error == 0
+    assert details["1.5_to_2"]["observed_block_mean_probability"] == 0.75
+    assert details["1.5_to_2"]["holdout_block_count"] == 2
