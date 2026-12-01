@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import base64
 import json
 import time
 from pathlib import Path
@@ -23,7 +24,7 @@ from .models import Exchange
 from .orderbook import IncrementalOrderBook
 
 BITGET_WS_URL = "wss://ws.bitget.com/v3/ws/public"
-MEXC_WS_URL = "wss://contract.mexc.com/edge"
+MEXC_WS_URL = "wss://contract.mexc.com/edge?Trans-Protocol=Protobuf"
 
 
 class RawEventLog:
@@ -171,7 +172,11 @@ async def _run_mexc(
                     "exchange": "mexc",
                     "symbol": symbol,
                     "received_timestamp_ms": received,
-                    "raw_message": text,
+                    **(
+                        {"raw_message_base64": base64.b64encode(message).decode("ascii")}
+                        if isinstance(message, bytes)
+                        else {"raw_message": text}
+                    ),
                 })
                 frame = parse_mexc_depth_update(
                     message,
