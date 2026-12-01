@@ -21,6 +21,8 @@ from exchange_convergence.incremental_capture import (
     _recover_mexc_symbol_from_snapshot,
     _operational_gate,
     _run_bounded_initializations,
+    _record_raw_frame,
+    _shard_ready_for_recovery_retirement,
 )
 from exchange_convergence.models import Exchange
 from exchange_convergence.orderbook import IncrementalOrderBook
@@ -41,6 +43,47 @@ def _valid_books(now: int):
         version=200,
     )
     return bitget, mexc
+
+
+
+def test_raw_wire_frames_are_persisted_only_when_explicitly_enabled():
+    class Writer:
+        def __init__(self):
+            self.rows = []
+
+        def write(self, row):
+            self.rows.append(row)
+
+    row = {"exchange": "bitget", "raw_message": "frame"}
+    _record_raw_frame(None, row)
+
+    enabled_writer = Writer()
+    _record_raw_frame(enabled_writer, row)
+    assert enabled_writer.rows == [row]
+
+
+
+def test_shard_retires_only_after_observation_window_when_all_books_are_valid():
+    books = {
+        "BTC_USDT": SimpleNamespace(valid=True),
+        "ETH_USDT": SimpleNamespace(valid=True),
+    }
+    symbols = ["BTC_USDT", "ETH_USDT"]
+
+    assert not _shard_ready_for_recovery_retirement(
+        symbols, books, now=99.0, observation_deadline=100.0
+    )
+    books["ETH_USDT"].valid = False
+    assert not _shard_ready_for_recovery_retirement(
+        symbols, books, now=101.0, observation_deadline=100.0
+    )
+    books["ETH_USDT"].valid = True
+    assert _shard_ready_for_recovery_retirement(
+        symbols, books, now=101.0, observation_deadline=100.0
+    )
+    assert not _shard_ready_for_recovery_retirement(
+        [], books, now=101.0, observation_deadline=100.0
+    )
 
 
 def test_chunks_preserve_all_items_and_bound_each_shard():

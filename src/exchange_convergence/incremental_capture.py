@@ -41,6 +41,15 @@ SCREEN_MAX_SOURCE_SKEW_MS = 60_000
 OBSERVATION_INTERVAL_SECONDS = 60
 
 
+def _record_raw_frame(
+    raw_frames: "JsonlGzipLog | None",
+    row: dict[str, Any],
+) -> None:
+    """Persist full wire frames only when explicitly enabled for diagnostics."""
+    if raw_frames is not None:
+        raw_frames.write(row)
+
+
 class JsonlGzipLog:
     """Single-event-loop gzip JSONL writer with bounded flush frequency."""
 
@@ -370,6 +379,7 @@ async def _bitget_shard(
     books: dict[str, IncrementalOrderBook],
     raw: JsonlGzipLog,
     raw_frames: JsonlGzipLog | None,
+    observation_deadline: float,
     deadline: float,
     metrics: dict[str, Any],
     max_reconnects: int,
@@ -403,6 +413,12 @@ async def _bitget_shard(
 
                 heartbeat_task = asyncio.create_task(heartbeat())
                 while loop.time() < deadline:
+                    if _shard_ready_for_recovery_retirement(
+                        symbols, books, now=loop.time(),
+                        observation_deadline=observation_deadline,
+                    ):
+                        metrics["retired_after_observation_window"] = True
+                        break
                     if heartbeat_task.done():
                         await heartbeat_task
                         raise RuntimeError("bitget_heartbeat_task_stopped")
@@ -418,7 +434,7 @@ async def _bitget_shard(
                         last_pong = loop.time()
                         metrics["pongs"] += 1
                         continue
-                    raw.write({
+                    _record_raw_frame(raw_frames, {
                         "exchange": "bitget",
                         "shard": shard_id,
                         "received_timestamp_ms": received,
@@ -519,6 +535,7 @@ async def _mexc_shard(
     subscribe_lock: asyncio.Lock,
     raw: JsonlGzipLog,
     raw_frames: JsonlGzipLog | None,
+    observation_deadline: float,
     deadline: float,
     metrics: dict[str, Any],
     max_reconnects: int,
@@ -568,13 +585,12 @@ async def _mexc_shard(
                         if heartbeat.get("method") == "ping":
                             await websocket.send(json.dumps({"method": "pong"}))
                             continue
-                        if raw_frames is not None:
-                            raw_frames.write({
-                                "exchange": "mexc",
-                                "shard": shard_id,
-                                "received_timestamp_ms": received,
-                                "raw_message": text,
-                            })
+                        _record_raw_frame(raw_frames, {
+                            "exchange": "mexc",
+                            "shard": shard_id,
+                            "received_timestamp_ms": received,
+                            "raw_message": text,
+                        })
                         try:
                             envelope = json.loads(text)
                         except json.JSONDecodeError:
@@ -857,6 +873,12 @@ async def _mexc_shard(
                 )
 
                 while loop.time() < deadline:
+                    if _shard_ready_for_recovery_retirement(
+                        symbols, books, now=loop.time(),
+                        observation_deadline=observation_deadline,
+                    ):
+                        metrics["retired_after_observation_window"] = True
+                        break
                     if reader_task.done():
                         await reader_task
                         raise RuntimeError("mexc_websocket_reader_stopped")
@@ -927,6 +949,20 @@ async def _mexc_shard(
             await asyncio.sleep(min(20, 2 ** (attempt + 1)))
 
 
+
+def _shard_ready_for_recovery_retirement(
+    symbols: list[str],
+    books: dict[str, IncrementalOrderBook],
+    *,
+    now: float,
+    observation_deadline: float,
+) -> bool:
+    """Retire a shard after sampling only when all its books remain sequence-valid."""
+    if now < observation_deadline or not symbols:
+        return False
+    return all(symbol in books and books[symbol].valid for symbol in symbols)
+
+
 def _new_metrics() -> dict[str, Any]:
     return {
         "connections": 0,
@@ -953,6 +989,7 @@ def _new_metrics() -> dict[str, Any]:
         "symbol_subscription_errors": 0,
         "symbols_with_snapshot": set(),
         "shard_completed": False,
+        "retired_after_observation_window": False,
     }
 
 
@@ -1137,14 +1174,16 @@ async def run_capture(
         tasks = [
             asyncio.create_task(_bitget_shard(
                 i, [item.bitget.symbol for item in shard], bitget_books,
-                raw, raw_frames, stream_deadline, bitget_metrics[i], max_reconnects,
+                raw, raw_frames, observation_deadline, stream_deadline,
+                bitget_metrics[i], max_reconnects,
             ))
             for i, shard in enumerate(bitget_shards)
         ]
         tasks.extend(
             asyncio.create_task(_mexc_shard(
                 i, shard, mexc_books, mexc_adapter, rest_semaphore, mexc_subscribe_lock,
-                raw, raw_frames, stream_deadline, mexc_metrics[i], max_reconnects,
+                raw, raw_frames, observation_deadline, stream_deadline,
+                mexc_metrics[i], max_reconnects,
             ))
             for i, shard in enumerate(mexc_shards)
         )
@@ -1197,10 +1236,10 @@ async def run_capture(
                 flush=True,
             )
             next_observation += OBSERVATION_INTERVAL_SECONDS
-        # Keep the websocket shards alive after scheduled observations stop so
-        # any shard that reconnected near the end can rebuild its books from
-        # fresh snapshots. This bounded recovery grace is not counted as an
-        # additional scheduled observation window.
+        # Healthy shards retire cleanly once the observation window closes.
+        # Only shards with invalid books remain live during recovery grace, so
+        # they can rebuild from exchange-native snapshots without competing
+        # with full-universe post-window market-data processing.
         await asyncio.gather(*tasks, return_exceptions=True)
 
         final_acceptance_at = _now_ms()
@@ -1332,6 +1371,9 @@ async def run_capture(
                 "integrity_failures": sum(m["integrity_failures"] for m in bitget_metrics),
                 "symbol_subscription_errors": sum(m["symbol_subscription_errors"] for m in bitget_metrics),
                 "terminal_shard_errors": shard_errors["bitget"],
+                "retired_after_observation_window_shards": sum(
+                    bool(m["retired_after_observation_window"]) for m in bitget_metrics
+                ),
                 "shards": [
                     {key: value for key, value in metrics.items() if key != "symbols_with_snapshot"}
                     | {"symbols_with_snapshot": len(metrics["symbols_with_snapshot"])}
@@ -1361,6 +1403,9 @@ async def run_capture(
                 "idle_channel_timeouts": sum(m["idle_channel_timeouts"] for m in mexc_metrics),
                 "symbol_subscription_errors": sum(m["symbol_subscription_errors"] for m in mexc_metrics),
                 "terminal_shard_errors": shard_errors["mexc"],
+                "retired_after_observation_window_shards": sum(
+                    bool(m["retired_after_observation_window"]) for m in mexc_metrics
+                ),
                 "shards": [
                     {key: value for key, value in metrics.items() if key != "symbols_with_snapshot"}
                     | {"symbols_with_snapshot": len(metrics["symbols_with_snapshot"])}
@@ -1390,7 +1435,7 @@ async def run_capture(
             "limitations": [
                 "No trading, private endpoints, authenticated requests or transfers.",
                 "GitHub Actions scheduled execution is periodic, not a permanently resident process.",
-                "Operational acceptance requires every common symbol to have a valid reconstructed book at completion and at least one quality-passing paired observation during the run; momentary end-of-run freshness remains reported separately and is not used to erase quiet-but-sequence-valid books.",
+                "Operational acceptance requires every common symbol to have a valid reconstructed book at final acceptance and at least one quality-passing paired observation during the observation window. Healthy sequence-valid shards are closed cleanly at the observation deadline; only invalid shards remain active during the recovery grace. Momentary freshness is reported separately.",
                 "A ticker comparison is diagnostic and has no arbitrary BBO discrepancy pass threshold.",
                 "This capture pipeline does not establish convergence-strategy profitability.",
             ],
