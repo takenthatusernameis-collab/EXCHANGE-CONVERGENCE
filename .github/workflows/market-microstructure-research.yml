@@ -2,6 +2,12 @@ name: "🧰 MARKET MICROSTRUCTURE — BACKGROUND RESEARCH"
 run-name: "🧰 Funding + executable depth • ${{ github.event_name }} • ${{ github.run_number }}"
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - "src/exchange_convergence/**"
+      - "pyproject.toml"
+      - ".github/workflows/market-microstructure-research.yml"
   schedule:
     - cron: "31 * * * *"
   workflow_run:
