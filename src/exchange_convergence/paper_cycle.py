@@ -233,6 +233,8 @@ def run_cycle(
                         now_ms=int(now.timestamp() * 1000),
                         funding_cash_flow_usdt=exit_plan.funding_cash_flow_usdt,
                         additional_costs_usdt=exit_plan.additional_costs_usdt,
+                        funding_cash_flow_by_venue_usdt=exit_plan.funding_cash_flow_by_venue_usdt,
+                        additional_costs_by_venue_usdt=exit_plan.additional_costs_by_venue_usdt,
                     )
                     closed_this_cycle = 1
                     if best_alternative and should_switch:
