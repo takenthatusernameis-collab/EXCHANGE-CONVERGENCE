@@ -105,7 +105,7 @@ jobs:
             exit 0
           fi
           tag="capture-$(date -u +%F)"
-          bundle="exchange-convergence-full-evidence-${GITHUB_RUN_ID}.zip"
+          bundle="exchange-convergence-full-evidence-${GITHUB_RUN_ID}-attempt-${GITHUB_RUN_ATTEMPT}.zip"
           zip -9 -r "$bundle" durable-evidence >/dev/null
           size_bytes="$(stat -c%s "$bundle")"
           if (( size_bytes >= 2147483648 )); then
@@ -118,7 +118,7 @@ jobs:
               --title "Exchange Convergence evidence — $(date -u +%F)" \
               --notes "Daily evidence archive. Each run ZIP contains full one-minute paired observations, protocol events, checkpoints, per-symbol status, final compact sample, complete run summary and SHA-256 manifest. Raw WebSocket wire frames are excluded."
           fi
-          gh release upload "$tag" "$bundle" --clobber
+          gh release upload "$tag" "$bundle"
           echo "Published $bundle ($size_bytes bytes) to release $tag"
       - name: Upload full diagnostic capture (explicit opt-in only)
         if: ${{ github.event_name == 'workflow_dispatch' && inputs['record-raw-frames'] }}
