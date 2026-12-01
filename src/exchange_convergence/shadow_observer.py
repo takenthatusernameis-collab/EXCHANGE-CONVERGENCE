@@ -99,28 +99,25 @@ def _parse_candidate(row: dict[str, Any]) -> tuple[dict[str, Any] | None, str | 
 def _cross_sectional_outlier_cutoffs(
     candidates: list[dict[str, Any]],
 ) -> dict[int, Decimal]:
-    """Return robust per-timestamp absolute-spread cutoffs.
-
-    The median/MAD screen is deliberately conservative and only used for
-    cross-sectional data-integrity quarantine. Rejected rows remain in the
-    separate audit ledger and are not silently discarded.
-    """
-    by_timestamp: dict[int, list[Decimal]] = defaultdict(list)
+    """Return robust one-minute cross-sectional spread cutoffs."""
+    latest: dict[tuple[int, str], dict[str, Any]] = {}
     for item in candidates:
-        by_timestamp[item["observed_at_ms"]].append(
-            Decimal(item["absolute_spread"])
-        )
+        minute = int(item["observed_at_ms"]) // 60_000
+        key = (minute, str(item["base_asset"]))
+        prior = latest.get(key)
+        if prior is None or int(item["observed_at_ms"]) > int(prior["observed_at_ms"]):
+            latest[key] = item
+    by_minute: dict[int, list[Decimal]] = defaultdict(list)
+    for (minute, _asset), item in latest.items():
+        by_minute[minute].append(Decimal(item["absolute_spread"]))
     cutoffs: dict[int, Decimal] = {}
-    for stamp, values in by_timestamp.items():
+    for minute, values in by_minute.items():
         if len(values) < MIN_CROSS_SECTIONAL_SAMPLE:
             continue
         center = _median(values)
         mad = _median([abs(value - center) for value in values])
-        robust_cutoff = center + (
-            ROBUST_MAD_MULTIPLIER * ROBUST_NORMAL_SCALE * mad
-        )
-        # A zero-MAD sample still needs a non-zero, scale-relative tolerance.
-        cutoffs[stamp] = max(robust_cutoff, center * Decimal("5"))
+        robust_cutoff = center + ROBUST_MAD_MULTIPLIER * ROBUST_NORMAL_SCALE * mad
+        cutoffs[minute] = max(robust_cutoff, center * Decimal("5"))
     return cutoffs
 
 
