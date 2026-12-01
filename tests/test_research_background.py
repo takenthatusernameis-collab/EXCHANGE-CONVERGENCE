@@ -33,8 +33,8 @@ def test_append_observations_is_idempotent(tmp_path: Path) -> None:
     row = _observation("BTC", 1000, 1.5)
     _write_rows(source, [row, row])
     state = tmp_path / "state"
-    assert append_observations(source, state) == 1
-    assert append_observations(source, state) == 0
+    assert append_observations(source, state, now_ms=1000) == 1
+    assert append_observations(source, state, now_ms=1000) == 0
     assert len((state / "research_observations.jsonl").read_text().splitlines()) == 1
 
 
