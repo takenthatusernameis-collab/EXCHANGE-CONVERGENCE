@@ -98,7 +98,11 @@ def evaluate_operational_reliability(
     canary_recent = []
     for row in history:
         stamp = _timestamp_ms(row.get("completed_at_ms"))
-        if stamp is not None and cutoff_ms <= stamp <= now_ms:
+        # Older records predate the synthetic gap-recovery self-test. They
+        # are neither passes nor failures for the newer, stricter canary
+        # definition and must not dilute its measured success rate.
+        fully_evaluated = isinstance(row.get("synthetic_gap_recovery_pass"), bool)
+        if fully_evaluated and stamp is not None and cutoff_ms <= stamp <= now_ms:
             canary_recent.append((stamp, row))
     canary_successes = sum(
         row.get("protocol_canary_pass") is True
