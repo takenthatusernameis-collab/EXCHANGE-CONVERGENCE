@@ -11,14 +11,15 @@ The existing Classic v2 / MEXC full-depth snapshot capture remains available ind
 Workflow: `.github/workflows/incremental-universe-capture.yml`
 
 - Schedule: every 15 minutes.
-- Standard capture duration: 600 seconds.
+- Standard paired-observation window: 600 seconds.
+- Standard post-observation shard-recovery grace: 120 seconds; WebSocket streams remain active while reconnected shards reinitialize.
 - Universe: `--max-symbols 0` means the complete common intersection; no top-N cap.
 - Sharding: 40 contracts per WebSocket shard.
 - Reconnect budget: three retries per shard.
 - Artifacts: run evidence retained for 90 days.
 - Each run starts with fresh exchange-native snapshots. A prior checkpoint is audit evidence only and is never used to resume a sequence/version chain after the process restarts.
 
-GitHub Actions is a periodic runner, not an always-on daemon. A scheduled capture occupies the runner for its configured capture interval and the interval between scheduled starts is 15 minutes. The system can therefore have gaps between runs; those gaps must be retained in any downstream historical study.
+GitHub Actions is a periodic runner, not an always-on daemon. A scheduled capture occupies the runner for its 600-second observation window plus 120-second recovery grace, and the interval between scheduled starts is 15 minutes. The system can therefore have gaps between runs; those gaps must be retained in any downstream historical study.
 
 ## Manual diagnostic run
 
@@ -31,7 +32,8 @@ python -m exchange_convergence.incremental_capture \
   --duration-seconds 600 \
   --max-symbols 0 \
   --shard-size 40 \
-  --max-reconnects 3
+  --max-reconnects 3 \
+  --recovery-grace-seconds 120
 ```
 
 For a short diagnostic run, `--max-symbols N` may select a subset, but any such run is diagnostic only and cannot pass the full-universe gate. `--record-raw-frames` stores every raw WebSocket frame and can create very large artifacts; keep it off for routine scheduled runs.
@@ -54,11 +56,12 @@ A run may be reported as passing only when all of the following hold:
 
 1. `universe.common_intersection_full == 511` (or the independently rebuilt current complete universe count, if the exchange listings change).
 2. `universe.selected_for_capture == universe.common_intersection_full` and `diagnostic_subset == false`.
-3. Bitget has a valid and fresh reconstructed book for every common contract at run completion.
-4. MEXC has a valid and fresh reconstructed book for every common contract at run completion.
-5. Every common contract has at least one paired observation passing screening freshness and corrected source-timestamp-skew gates.
+3. Bitget has a valid reconstructed book for every common contract at completion and every symbol has a recorded Bitget snapshot.
+4. MEXC has a valid reconstructed book for every common contract at completion and every symbol has a recorded MEXC snapshot.
+5. Every common contract has at least one paired observation passing the 120-second book-age and 60-second corrected source-skew gates during the run.
 6. Neither venue has terminal shard errors.
-7. Per-symbol status explains every non-passing symbol; missing rows or missing artifacts are a failure, never an implicit pass.
+7. Per-symbol final status explains momentary freshness and final paired-quality failures. Quiet unchanged books may remain sequence-valid even when their last delta receipt is older than 120 seconds; those final observations remain quality-failed rather than being silently reclassified as fresh.
+8. The final acceptance sample contains one row per selected common contract; missing rows or missing artifacts are a failure.
 
 A single successful run demonstrates one-run capture coverage. Operational reliability should only be claimed after multiple scheduled runs on distinct intervals have passed and capture gaps, reconnects and recovery rates have been reviewed.
 
