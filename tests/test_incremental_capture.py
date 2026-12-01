@@ -386,3 +386,8 @@ def test_operational_gate_fails_missing_snapshot_valid_book_quality_or_shard():
     for override in scenarios:
         gate = _operational_gate(**(base | override))
         assert not all(gate.values())
+
+
+def test_capture_rejects_recovery_grace_above_bounded_maximum(tmp_path):
+    with pytest.raises(ValueError, match="recovery_grace_seconds"):
+        asyncio.run(run_capture(tmp_path, duration_seconds=60, recovery_grace_seconds=301))
