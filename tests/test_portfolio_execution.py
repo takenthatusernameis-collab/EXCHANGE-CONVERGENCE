@@ -33,7 +33,7 @@ def _write_common_inputs(tmp_path, now_ms):
         })
         writer.writerow({
             "exchange": "mexc", "symbol": "BTC_USDT", "min_order_qty_native": "0.001",
-            "contract_size_base": "1", "min_notional_usdt": "1", "taker_fee_rate": "0.0001", "qty_step": "0.000001",
+            "contract_size_base": "1", "min_notional_usdt": "1", "taker_fee_rate": "0.0001", "qty_step_native": "0.000001",
         })
     snapshots = []
     for exchange, symbol, bid, ask in (
