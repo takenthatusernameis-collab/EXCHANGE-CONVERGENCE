@@ -374,6 +374,7 @@ def build_candidate_authorization(
     funding_observations_path: Path,
     research_observations_path: Path,
     now_ms: int,
+    execution_risk_observations_path: Path | None = None,
     target_notional_usdt: Decimal = TARGET_NOTIONAL_USDT,
 ) -> tuple[AuthorizedPairEntry, dict[str, Any]]:
     """Build a complete, auditable authorization or raise with a specific blocker."""
@@ -520,8 +521,15 @@ def build_candidate_authorization(
         notional_usdt=target_notional_usdt,
         now_ms=now_ms,
     )
+    risk_rows = (
+        research_rows
+        if execution_risk_observations_path is None
+        else screen_research_observations(
+            _read_jsonl(execution_risk_observations_path)
+        )[0]
+    )
     execution_delay, legging_risk, delay_details = _legging_risk(
-        research_rows, asset=asset, notional_usdt=target_notional_usdt
+        risk_rows, asset=asset, notional_usdt=target_notional_usdt
     )
 
     scenario_values = candidate_forecast.get("scenarios")
