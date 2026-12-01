@@ -8,7 +8,7 @@ The repository has one consolidated, visually prominent GitHub Actions workflow:
 
 - Scheduled automatically every 15 minutes (`*/15 * * * *`).
 - Manually from GitHub Actions → **🚦 LIVE PAPER SIMULATION — ACTION RUNNER** → **Run workflow**.
-- A push to the monitored strategy/capture implementation files also runs it for deployment validation.
+- Source-code pushes do not launch long capture cycles; deployment validation remains with the test workflow. This prevents code commits from queuing duplicate ten-minute capture runs.
 - A concurrency lock serializes runs so two cycles cannot race the durable paper ledger.
 
 Manual inputs retain the full-universe capture duration (default 600 seconds), recovery grace (default 120 seconds), and an explicit opt-in for short-lived raw WebSocket diagnostics.
