@@ -110,6 +110,16 @@ jobs:
             --max-quote-age-ms 120000 \
             --max-source-skew-ms 60000
 
+      - name: Backfill matched 120-day Bitget–MEXC daily basis history
+        timeout-minutes: 30
+        if: always() && steps.depth.outcome == 'success'
+        continue-on-error: true
+        run: |
+          python -m exchange_convergence.historical_basis_capture \
+            --universe-csv depth-capture-output/common_universe.csv \
+            --state-dir research-state \
+            --lookback-days 120
+
       - name: Calculate executable paired-fill and immediate round-trip costs
         if: always() && steps.depth.outcome == 'success'
         run: |
@@ -147,6 +157,7 @@ jobs:
             --evaluate
           python -m exchange_convergence.forecast_validation \
             --input paper-state/research_observations.jsonl \
+            --historical-input research-state/daily_basis_observations.jsonl \
             --output paper-state/walk_forward_forecast.json \
             --horizon-hours 24
           mkdir -p convergence-research-output
@@ -178,7 +189,7 @@ jobs:
             git rm -rf . >/dev/null 2>&1 || true
           fi
           cp "${GITHUB_WORKSPACE}/research-state/funding_observations.jsonl" .
-          for file in latest_execution_cost_report.json latest_depth_capture_summary.json latest_funding_summary.json latest_paired_depth_observations.jsonl latest_walk_forward_forecast.json; do
+          for file in latest_execution_cost_report.json latest_depth_capture_summary.json latest_funding_summary.json latest_paired_depth_observations.jsonl latest_walk_forward_forecast.json daily_basis_observations.jsonl daily_basis_capture_state.json daily_basis_capture_summary.json; do
             if [[ -f "${GITHUB_WORKSPACE}/research-state/$file" ]]; then cp "${GITHUB_WORKSPACE}/research-state/$file" .; fi
           done
           git add .

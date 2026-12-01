@@ -1,0 +1,54 @@
+import csv
+from pathlib import Path
+
+from exchange_convergence.historical_basis_capture import capture_daily_basis
+
+
+class _FakeBitgetClient:
+    def get_json(self, path, params):
+        assert path.endswith("history-candles")
+        start, end = int(params["startTime"]), int(params["endTime"])
+        rows = []
+        stamp = start - (start % 86_400_000)
+        while stamp < end:
+            rows.append([str(stamp), "100", "101", "99", "100", "1", "100"])
+            stamp += 86_400_000
+        return {"code": "00000", "data": rows}
+
+
+class _FakeMexcClient:
+    def get_json(self, path, params):
+        start, end = int(params["start"]) * 1000, int(params["end"]) * 1000
+        times, closes = [], []
+        stamp = start - (start % 86_400_000)
+        while stamp < end:
+            times.append(stamp // 1000)
+            closes.append(99)
+            stamp += 86_400_000
+        return {"success": True, "code": 0, "data": {"time": times, "close": closes}}
+
+
+class _FakeAdapter:
+    def __init__(self, client):
+        self.client = client
+
+
+def test_daily_basis_capture_pairs_only_completed_matching_utc_bars(tmp_path: Path):
+    universe = tmp_path / "common.csv"
+    with universe.open("w", newline="", encoding="utf-8") as handle:
+        writer = csv.DictWriter(handle, fieldnames=["base_asset", "bitget_symbol", "mexc_symbol"])
+        writer.writeheader()
+        writer.writerow({"base_asset": "BTC", "bitget_symbol": "BTCUSDT", "mexc_symbol": "BTC_USDT"})
+    now = 1_700_000_000_000
+    summary = capture_daily_basis(
+        universe_csv=universe,
+        state_dir=tmp_path / "state",
+        lookback_days=120,
+        now_ms=now,
+        bitget_adapter=_FakeAdapter(_FakeBitgetClient()),
+        mexc_adapter=_FakeAdapter(_FakeMexcClient()),
+    )
+    assert summary["matched_completed_daily_bars_added"] > 0
+    rows = (tmp_path / "state" / "daily_basis_observations.jsonl").read_text().splitlines()
+    assert rows
+    assert all('"quality_pass":true' in row for row in rows)

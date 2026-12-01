@@ -98,3 +98,49 @@ def test_candidate_scenarios_never_renormalize_away_an_unobserved_outcome():
     }
     assert abs(sum(item["probability"] for item in scenarios) - 1.0) < 1e-10
     assert [item["probability"] for item in scenarios] == [0.6, 0.2, 0.2]
+
+
+
+def test_live_candidate_features_use_only_prior_historical_daily_closes():
+    from exchange_convergence.forecast_validation import _latest_features_from_live
+
+    day = 86_400_000
+    history = [
+        {
+            "base_asset": "BTC",
+            "observed_at_ms": 1_700_000_000_000 + index * day,
+            "signed_spread_100_ln": str((index % 2) * 0.02 - 0.01),
+        }
+        for index in range(35)
+    ]
+    live_stamp = 1_700_000_000_000 + 35 * day
+    live = [{
+        "base_asset": "BTC",
+        "observed_at_ms": live_stamp,
+        "signed_spread_100_ln": "0.10",
+    }]
+
+    features = _latest_features_from_live(live, history)
+
+    assert features["BTC"]["latest_observed_at_ms"] == live_stamp
+    assert features["BTC"]["history_observations"] == 30
+    assert features["BTC"]["feature_source"].startswith("live_paired_market")
+
+
+def test_historical_daily_event_samples_do_not_require_live_book_fields():
+    day = 86_400_000
+    rows = []
+    for index in range(100):
+        spread = 0.10 if index == 30 else 0.01
+        rows.append({
+            "source_type": "historical_daily_candle_close",
+            "base_asset": "BTC",
+            "observed_at_ms": 1_700_000_000_000 + index * day,
+            "signed_spread_100_ln": str(spread),
+            "quality_pass": True,
+        })
+
+    samples, _ = _event_samples(rows, horizon_ms=day)
+
+    assert samples
+    assert samples[0]["outcome_timestamp_ms"] - samples[0]["origin_timestamp_ms"] == day

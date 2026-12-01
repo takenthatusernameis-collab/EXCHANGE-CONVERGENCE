@@ -206,18 +206,86 @@ def _candidate_scenarios(
     return scenarios
 
 
+def _latest_features_from_live(
+    live_rows: list[dict[str, Any]],
+    historical_rows: list[dict[str, Any]],
+) -> dict[str, dict[str, Any]]:
+    history_by_asset: dict[str, list[tuple[int, float]]] = defaultdict(list)
+    live_by_asset: dict[str, dict[str, Any]] = {}
+    for row in historical_rows:
+        try:
+            asset = str(row["base_asset"]).upper()
+            stamp = int(row["observed_at_ms"])
+            spread = float(row["signed_spread_100_ln"])
+            if asset and stamp > 0 and math.isfinite(spread):
+                history_by_asset[asset].append((stamp, spread))
+        except (KeyError, TypeError, ValueError):
+            continue
+    for row in live_rows:
+        try:
+            asset = str(row["base_asset"]).upper()
+            stamp = int(row["observed_at_ms"])
+            spread = float(row["signed_spread_100_ln"])
+            if asset and stamp > 0 and math.isfinite(spread):
+                if asset not in live_by_asset or stamp > int(live_by_asset[asset]["observed_at_ms"]):
+                    live_by_asset[asset] = row
+        except (KeyError, TypeError, ValueError):
+            continue
+
+    features = {}
+    for asset, live in live_by_asset.items():
+        try:
+            stamp = int(live["observed_at_ms"])
+            spread = float(live["signed_spread_100_ln"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        history = sorted(
+            (item for item in history_by_asset.get(asset, []) if item[0] < stamp),
+            key=lambda item: item[0],
+        )[-LOOKBACK:]
+        if len(history) < LOOKBACK:
+            continue
+        values = [value for _, value in history]
+        deviation = statistics.pstdev(values)
+        if deviation <= 1e-12:
+            continue
+        z = (spread - statistics.mean(values)) / deviation
+        features[asset] = {
+            "latest_observed_at_ms": stamp,
+            "latest_signed_spread_100_ln": spread,
+            "absolute_z_score": abs(z),
+            "rich_venue": "bitget" if spread > 0 else "mexc" if spread < 0 else None,
+            "history_observations": len(values),
+            "feature_source": "live_paired_market_observation_against_historical_daily_close_distribution",
+        }
+    return features
+
+
 def build_report(
     source: Path,
     output: Path,
     *,
     now_ms: int | None = None,
     horizon_hours: int = DEFAULT_HORIZON_HOURS,
+    historical_source: Path | None = None,
 ) -> dict[str, Any]:
     if horizon_hours <= 0:
         raise ValueError("horizon_hours must be positive")
     raw_rows = _load_rows(source)
     rows, quality_rejections = screen_research_observations(raw_rows)
-    samples, latest_features = _event_samples(rows, horizon_hours * 3_600_000)
+    if historical_source is not None:
+        historical_raw_rows = _load_rows(historical_source)
+        historical_rows = [
+            row for row in historical_raw_rows
+            if row.get("source_type") == "historical_daily_candle_close"
+            and row.get("quality_pass") is True
+        ]
+        samples, _ = _event_samples(historical_rows, horizon_hours * 3_600_000)
+        latest_features = _latest_features_from_live(rows, historical_rows)
+    else:
+        historical_raw_rows = raw_rows
+        historical_rows = rows
+        samples, latest_features = _event_samples(rows, horizon_hours * 3_600_000)
     horizon_ms = horizon_hours * 3_600_000
     max_delay_ms = max(300_000, min(3_600_000, int(horizon_ms * 0.05)))
     independent_samples = []
@@ -373,9 +441,12 @@ def build_report(
         "schema_version": 1,
         "generated_at_utc": datetime.now(timezone.utc).isoformat(),
         "source_file": source.name,
+        "historical_source_file": historical_source.name if historical_source else source.name,
         "horizon_hours": horizon_hours,
         "raw_observation_rows": len(raw_rows),
         "raw_quality_observations": len(rows),
+        "historical_observation_rows": len(historical_raw_rows),
+        "historical_assets": len({str(row.get("base_asset", "")).upper() for row in historical_rows}),
         "quality_rejected_observations": sum(quality_rejections.values()),
         "quality_rejection_reasons": quality_rejections,
         "quality_screen_version": 1,
@@ -436,10 +507,14 @@ def build_report(
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--input", type=Path, required=True)
+    parser.add_argument("--historical-input", type=Path)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--horizon-hours", type=int, default=DEFAULT_HORIZON_HOURS)
     args = parser.parse_args(argv)
-    report = build_report(args.input, args.output, horizon_hours=args.horizon_hours)
+    report = build_report(
+        args.input, args.output, horizon_hours=args.horizon_hours,
+        historical_source=args.historical_input,
+    )
     print(json.dumps({key: report[key] for key in (
         "horizon_hours", "matured_non_overlapping_events", "training_event_count",
         "holdout_event_count", "holdout_validated", "status", "blockers",
