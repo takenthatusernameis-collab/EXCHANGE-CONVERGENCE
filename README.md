@@ -4,6 +4,12 @@ Research and paper-simulation framework for a single-position Bitget–MEXC conv
 
 **Safety boundary:** unauthenticated public market data only. No private endpoints, real orders, deposits, withdrawals or management of other bots.
 
+## Paper-simulation authorization status
+
+**Strategy-level paper simulation is not running and is not yet authorized.** The scheduled GitHub Actions workflow runs public market-data capture only; it is not a strategy runner. `PaperLedger` is a local library component with no exchange connectivity, and no workflow currently generates strategy entries or exits. The two accepted 511-contract capture runs establish short-window data-collection coverage, not a validated trading signal or executable paper performance.
+
+Do not open or book paper positions until all of the following are independently complete and evidenced: (1) a convergence/event-study model trained and validated on strictly chronological, untouched holdout data with calibrated outcome probabilities; (2) empirical, target-notional liquidity and venue fee calibration; (3) executable paired-book entry/exit simulation including partial and sequential fills, legging exposure and emergency closure; (4) independent funding-event ingestion and reconciliation; (5) simulated cross-venue capital-transfer and unavailable-capital accounting; (6) historical/forward paper evaluation with net equity, drawdown and cost attribution; and (7) multi-day scheduled-capture reliability and gap monitoring. The existing fail-closed authorization gate must remain mandatory; missing evidence must block entries rather than be replaced with optimistic defaults.
+
 ## Universe construction: venue inventories first, intersection second
 
 The system retrieves the contract inventory independently from each venue. It preserves the full returned Bitget USDT-FUTURES catalog and the broad MEXC contract catalog. MEXC's separate country-aware catalog is retained as an availability/configuration overlay rather than allowed to narrow universe membership. Non-qualifying products, paused/offline listings and API restrictions remain visible where reported.
