@@ -1,12 +1,6 @@
 name: depth-stream-capture
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - "src/exchange_convergence/depth_capture.py"
-      - "tests/test_depth_capture.py"
-      - ".github/workflows/depth-stream-capture.yml"
   workflow_dispatch:
     inputs:
       duration-seconds:
