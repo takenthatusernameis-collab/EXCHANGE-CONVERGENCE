@@ -154,6 +154,7 @@ def test_candidate_authorization_joins_forecast_books_funding_and_all_costs(tmp_
         "holdout_start_ms": now - 9_000_000,
         "holdout_end_ms": now - 1_000,
         "holdout_event_count": 100,
+        "holdout_independent_block_count": 20,
         "holdout_calibration_error": 0.05,
         "candidate_forecasts": {"BTC": candidate},
     }

@@ -57,3 +57,16 @@ def test_forecast_report_fails_closed_without_matured_holdout(tmp_path):
     assert report["candidate_forecasts"] == {}
     assert "insufficient matured independent holdout events" in report["blockers"]
     assert json.loads(output.read_text())["report_sha256"] == report["report_sha256"]
+
+
+
+def test_independent_time_blocks_include_embargo_after_each_outcome_window():
+    from exchange_convergence.forecast_validation import _independent_block_id
+
+    horizon = 24 * 60 * 60 * 1000
+    delay = 60 * 60 * 1000
+    width = 2 * horizon + delay
+    start = 1_700_000_000_000
+    assert _independent_block_id(start, horizon, delay) == start // width
+    assert _independent_block_id(start + horizon, horizon, delay) is None
+    assert _independent_block_id(start + width, horizon, delay) == (start + width) // width

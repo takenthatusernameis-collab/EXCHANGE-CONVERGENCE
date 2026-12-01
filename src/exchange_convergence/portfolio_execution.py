@@ -539,7 +539,7 @@ def build_candidate_authorization(
     holdout_start = int(forecast_report["holdout_start_ms"])
     holdout_end = int(forecast_report["holdout_end_ms"])
     validated_at = int(forecast_report["validated_at_ms"])
-    holdout_count = int(forecast_report["holdout_event_count"])
+    holdout_count = int(forecast_report["holdout_independent_block_count"])
     calibration_error = D(str(forecast_report["holdout_calibration_error"]))
     evidence = ForecastValidationEvidence(
         holdout_id=f"{horizon_hours}h:{holdout_start}:{holdout_end}",
