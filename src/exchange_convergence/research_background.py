@@ -109,7 +109,7 @@ def append_observations(
     )
     temporary = target.with_suffix(".jsonl.tmp")
     temporary.write_text(
-        "".join(json.dumps(row, sort_keys=True, separators=(",", ":")) + "\\n" for row in ordered),
+        "".join(json.dumps(row, sort_keys=True, separators=(",", ":")) + "\n" for row in ordered),
         encoding="utf-8",
     )
     temporary.replace(target)
