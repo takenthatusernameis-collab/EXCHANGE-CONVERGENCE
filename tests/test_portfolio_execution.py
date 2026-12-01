@@ -22,12 +22,12 @@ def _write_common_inputs(tmp_path, now_ms):
     with (depth / "venue_contract_inventory.csv").open("w", newline="", encoding="utf-8") as handle:
         writer = csv.DictWriter(handle, fieldnames=[
             "exchange", "symbol", "min_order_qty_native", "contract_size_base",
-            "min_notional_usdt", "taker_fee_rate",
+            "min_notional_usdt", "taker_fee_rate", "qty_step",
         ])
         writer.writeheader()
         writer.writerow({
             "exchange": "bitget", "symbol": "BTCUSDT", "min_order_qty_native": "0.001",
-            "contract_size_base": "1", "min_notional_usdt": "1", "taker_fee_rate": "0.0001",
+            "contract_size_base": "1", "min_notional_usdt": "1", "taker_fee_rate": "0.0001", "qty_step": "0.000001",
         })
         writer.writerow({
             "exchange": "mexc", "symbol": "BTC_USDT", "min_order_qty_native": "0.001",
@@ -115,7 +115,7 @@ def test_candidate_authorization_joins_forecast_books_funding_and_all_costs(tmp_
     research_rows = [
         {
             "base_asset": "BTC", "observed_at_ms": now - (40 - index) * 60_000,
-            "signed_spread_100_ln": str(0.05 + index * 0.00001), "quality_pass": True,
+            "signed_spread_100_ln": str(0.05 + index * 0.00001), "bitget_mid": "102", "mexc_mid": "100", "quality_pass": True,
         }
         for index in range(40)
     ]
