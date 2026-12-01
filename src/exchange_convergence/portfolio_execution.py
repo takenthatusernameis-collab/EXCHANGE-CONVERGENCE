@@ -130,7 +130,12 @@ def _funding_forecast(
     rich_venue: str,
     horizon_hours: int,
     notional_usdt: Decimal,
+    now_ms: int,
 ) -> tuple[Decimal, Decimal, dict[str, Any]]:
+    """Forecast scheduled funding cash flows without confusing update times with settlements."""
+    if now_ms <= 0 or horizon_hours <= 0:
+        raise ValueError("funding forecast clock and horizon must be positive")
+    horizon_end_ms = now_ms + horizon_hours * 3_600_000
     estimates: dict[str, dict[str, Any]] = {}
     for venue, symbol in (("bitget", bitget_symbol), ("mexc", mexc_symbol)):
         relevant = [
@@ -140,40 +145,101 @@ def _funding_forecast(
             and str(row.get("base_asset", "")).upper() == asset.upper()
         ]
         current = [row for row in relevant if row.get("record_type") == "current_estimate"]
+        if not current:
+            raise ValueError(f"current funding estimate missing for {venue}:{symbol}")
+        current_row = max(current, key=lambda x: int(x.get("captured_at_ms", 0) or 0))
+        captured_at_ms = int(current_row.get("captured_at_ms", 0) or 0)
+        if captured_at_ms <= 0 or captured_at_ms > now_ms + 1_000:
+            raise ValueError(f"current funding capture timestamp invalid for {venue}:{symbol}")
+        if now_ms - captured_at_ms > 15 * 60 * 1000:
+            raise ValueError(f"current funding estimate stale for {venue}:{symbol}")
+
         historical = [
             row for row in relevant
             if row.get("source") == "public_historical_funding_endpoint"
             and row.get("settlement_timestamp_ms") is not None
+            and int(row["settlement_timestamp_ms"]) <= captured_at_ms
         ]
-        if not current or len(historical) < MIN_FUNDING_HISTORY:
-            raise ValueError(f"funding history/current estimate incomplete for {venue}:{symbol}")
-        current_row = max(current, key=lambda x: int(x.get("captured_at_ms", 0) or 0))
+        if len(historical) < MIN_FUNDING_HISTORY:
+            raise ValueError(f"funding history incomplete for {venue}:{symbol}")
         historical.sort(key=lambda x: int(x["settlement_timestamp_ms"]))
-        rates = [D(str(row["funding_rate"])) for row in historical[-24:]]
-        if any(not rate.is_finite() for rate in rates):
+        deduplicated = {
+            int(row["settlement_timestamp_ms"]): D(str(row["funding_rate"]))
+            for row in historical
+        }
+        historical_rates = list(deduplicated.values())
+        if len(historical_rates) < MIN_FUNDING_HISTORY:
+            raise ValueError(f"unique funding history incomplete for {venue}:{symbol}")
+        if any(not rate.is_finite() for rate in historical_rates):
             raise ValueError(f"non-finite funding rate in {venue}:{symbol}")
+
         interval_raw = current_row.get("funding_interval_hours")
         if interval_raw in (None, ""):
-            intervals = []
-            for left, right in zip(historical, historical[1:]):
-                delta = int(right["settlement_timestamp_ms"]) - int(left["settlement_timestamp_ms"])
-                if delta > 0:
-                    intervals.append(delta / 3_600_000)
-            interval = D(str(statistics.median(intervals))) if intervals else None
+            intervals = [
+                (right - left) / 3_600_000
+                for left, right in zip(deduplicated, list(deduplicated)[1:])
+                if right > left
+            ]
+            interval_hours = statistics.median(intervals) / 1 if intervals else None
         else:
-            interval = D(str(interval_raw))
-        if interval is None or interval <= 0:
+            interval_hours = float(interval_raw)
+        if interval_hours is None or not math.isfinite(float(interval_hours)) or interval_hours <= 0:
             raise ValueError(f"funding interval is unknown for {venue}:{symbol}")
-        median_rate = D(str(statistics.median(rates)))
+        interval_ms = int(float(interval_hours) * 3_600_000)
+        if interval_ms <= 0:
+            raise ValueError(f"funding interval is invalid for {venue}:{symbol}")
+
+        median_rate = D(str(statistics.median(historical_rates[-24:])))
         current_rate = D(str(current_row["funding_rate"]))
-        settlements = max(1, math.ceil(horizon_hours / float(interval)))
-        expected_rate_sum = current_rate + median_rate * (settlements - 1)
-        deviations = [abs(float(rate - median_rate)) for rate in rates]
+        if not current_rate.is_finite():
+            raise ValueError(f"non-finite current funding rate in {venue}:{symbol}")
+        deviations = [abs(float(rate - median_rate)) for rate in historical_rates[-24:]]
         rate_uncertainty = D(str(_percentile(deviations, 0.95)))
+        last_settlement = max(deduplicated)
+        first_predicted = last_settlement + interval_ms
+        while first_predicted <= now_ms:
+            first_predicted += interval_ms
+
+        reference_kind = str(current_row.get("funding_time_reference_kind") or "unknown")
+        reference_timestamp = int(current_row.get("funding_time_reference_ms", 0) or 0)
+        if reference_kind == "next_settlement":
+            if reference_timestamp <= 0:
+                raise ValueError(f"next settlement timestamp missing for {venue}:{symbol}")
+            first_settlement = reference_timestamp
+            while first_settlement <= now_ms:
+                first_settlement += interval_ms
+        else:
+            first_settlement = first_predicted
+
+        settlement_times = []
+        settlement = first_settlement
+        while settlement <= horizon_end_ms:
+            settlement_times.append(settlement)
+            settlement += interval_ms
+
+        use_current_rate = False
+        if settlement_times and reference_timestamp > now_ms:
+            if reference_kind == "next_settlement":
+                use_current_rate = settlement_times[0] == reference_timestamp
+            elif reference_kind == "next_rate_update":
+                # The current rate is usable only if it cannot be updated before
+                # the next scheduled settlement.
+                use_current_rate = reference_timestamp > settlement_times[0]
+
+        expected_rates = []
+        for index, _ in enumerate(settlement_times):
+            expected_rates.append(
+                current_rate if index == 0 and use_current_rate else median_rate
+            )
+        expected_rate_sum = sum(expected_rates, D("0"))
         estimates[venue] = {
-            "interval_hours": str(interval),
-            "settlements": settlements,
+            "interval_hours": str(interval_hours),
+            "settlements": len(settlement_times),
+            "settlement_timestamps_ms": settlement_times,
             "current_rate": str(current_rate),
+            "current_reference_kind": reference_kind,
+            "current_reference_timestamp_ms": reference_timestamp or None,
+            "current_rate_applied": use_current_rate,
             "historical_median_rate": str(median_rate),
             "expected_rate_sum": str(expected_rate_sum),
             "rate_uncertainty_p95": str(rate_uncertainty),
@@ -181,17 +247,17 @@ def _funding_forecast(
 
     bitget_sum = D(estimates["bitget"]["expected_rate_sum"])
     mexc_sum = D(estimates["mexc"]["expected_rate_sum"])
-    # Positive funding is received by shorts and paid by longs.
     if rich_venue == "bitget":
         cash_flow = notional_usdt * (bitget_sum - mexc_sum)
-    else:
+    elif rich_venue == "mexc":
         cash_flow = notional_usdt * (mexc_sum - bitget_sum)
+    else:
+        raise ValueError("rich venue must be Bitget or MEXC")
     uncertainty = notional_usdt * (
         D(estimates["bitget"]["rate_uncertainty_p95"]) * int(estimates["bitget"]["settlements"])
         + D(estimates["mexc"]["rate_uncertainty_p95"]) * int(estimates["mexc"]["settlements"])
     )
     return cash_flow, uncertainty, estimates
-
 
 def _legging_risk(
     rows: list[dict[str, Any]], *, asset: str, notional_usdt: Decimal
@@ -390,6 +456,7 @@ def build_candidate_authorization(
         rich_venue=rich_venue,
         horizon_hours=horizon_hours,
         notional_usdt=target_notional_usdt,
+        now_ms=now_ms,
     )
     spread_rows = _read_jsonl(research_observations_path)
     execution_delay, legging_risk, delay_details = _legging_risk(

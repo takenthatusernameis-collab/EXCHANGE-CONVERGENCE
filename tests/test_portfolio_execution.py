@@ -63,31 +63,37 @@ def _write_funding(path, rows):
     path.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
 
 
-def test_funding_forecast_applies_short_receive_long_pay_signs():
+def test_funding_forecast_respects_next_rate_update_vs_next_settlement():
+    now = 1_700_000_000_000
     rows = []
-    for venue, symbol, rate in (
-        ("bitget", "BTCUSDT", "0.0001"),
-        ("mexc", "BTC_USDT", "0.00005"),
+    for venue, symbol, historical_rate, current_rate, reference_kind, reference_ms in (
+        ("bitget", "BTCUSDT", "0.00005", "0.0001", "next_rate_update", now + 30 * 60_000),
+        ("mexc", "BTC_USDT", "0.00001", "0.00002", "next_settlement", now + 60 * 60_000),
     ):
         for index in range(8):
             rows.append({
                 "base_asset": "BTC", "venue": venue, "symbol": symbol,
                 "source": "public_historical_funding_endpoint",
-                "settlement_timestamp_ms": 1_700_000_000_000 + index * 4 * 3_600_000,
-                "funding_rate": rate,
+                "settlement_timestamp_ms": now - (31 - index * 4) * 3_600_000,
+                "funding_rate": historical_rate,
             })
         rows.append({
             "base_asset": "BTC", "venue": venue, "symbol": symbol,
-            "record_type": "current_estimate", "captured_at_ms": 1_700_100_000_000,
-            "funding_interval_hours": "4", "funding_rate": rate,
+            "record_type": "current_estimate", "captured_at_ms": now,
+            "funding_interval_hours": "4", "funding_rate": current_rate,
+            "funding_time_reference_kind": reference_kind,
+            "funding_time_reference_ms": reference_ms,
         })
     cash, uncertainty, detail = _funding_forecast(
         rows, asset="BTC", bitget_symbol="BTCUSDT", mexc_symbol="BTC_USDT",
-        rich_venue="bitget", horizon_hours=24, notional_usdt=D("10"),
+        rich_venue="bitget", horizon_hours=24, notional_usdt=D("10"), now_ms=now,
     )
-    assert cash > 0
-    assert uncertainty == 0
     assert detail["bitget"]["settlements"] == 6
+    assert detail["mexc"]["settlements"] == 6
+    assert detail["bitget"]["current_rate_applied"] is False
+    assert detail["mexc"]["current_rate_applied"] is True
+    assert cash == D("0.0023")
+    assert uncertainty == 0
 
 
 def test_candidate_authorization_joins_forecast_books_funding_and_all_costs(tmp_path):
