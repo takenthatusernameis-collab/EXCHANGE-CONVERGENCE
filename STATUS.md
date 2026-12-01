@@ -4,7 +4,7 @@
 
 ## Current operating state — deployed, entries still fail closed
 
-**Paper capital configuration:** 10 USDT total, split 5 USDT per venue; 2× leverage per leg; target 10 USDT notional per leg, constrained by contract minimums, precision and available venue balances. This is paper accounting only. <MemoryCite />
+**Paper capital configuration:** 10 USDT total, split 5 USDT per venue; 2× leverage per leg; target 10 USDT notional per leg, constrained by contract minimums, precision and available venue balances. This is paper accounting only.
 
 - The recurring workflow is a single integrated hourly cycle: full-universe capture → matched historical basis and funding → matured event outcomes → chronological forecast → candidate-scoped fresh books → full-friction execution authorization → ENTER / HOLD / EXIT / SWITCH / NO_TRADE → persistent ledger and evidence archive.
 - Forecast validation is now real and independent rather than descriptive: the persisted report records **3,327 training events / 1,881 holdout events**, **51 training / 22 independent holdout blocks**, and four current candidate forecasts. The report is marked `validated_walk_forward_forecast`.
