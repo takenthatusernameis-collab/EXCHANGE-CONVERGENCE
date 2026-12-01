@@ -448,3 +448,190 @@ def test_operational_reliability_is_a_binding_entry_gate(tmp_path, monkeypatch):
     assert report["cycle"]["paper_positions_opened_this_cycle"] == 0
     assert ledger.entries == 0
     assert "multi-day reliability evidence incomplete" in report["cycle"]["activation_blockers"]
+
+
+
+def _real_cycle_authorization(now_ms):
+    from exchange_convergence.execution import BookFill, build_marketable_pair_entry
+    from exchange_convergence.models import BookLevel, Exchange, OrderBook, OrderSide
+    from exchange_convergence.profitability import (
+        ConvergenceForecast, ForecastScenario, ForecastValidationEvidence,
+        FillCostInput, authorize_pair_entry,
+    )
+
+    bitget = OrderBook(
+        exchange=Exchange.BITGET, symbol="BTCUSDT",
+        exchange_timestamp_ms=now_ms - 50, received_timestamp_ms=now_ms - 20,
+        bids=(BookLevel(Decimal("99"), Decimal("10")),),
+        asks=(BookLevel(Decimal("101"), Decimal("10")),),
+    )
+    mexc = OrderBook(
+        exchange=Exchange.MEXC, symbol="BTC_USDT",
+        exchange_timestamp_ms=now_ms - 60, received_timestamp_ms=now_ms - 10,
+        bids=(BookLevel(Decimal("99"), Decimal("10")),),
+        asks=(BookLevel(Decimal("101"), Decimal("10")),),
+    )
+    pair = build_marketable_pair_entry(
+        rich_venue="bitget", bitget_book=bitget, mexc_book=mexc,
+        target_notional_per_leg_usdt=Decimal("9.98"),
+    )
+    entry = (
+        FillCostInput(pair.rich_fill, bitget.mid_price, Decimal("0.0001")),
+        FillCostInput(pair.cheap_fill, mexc.mid_price, Decimal("0.0001")),
+    )
+    exit_fills = (
+        FillCostInput(
+            BookFill(
+                OrderSide.BUY, pair.rich_fill.quantity_base,
+                pair.rich_fill.quantity_base * Decimal("101"),
+                Decimal("101"), Decimal("101"),
+            ),
+            bitget.mid_price, Decimal("0.0001"),
+        ),
+        FillCostInput(
+            BookFill(
+                OrderSide.SELL, pair.cheap_fill.quantity_base,
+                pair.cheap_fill.quantity_base * Decimal("99"),
+                Decimal("99"), Decimal("99"),
+            ),
+            mexc.mid_price, Decimal("0.0001"),
+        ),
+    )
+    evidence = ForecastValidationEvidence(
+        holdout_id="cycle-integration-holdout",
+        report_sha256="c" * 64,
+        training_data_end_ms=now_ms - 3_000,
+        holdout_start_ms=now_ms - 2_999,
+        holdout_end_ms=now_ms - 1_000,
+        validated_at_ms=now_ms - 100,
+        holdout_observation_count=100,
+        probability_calibration_error=Decimal("0.05"),
+        maximum_calibration_error=Decimal("0.10"),
+    )
+    forecast = ConvergenceForecast(
+        horizon="24h", model_id="cycle-integration-model",
+        holdout_id=evidence.holdout_id, out_of_sample_validated=True,
+        calibration_observation_count=100, validation_evidence=evidence,
+        scenarios=(
+            ForecastScenario("convergence", Decimal("0.9"), Decimal("1.0")),
+            ForecastScenario("adverse", Decimal("0.1"), Decimal("-0.2")),
+        ),
+    )
+    authorization = authorize_pair_entry(
+        pair_entry=pair, bitget_book=bitget, mexc_book=mexc,
+        entry_fills=entry, exit_fills=exit_fills,
+        funding_cash_flow_usdt=Decimal("0"),
+        transfer_fees_usdt=Decimal("0"),
+        capital_opportunity_cost_usdt=Decimal("0"),
+        execution_delay_cost_usdt=Decimal("0"),
+        capital_lockup_cost_usdt=Decimal("0"),
+        cancel_replace_costs_usdt=Decimal("0"),
+        legging_risk_reserve_usdt=Decimal("0"),
+        emergency_exit_reserve_usdt=Decimal("0"),
+        model_uncertainty_reserve_usdt=Decimal("0"),
+        other_costs_usdt=Decimal("0"),
+        now_ms=now_ms, bitget_clock_offset_ms=0, mexc_clock_offset_ms=0,
+        forecast=forecast, minimum_net_profit_usdt=Decimal("0.01"),
+    )
+    return authorization
+
+
+def test_unified_cycle_enters_exits_and_reconstructs_real_paper_ledger(tmp_path, monkeypatch):
+    from exchange_convergence import paper_cycle as module
+    from exchange_convergence.execution import BookFill
+    from exchange_convergence.models import BookLevel, Exchange, OrderBook, OrderSide
+    from exchange_convergence.paper import PaperLedger
+    from exchange_convergence.profitability import FillCostInput
+
+    now = datetime(2026, 12, 1, 12, tzinfo=timezone.utc)
+    now_ms = int(now.timestamp() * 1000)
+    authorization = _real_cycle_authorization(now_ms)
+    state = tmp_path / "state"
+    summary = tmp_path / "summary.json"
+    summary.write_text(json.dumps({
+        "input_present": True, "counts": {"quality_pass_observations": 1},
+    }), encoding="utf-8")
+    forecast = tmp_path / "forecast.json"
+    forecast.write_text(json.dumps({
+        "holdout_validated": True,
+        "candidate_forecasts": {"BTC": {"holdout_validated": True}},
+    }), encoding="utf-8")
+    monkeypatch.setattr(
+        module, "evaluate_operational_reliability",
+        lambda **kwargs: {"ready": True, "blockers": []},
+    )
+    monkeypatch.setattr(
+        module, "build_candidate_authorization",
+        lambda **kwargs: (authorization, {"base_asset": "BTC"}),
+    )
+
+    entered = module.run_cycle(
+        observation_summary=summary, state_dir=state, run_id="integration-enter",
+        forecast_report=forecast, depth_dir=tmp_path / "depth",
+        funding_observations=tmp_path / "funding.jsonl", now=now,
+    )
+    assert entered["cycle"]["decision"] == "ENTER"
+    assert entered["cycle"]["paper_positions_opened_this_cycle"] == 1
+    assert entered["portfolio"]["open_positions_count"] == 1
+
+    position = PaperLedger(state / "paper_positions.jsonl").open_positions[0]
+    exit_now = now + timedelta(hours=1)
+    exit_now_ms = int(exit_now.timestamp() * 1000)
+    bitget = OrderBook(
+        exchange=Exchange.BITGET, symbol="BTCUSDT",
+        exchange_timestamp_ms=exit_now_ms - 50, received_timestamp_ms=exit_now_ms - 20,
+        bids=(BookLevel(Decimal("99"), Decimal("10")),),
+        asks=(BookLevel(Decimal("101"), Decimal("10")),),
+    )
+    mexc = OrderBook(
+        exchange=Exchange.MEXC, symbol="BTC_USDT",
+        exchange_timestamp_ms=exit_now_ms - 60, received_timestamp_ms=exit_now_ms - 10,
+        bids=(BookLevel(Decimal("99"), Decimal("10")),),
+        asks=(BookLevel(Decimal("101"), Decimal("10")),),
+    )
+    rich_exit = FillCostInput(
+        BookFill(
+            OrderSide.BUY, position.rich_entry_fill.quantity_base,
+            position.rich_entry_fill.quantity_base * Decimal("101"),
+            Decimal("101"), Decimal("101"),
+        ),
+        bitget.mid_price, Decimal("0.0001"),
+    )
+    cheap_exit = FillCostInput(
+        BookFill(
+            OrderSide.SELL, position.cheap_entry_fill.quantity_base,
+            position.cheap_entry_fill.quantity_base * Decimal("99"),
+            Decimal("99"), Decimal("99"),
+        ),
+        mexc.mid_price, Decimal("0.0001"),
+    )
+    monkeypatch.setattr(module, "build_exit_plan", lambda **kwargs: SimpleNamespace(
+        should_exit=True, reason="integration test exit",
+        mark_to_market_pnl_usdt=Decimal("-0.4"),
+        net_mark_to_market_pnl_usdt=Decimal("-0.4"),
+        switching_cost_usdt=Decimal("0"),
+        remaining_horizon_hours=Decimal("23"),
+        bitget_book=bitget, mexc_book=mexc,
+        bitget_clock_offset_ms=0, mexc_clock_offset_ms=0,
+        rich_exit=rich_exit, cheap_exit=cheap_exit,
+        funding_cash_flow_usdt=Decimal("0"),
+        additional_costs_usdt=Decimal("0"),
+        funding_cash_flow_by_venue_usdt={"bitget": Decimal("0"), "mexc": Decimal("0")},
+        additional_costs_by_venue_usdt={"bitget": Decimal("0"), "mexc": Decimal("0")},
+    ))
+    closed = module.run_cycle(
+        observation_summary=summary, state_dir=state, run_id="integration-exit",
+        depth_dir=tmp_path / "depth", funding_observations=tmp_path / "funding.jsonl",
+        now=exit_now,
+    )
+    restored = PaperLedger(state / "paper_positions.jsonl")
+    assert closed["cycle"]["decision"] == "EXIT"
+    assert closed["cycle"]["paper_positions_closed_this_cycle"] == 1
+    assert closed["portfolio"]["open_positions_count"] == 0
+    assert len(restored.open_positions) == 0
+    assert len(restored.closed_positions) == 1
+    events = [
+        json.loads(line)
+        for line in (state / "paper_positions.jsonl").read_text(encoding="utf-8").splitlines()
+    ]
+    assert [event["event"] for event in events] == ["paper_entry", "paper_exit"]
