@@ -207,3 +207,13 @@ Current performance correction on main:
 - End-of-run fresh-book counts and final pair-quality failures are reported separately for transparency.
 - Workflow timeout increased to 45 minutes for manual diagnostic runs up to the configured capture duration plus recovery grace. Scheduled runs retain a 600-second observation period and 120-second recovery grace.
 - New helper tests exercise the explicit operational-gate criteria; the latest test run after this change is pending.
+
+
+## Consolidated live paper action runner — 2026-12-01
+
+- Replaced the former capture-only workflow display with one prominent **🚦 LIVE PAPER SIMULATION — ACTION RUNNER** workflow. It runs on the existing 15-minute schedule and supports manual `workflow_dispatch` runs with capture duration, recovery grace and opt-in raw-frame diagnostics.
+- The serialized pipeline now restores durable paper state, captures the full common Bitget–MEXC universe, builds the shadow candidate ledger, runs a paper-cycle heartbeat, persists the append-only event ledger and portfolio snapshot to the `paper-state` branch, and uploads 30-day artifacts plus a daily Release evidence bundle.
+- Added `paper_cycle.py` and regression tests. Each cycle records observed quality-pass counts, diagnostic candidates, activation blockers and an idempotent run identifier. The portfolio heartbeat starts at 10 USDT and carries forward capital/equity/peak/drawdown state without inventing fills or PnL.
+- **Important activation boundary:** this is the operational scheduled/manual runner and durable observation/accounting heartbeat. It does not yet execute strategy entries. Independent chronological forecast validation, executable paired-fill and friction modelling, funding/transfer reconciliation and the separate `AuthorizedPairEntry` object remain mandatory. No gate was weakened; no private endpoints, real orders, transfers or testnet actions were introduced.
+- Initial validation runs were launched on the implementation commits. Their final CI and live-run outcomes must be recorded before calling this deployment fully accepted. A successful heartbeat does not establish strategy profitability or an open simulated position.
+- Operating guide: [docs/LIVE_PAPER_ACTION_RUNNER.md](docs/LIVE_PAPER_ACTION_RUNNER.md).
