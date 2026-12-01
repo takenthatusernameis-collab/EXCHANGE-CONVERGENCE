@@ -33,6 +33,9 @@ def run_cycle(
     state_dir: Path,
     run_id: str,
     run_attempt: str = "1",
+    execution_cost_report: Path | None = None,
+    funding_summary: Path | None = None,
+    event_study_report: Path | None = None,
     now: datetime | None = None,
 ) -> dict[str, Any]:
     """Persist an idempotent cycle record and a conservative portfolio snapshot."""
@@ -81,6 +84,9 @@ def run_cycle(
         summary=summary,
         state_dir=state_dir,
         previous_portfolio=previous,
+        execution_cost_report_path=execution_cost_report,
+        funding_summary_path=funding_summary,
+        event_study_report_path=event_study_report,
     )
     blockers = list(dict.fromkeys([*blockers, *decision["activation_blockers"]]))
     cycle = {
@@ -137,12 +143,18 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--state-dir", type=Path, required=True)
     parser.add_argument("--run-id", default=os.environ.get("GITHUB_RUN_ID", "local"))
     parser.add_argument("--run-attempt", default=os.environ.get("GITHUB_RUN_ATTEMPT", "1"))
+    parser.add_argument("--execution-cost-report", type=Path)
+    parser.add_argument("--funding-summary", type=Path)
+    parser.add_argument("--event-study-report", type=Path)
     args = parser.parse_args(argv)
     print(json.dumps(run_cycle(
         observation_summary=args.observation_summary,
         state_dir=args.state_dir,
         run_id=args.run_id,
         run_attempt=args.run_attempt,
+        execution_cost_report=args.execution_cost_report,
+        funding_summary=args.funding_summary,
+        event_study_report=args.event_study_report,
     ), indent=2))
     return 0
 
