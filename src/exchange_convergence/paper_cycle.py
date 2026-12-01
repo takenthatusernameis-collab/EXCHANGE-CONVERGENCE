@@ -76,8 +76,11 @@ def run_cycle(
     if int(previous.get("open_positions_count", 0) or 0) > 0 and not position_ledger_path.exists():
         raise ValueError("persisted portfolio reports open positions but the append-only position ledger is missing")
     initial_capital = float(previous.get("initial_capital_usdt", INITIAL_CAPITAL_USDT))
-    unrealized_pnl: Decimal | None = Decimal("0")
-    equity_status = "realized_only_no_open_positions"
+    unrealized_pnl: Decimal | None = None if open_positions else Decimal("0")
+    equity_status = (
+        "unrealized_pnl_unavailable_fresh_cycle_not_yet_marked"
+        if open_positions else "realized_only_no_open_positions"
+    )
     realized_pnl = float(sum(
         (position.realized_net_pnl_usdt for position in position_ledger.closed_positions),
         start=Decimal("0"),
@@ -218,6 +221,9 @@ def run_cycle(
                                 authorization=authorization,
                             )
                             opened_this_cycle = 1
+                        if opened_this_cycle:
+                            unrealized_pnl = None
+                            equity_status = "new_position_opened_marking_deferred_until_next_fresh_cycle"
                         action = "SWITCH"
                     else:
                         action = "EXIT"
@@ -269,6 +275,9 @@ def run_cycle(
                 authorization=authorization,
             )
             opened_this_cycle = 1
+        if opened_this_cycle:
+            unrealized_pnl = None
+            equity_status = "new_position_opened_marking_deferred_until_next_fresh_cycle"
         decision = {
             **decision,
             "decision": "ENTER" if opened_this_cycle else "NO_OP",
