@@ -52,13 +52,17 @@ A green workflow, a successful heartbeat, a large spread, or a shadow ranking is
 
 **Acceptance**
 - Selected universe equals the complete common eligible universe; no hidden top-N subset.
-- Every selected contract has a valid reconstructed book on both venues at final acceptance, both venues have recorded snapshots, and every contract has at least one quality-passing paired observation during the capture.
-- No terminal shard errors, missing final-sample rows, unresolved sequence gaps or silent symbol drops.
+- Every selected contract has a valid reconstructed book on both venues at final acceptance and both venues have recorded snapshots. Every selected symbol must also have an explicit per-symbol disposition: quality-passed/eligible or quarantined with a reason. Do not treat the current aggregate 20-pair minimum as proof of full-universe quality coverage.
+- No terminal shard errors, missing final-sample rows, unresolved sequence gaps or silent symbol drops. Add a regression test that the operational summary cannot report full-universe certification when symbol dispositions are missing.
 - Each observation meets the existing 120-second research book-age and 60-second corrected source-skew limits. Pre-trade execution checks remain stricter: 15-second book age and 10-second pair skew.
 - At least three distinct scheduled full-universe cycles pass before describing the collector as operationally reliable. Report reconnect rates, recovery latency, coverage and gaps; do not hide failed cycles.
 
 **Known evidence**
-- The earlier 10-minute run 46543970876 still failed acceptance: MEXC had 422/511 valid/fresh books at completion after three whole-shard disconnects, despite successful recovery of 10 symbol-local incidents. The 120-second recovery grace and final per-symbol acceptance sample were added afterward. A newer passing full-universe result must be inspected before closing this gate.
+- The earlier 10-minute run 46543970876 failed acceptance: MEXC had 422/511 valid/fresh books at completion after three whole-shard disconnects. The 120-second recovery grace and final per-symbol acceptance sample were added afterward.
+- Runner run [#206](https://github.com/takenthatusernameis-collab/EXCHANGE-CONVERGENCE/actions/runs/46645116640) subsequently completed every pipeline step successfully. Its incremental capture selected all 511 common contracts, had 511 valid books at end on both venues, 509 unique symbols with at least one quality-passing paired observation, 1,206 quality-pass rows, and no reconnects or integrity failures. The capture's `operational_pass=true` is currently based on a 20-symbol minimum; it is not proof that every selected symbol passed. The two symbols without a quality-passing observation must be identified and explicitly quarantined or the quality coverage gate must be strengthened before full-universe certification.
+- The same run's depth capture covered all 511 pairs with 1,512/1,519 paired-depth observations passing; the seven candidate-book refreshes all passed quality. Funding capture completed all 511 pairs with zero errors and 511 current funding records per venue.
+- The 24-hour walk-forward forecast passed: 51 training blocks, 22 holdout blocks, 487 training assets, 493 holdout assets, calibration error 0.0096, and holdout Brier score 0.2295 versus a 0.2397 training-base-rate benchmark. Four candidate forecasts were emitted (AXIS, EVAA, INJ, RUNE). Forecast validation is therefore no longer the leading blocker.
+- The paper decision remained `NO_TRADE`: no position opened, equity remained 10 USDT, and strategy entry remained disabled. The current blocker was operational reliability: 19/24 successful scheduled cycles, only 1/3 distinct UTC days, 3/12 canary runs, and only 1/3 canary days.
 
 ### Gate 2 — Accumulate defensible convergence history
 
