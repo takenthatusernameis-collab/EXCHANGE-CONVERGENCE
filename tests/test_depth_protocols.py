@@ -9,6 +9,7 @@ from exchange_convergence.depth_protocols import (
     BookProtocolError,
     parse_bitget_uta_books,
     parse_mexc_depth_update,
+    parse_mexc_depth_full_protobuf,
     parse_mexc_rest_depth_snapshot,
     parse_mexc_depth_commits,
     select_mexc_commit_bridge,
@@ -273,3 +274,88 @@ def test_mexc_multiplexed_parser_returns_actual_symbol():
     )
     assert frame is not None
     assert frame.symbol == "ETH_USDT"
+
+
+
+def _pb_varint(value: int) -> bytes:
+    output = bytearray()
+    while value > 0x7F:
+        output.append((value & 0x7F) | 0x80)
+        value >>= 7
+    output.append(value)
+    return bytes(output)
+
+
+def _pb_uint(field: int, value: int) -> bytes:
+    return _pb_varint(field << 3) + _pb_varint(value)
+
+
+def _pb_bytes(field: int, value: bytes) -> bytes:
+    return _pb_varint((field << 3) | 2) + _pb_varint(len(value)) + value
+
+
+def _pb_depth_item(price: str, volume: str) -> bytes:
+    return _pb_bytes(1, price.encode()) + _pb_bytes(2, volume.encode())
+
+
+def _pb_wrapper(symbol: str, channel: str, timestamp: int, data_field: int, data: bytes) -> bytes:
+    return (
+        _pb_bytes(1, symbol.encode())
+        + _pb_bytes(2, channel.encode())
+        + _pb_uint(3, timestamp)
+        + _pb_bytes(data_field, data)
+    )
+
+
+def test_mexc_protobuf_incremental_depth_wrapper_decodes_and_applies():
+    timestamp = 1_700_000_000_000
+    depth_info = (
+        _pb_bytes(1, _pb_depth_item("101", "2"))
+        + _pb_bytes(2, _pb_depth_item("100", "3"))
+        + _pb_uint(3, 501)
+        + _pb_uint(4, timestamp)
+    )
+    frame = parse_mexc_depth_update(
+        _pb_wrapper("BTC_USDT", "push.depth", timestamp, 2015, depth_info),
+        expected_symbol="BTC_USDT",
+        received_timestamp_ms=timestamp + 10,
+    )
+    assert frame is not None
+    assert frame.action == "update"
+    assert frame.version == 501
+    assert frame.asks == (("101", "2"),)
+    assert frame.bids == (("100", "3"),)
+    assert frame.timestamp_ms == timestamp
+
+
+def test_mexc_protobuf_full_depth_wrapper_decodes_snapshot():
+    timestamp = 1_700_000_000_000
+    depth_merge = (
+        _pb_bytes(1, _pb_depth_item("101", "2"))
+        + _pb_bytes(2, _pb_depth_item("100", "3"))
+        + _pb_uint(3, 500)
+        + _pb_uint(4, 501)
+        + _pb_uint(5, timestamp)
+        + _pb_uint(6, timestamp)
+    )
+    frame = parse_mexc_depth_full_protobuf(
+        _pb_wrapper("BTC_USDT", "push.depth.full", timestamp, 2016, depth_merge),
+        expected_symbol="BTC_USDT",
+        received_timestamp_ms=timestamp + 10,
+    )
+    assert frame.action == "snapshot"
+    assert frame.version == 501
+    assert frame.asks == (("101", "2"),)
+    assert frame.bids == (("100", "3"),)
+    assert frame.timestamp_ms == timestamp
+
+
+def test_mexc_protobuf_wrapper_rejects_missing_symbol_or_wrong_payload():
+    timestamp = 1_700_000_000_000
+    depth_info = _pb_uint(3, 501) + _pb_uint(4, timestamp)
+    with pytest.raises(BookProtocolError, match="missing_identity_or_payload"):
+        parse_mexc_depth_update(
+            _pb_wrapper("", "push.depth", timestamp, 2015, depth_info),
+            expected_symbol=None,
+            received_timestamp_ms=timestamp + 1,
+        )
