@@ -1,0 +1,176 @@
+"""Background convergence event-study worker.
+
+This worker builds descriptive, explicitly exploratory forward outcomes from
+persisted one-minute paired spreads. It does not emit calibrated probabilities,
+authorize trades, or modify the live paper portfolio.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import statistics
+from collections import defaultdict
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+HORIZONS_MS = {
+    "1h": 60 * 60 * 1000,
+    "4h": 4 * 60 * 60 * 1000,
+    "12h": 12 * 60 * 60 * 1000,
+    "24h": 24 * 60 * 60 * 1000,
+    "3d": 3 * 24 * 60 * 60 * 1000,
+    "7d": 7 * 24 * 60 * 60 * 1000,
+}
+
+
+def _rows(path: Path) -> list[dict[str, Any]]:
+    if not path.exists():
+        return []
+    result = []
+    with path.open(encoding="utf-8") as handle:
+        for line in handle:
+            try:
+                row = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if isinstance(row, dict):
+                result.append(row)
+    return result
+
+
+def append_observations(source: Path, state_dir: Path) -> int:
+    """Merge observations idempotently by (asset, observed timestamp)."""
+    state_dir.mkdir(parents=True, exist_ok=True)
+    target = state_dir / "research_observations.jsonl"
+    existing = _rows(target)
+    seen = {
+        (str(row.get("base_asset", "")), int(row.get("observed_at_ms", 0)))
+        for row in existing
+    }
+    added = 0
+    with target.open("a", encoding="utf-8") as output:
+        for row in _rows(source):
+            asset = str(row.get("base_asset", ""))
+            stamp = int(row.get("observed_at_ms", 0) or 0)
+            if not asset or stamp <= 0 or (asset, stamp) in seen:
+                continue
+            output.write(json.dumps(row, sort_keys=True, separators=(",", ":")) + "\n")
+            seen.add((asset, stamp))
+            added += 1
+    return added
+
+
+def build_report(source: Path, output: Path, *, now_ms: int | None = None) -> dict[str, Any]:
+    rows = _rows(source)
+    by_asset: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    for row in rows:
+        try:
+            if row.get("quality_pass") is not True:
+                continue
+            asset = str(row["base_asset"])
+            stamp = int(row["observed_at_ms"])
+            spread = float(row["signed_spread_100_ln"])
+            if not asset or stamp <= 0:
+                continue
+            by_asset[asset].append({"timestamp_ms": stamp, "spread": spread})
+        except (KeyError, TypeError, ValueError):
+            continue
+
+    horizons: dict[str, Any] = {}
+    for label, horizon in HORIZONS_MS.items():
+        changes: list[float] = []
+        convergence: list[bool] = []
+        adverse: list[bool] = []
+        for observations in by_asset.values():
+            observations.sort(key=lambda item: item["timestamp_ms"])
+            # For each origin, use the first observation at/after the horizon.
+            for index, origin in enumerate(observations):
+                target_time = origin["timestamp_ms"] + horizon
+                future = next(
+                    (item for item in observations[index + 1:] if item["timestamp_ms"] >= target_time),
+                    None,
+                )
+                if future is None:
+                    continue
+                start_abs = abs(origin["spread"])
+                end_abs = abs(future["spread"])
+                if start_abs <= 0.01:
+                    continue
+                change = (end_abs - start_abs) / start_abs
+                changes.append(change)
+                convergence.append(end_abs < start_abs)
+                adverse.append(end_abs > start_abs * 1.25)
+        matured = len(changes)
+        horizons[label] = {
+            "matured_observations": matured,
+            "convergence_fraction_descriptive": (
+                sum(convergence) / matured if matured else None
+            ),
+            "adverse_expansion_over_25pct_fraction_descriptive": (
+                sum(adverse) / matured if matured else None
+            ),
+            "median_relative_absolute_spread_change": (
+                statistics.median(changes) if matured else None
+            ),
+            "status": "exploratory_only_not_forecast_validation",
+        }
+
+    report = {
+        "schema_version": 1,
+        "generated_at_utc": datetime.now(timezone.utc).isoformat(),
+        "source_file": source.name,
+        "raw_observation_rows": len(rows),
+        "assets_with_observations": len(by_asset),
+        "horizons": horizons,
+        "research_status": "background_event_study_exploratory",
+        "forecast_probabilities_emitted": False,
+        "holdout_validated": False,
+        "paper_entry_authorized": False,
+        "limitations": [
+            "Observational outcomes are not causal or calibrated forecasts.",
+            "Overlapping origin observations are dependent and are not independent samples.",
+            "This report does not apply contract-identity anomaly quarantine or executable fill costs.",
+            "Only strictly matured forward observations are included at each horizon.",
+            "The untouched chronological holdout and probability calibration gates remain separate.",
+        ],
+        "next_background_tasks": [
+            "contract identity and price-scale anomaly audit",
+            "non-overlapping event sampling and chronological train/holdout split",
+            "paired depth replay with partial and sequential fills",
+            "venue fee-tier and funding-history reconciliation",
+            "capital-transfer and unavailable-capital cost model",
+        ],
+    }
+    output.parent.mkdir(parents=True, exist_ok=True)
+    output.write_text(json.dumps(report, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    return report
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--append-file", type=Path)
+    parser.add_argument("--state-dir", type=Path, required=True)
+    parser.add_argument("--evaluate", action="store_true")
+    args = parser.parse_args(argv)
+    if args.append_file:
+        added = append_observations(args.append_file, args.state_dir)
+        print(json.dumps({"observations_added": added}))
+    if args.evaluate:
+        report = build_report(
+            args.state_dir / "research_observations.jsonl",
+            args.state_dir / "background_event_study.json",
+        )
+        print(json.dumps({
+            "raw_observation_rows": report["raw_observation_rows"],
+            "assets_with_observations": report["assets_with_observations"],
+            "horizons": report["horizons"],
+            "paper_entry_authorized": False,
+        }, indent=2))
+    if not args.append_file and not args.evaluate:
+        parser.error("at least one of --append-file or --evaluate is required")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
