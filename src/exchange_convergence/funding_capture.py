@@ -119,7 +119,7 @@ def capture(output_dir: Path, *, state_dir: Path | None = None, limit: int = 100
                             "captured_at_utc": captured_at,
                             "source": "public_current_funding_endpoint",
                         }
-                        output.write(json.dumps(current_record, sort_keys=True, separators=(",", ":")) + "\\n")
+                        output.write(json.dumps(current_record, sort_keys=True, separators=(",", ":")) + "\n")
                         counts[f"{venue}_current_records"] += 1
                     except Exception as exc:
                         errors.append({"venue": venue, "symbol": symbol, "error": f"current:{type(exc).__name__}:{exc}"})
