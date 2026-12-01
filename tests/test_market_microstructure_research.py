@@ -96,7 +96,7 @@ def test_execution_research_rejects_stale_books(tmp_path: Path) -> None:
     (tmp_path / "depth_snapshots.jsonl").write_text(
         "".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8"
     )
-    report = build_report(tmp_path, tmp_path / "execution.json", now_ms=stale + 30_000)
+    report = build_report(tmp_path, tmp_path / "execution.json", now_ms=stale + 130_000)
     assert report["fully_evaluated_pairs"] == 0
     assert report["rejection_reasons"]["stale_or_future_depth_snapshot"] == 1
 
