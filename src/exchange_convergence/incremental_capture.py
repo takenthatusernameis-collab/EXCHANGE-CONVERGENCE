@@ -181,13 +181,18 @@ async def _recover_mexc_symbol_from_snapshot(
                 return True
 
             expected_version = book.last_version + 1
-            if triggering_frame.version > expected_version:
-                gap = triggering_frame.version - expected_version
+            first_version = (
+                triggering_frame.begin_version
+                if triggering_frame.begin_version is not None
+                else triggering_frame.version
+            )
+            if first_version > expected_version:
+                gap = first_version - expected_version
                 if gap > 1000:
                     raise RuntimeError(
                         f"mexc_resnapshot_still_behind_trigger:{symbol}:"
-                        f"snapshot={book.last_version}:trigger={triggering_frame.version}:"
-                        f"gap={gap}"
+                        f"snapshot={book.last_version}:trigger_begin={first_version}:"
+                        f"trigger_end={triggering_frame.version}:gap={gap}"
                     )
                 commits_payload = await fetch_json(
                     f"/api/v1/contract/depth_commits/{symbol}/1000"
@@ -201,7 +206,7 @@ async def _recover_mexc_symbol_from_snapshot(
                 chain = select_mexc_commit_bridge(
                     commits,
                     current_version=book.last_version,
-                    observed_version=triggering_frame.version,
+                    observed_version=first_version,
                 )
                 for commit in chain:
                     commit.apply_to(book)
@@ -214,10 +219,15 @@ async def _recover_mexc_symbol_from_snapshot(
                     "event": "symbol_resnapshot_depth_commit_bridge",
                     "attempt": attempt,
                     "applied_versions": [item.version for item in chain],
+                    "trigger_begin_version": first_version,
+                    "trigger_end_version": triggering_frame.version,
                     "timestamp_ms": _now_ms(),
                 })
 
-            if triggering_frame.version == book.last_version + 1:
+            if (
+                triggering_frame.version >= book.last_version + 1
+                and first_version <= book.last_version + 1
+            ):
                 triggering_frame.apply_to(book)
                 metrics["updates"] += 1
                 metrics["symbol_resnapshot_successes"] = (
@@ -731,13 +741,16 @@ async def _mexc_shard(
                         return
 
                     expected = book.last_version + 1
-                    if frame.version != expected:
+                    first_version = (
+                        frame.begin_version if frame.begin_version is not None else frame.version
+                    )
+                    if frame.version < expected or first_version > expected:
                         reason = (
-                            f"mexc_stale_or_reordered:{symbol}:expected={expected}:"
-                            f"got={frame.version}"
+                            f"mexc_stale_or_reordered:{symbol}:expected_at_least={expected}:"
+                            f"begin={first_version}:end={frame.version}"
                             if frame.version < expected
                             else f"mexc_version_gap:{symbol}:expected={expected}:"
-                            f"got={frame.version}"
+                            f"begin={first_version}:end={frame.version}"
                         )
                         metrics["depth_commit_bridge_failures"] = (
                             metrics.get("depth_commit_bridge_failures", 0) + 1
