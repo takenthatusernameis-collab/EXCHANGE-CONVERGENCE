@@ -58,6 +58,17 @@ A candidate forecast is not authorized merely because its spread is large or its
 
 The execution model walks current venue-specific depth, applies the effective taker-fee schedule, accounts for funding, estimates slippage/impact and legging risk, and checks venue-specific margin exposure. It simulates sequential and partial fills, failure handling, emergency hedging/unwind, exits and switching. Paper-ledger writes are idempotent and persisted across workflow runs. Every completed cycle also appends a timestamped mark-to-market point to `paper-state/equity_curve.jsonl` and regenerates `equity_curve.csv` plus `equity_curve.svg`. The curve includes realized and unrealized P&L, peak equity, drawdown and mark-quality status; unavailable marks remain explicit gaps rather than being forward-filled. Legacy flat history is reconstructed only where the historical ledgers prove that no positions were opened or closed.
 
+
+The latest generated curve is also published to the repository's default `main` branch after the durable paper-state commit, so it is visible directly from the repository overview rather than requiring users to switch branches. The `paper-state` branch remains the canonical append-only ledger; the root-level SVG and CSV are presentation mirrors.
+
+### Live paper equity curve
+
+![Continuously updated live paper equity curve](equity_curve.svg)
+
+- [Open the latest equity curve (SVG)](equity_curve.svg)
+- [Download the cycle-by-cycle equity data (CSV)](equity_curve.csv)
+- [Inspect the canonical append-only JSONL history](https://github.com/takenthatusernameis-collab/EXCHANGE-CONVERGENCE/blob/paper-state/equity_curve.jsonl)
+
 The full per-run capture is archived separately. The persistent live feature cache is compacted to the latest quality-passed observation per asset per UTC hour for 16 days; a separate one-minute execution-risk tape is retained for eight hours. The long-horizon forecast history is stored separately in the 180-day daily-basis ledger.
 
 ## MEXC API compatibility
