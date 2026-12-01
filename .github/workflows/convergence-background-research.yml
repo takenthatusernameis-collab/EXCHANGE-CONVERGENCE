@@ -1,19 +1,7 @@
-name: "🧪 CONVERGENCE RESEARCH — BACKGROUND WORKER"
+name: "MANUAL DIAGNOSTIC — SUPERSEDED BY UNIFIED PAPER SIMULATION"
 run-name: "🧪 Background research • ${{ github.event_name }} • ${{ github.run_number }}"
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - "src/exchange_convergence/**"
-      - "pyproject.toml"
-      - ".github/workflows/convergence-background-research.yml"
-  schedule:
-    - cron: "17 * * * *"
-  workflow_run:
-    workflows: ["🚦 LIVE PAPER SIMULATION — ACTION RUNNER"]
-    types: [completed]
-    branches: [main]
   workflow_dispatch:
 
 permissions:
