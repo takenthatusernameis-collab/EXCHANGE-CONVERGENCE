@@ -247,3 +247,16 @@ Current performance correction on main:
 - Latest test run before final documentation changes: 153 passed; the earlier execution-cost test failure was traced to an invalid tuple unpack and corrected. Latest main commit CI still needs final verification.
 - **Activation boundary unchanged:** the new automation accelerates data collection and execution-cost measurement, but it does not yet create production-authorized paper positions. The event study is descriptive; future funding, transfer/capital opportunity costs and sequential-leg risk remain unvalidated. No gate was bypassed, and no private endpoints or real orders are used.
 - Operating guide: [docs/MARKET_MICROSTRUCTURE_RESEARCH.md](docs/MARKET_MICROSTRUCTURE_RESEARCH.md).
+
+
+
+## Completion plan and operating-schedule correction — 2026-12-01
+
+- Added [docs/COMPLETION_PLAN.md](docs/COMPLETION_PLAN.md), a dependency-ordered completion plan with explicit operational, data, forecast, execution, funding/capital, portfolio-ledger and integrated paper-activation gates.
+- Corrected the foreground action runner to the intended 15-minute schedule and removed source-push triggering. Code pushes continue to run the separate lint/test workflow; manual dispatch remains available. This avoids launching overlapping long capture cycles during rapid source commits.
+- Updated README to match the operating schedule and explain the separation between the single foreground runner, CI and manual-only diagnostics.
+- Repository audit: the latest documented incremental full-universe attempt still failed final acceptance after MEXC shard disconnects. The subsequent recovery-grace/final-sample implementation requires a new passing live artifact and repeated scheduled confirmation.
+- The current paper cycle still does not activate entries merely because its heartbeat succeeds. Candidate authorization remains dependent on independent chronological forecast validation, fresh paired execution books, complete entry/exit cost evidence, funding/capital reconciliation and sequential-leg risk.
+- Latest observed CI run before this documentation/schedule commit: test run 46647603082 (run #612) completed successfully on commit 7c1e6ea6. Foreground push-triggered runs 46647461867 (#207) and 46647603016 (#208) were respectively in progress and pending at inspection; they are legacy runs already queued before the push trigger was removed and are not scheduled acceptance evidence.
+- A configuration/code consistency check remains required: `config/research.yaml` declares a zero minimum expected-profit hurdle, while the portfolio execution module declares a 0.01 USDT minimum. Reconcile this explicitly before strategy activation; the effective gate must be positive and identical across configuration, authorization and tests.
+- No strategy thresholds were relaxed, no simulated fills were fabricated, and no exchange account or live-trading capability was changed.
