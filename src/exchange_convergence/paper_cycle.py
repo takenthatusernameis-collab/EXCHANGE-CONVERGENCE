@@ -42,6 +42,7 @@ def run_cycle(
     forecast_report: Path | None = None,
     depth_dir: Path | None = None,
     funding_observations: Path | None = None,
+    execution_risk_observations: Path | None = None,
     now: datetime | None = None,
 ) -> dict[str, Any]:
     """Persist an idempotent cycle record and a conservative portfolio snapshot."""
@@ -131,6 +132,10 @@ def run_cycle(
                     depth_dir=depth_dir,
                     funding_observations_path=funding_observations,
                     research_observations_path=state_dir / "research_observations.jsonl",
+                    execution_risk_observations_path=(
+                        execution_risk_observations
+                        or state_dir / "recent_execution_risk_observations.jsonl"
+                    ),
                     now_ms=int(now.timestamp() * 1000),
                 )
                 execution_diagnostics.append({**diagnostic, "authorization_status": "approved"})
@@ -392,6 +397,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--forecast-report", type=Path)
     parser.add_argument("--depth-dir", type=Path)
     parser.add_argument("--funding-observations", type=Path)
+    parser.add_argument("--execution-risk-observations", type=Path)
     args = parser.parse_args(argv)
     print(json.dumps(run_cycle(
         observation_summary=args.observation_summary,
@@ -404,6 +410,7 @@ def main(argv: list[str] | None = None) -> int:
         forecast_report=args.forecast_report,
         depth_dir=args.depth_dir,
         funding_observations=args.funding_observations,
+        execution_risk_observations=args.execution_risk_observations,
     ), indent=2))
     return 0
 
