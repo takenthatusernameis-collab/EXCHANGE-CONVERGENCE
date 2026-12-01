@@ -248,7 +248,9 @@ jobs:
           python -m exchange_convergence.candidate_book_refresh \
             --forecast-report paper-state/walk_forward_forecast.json \
             --depth-dir depth-capture-output \
-            --output-dir candidate-book-refresh-output
+            --output-dir candidate-book-refresh-output \
+            --funding-observations funding-capture-output/funding_observations.jsonl \
+            --open-positions paper-state/paper_positions.jsonl
           python -m exchange_convergence.research_background \
             --append-file candidate-book-refresh-output/research_observations.jsonl \
             --state-dir paper-state

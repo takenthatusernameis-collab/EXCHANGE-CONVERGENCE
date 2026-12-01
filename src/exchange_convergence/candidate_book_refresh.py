@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from .adapters import BitgetPublicAdapter, MexcPublicAdapter
+from .funding_capture import capture_current_funding_for_venue
 from .models import Exchange, OrderBook
 from .stream_capture import measure_clock_calibration
 
@@ -44,6 +45,8 @@ def refresh_candidate_books(
     bitget_adapter: Any | None = None,
     mexc_adapter: Any | None = None,
     clock_calibrations: dict[str, Any] | None = None,
+    funding_observations_path: Path | None = None,
+    open_positions_path: Path | None = None,
     now_ms: int | None = None,
 ) -> dict[str, Any]:
     report = json.loads(forecast_report.read_text(encoding="utf-8"))
@@ -64,6 +67,15 @@ def refresh_candidate_books(
         "bitget": measure_clock_calibration(bitget, Exchange.BITGET, sample_count=3),
         "mexc": measure_clock_calibration(mexc, Exchange.MEXC, sample_count=3),
     }
+
+    open_position_assets: list[str] = []
+    if open_positions_path is not None and open_positions_path.exists():
+        from .paper import PaperLedger
+
+        open_position_assets = sorted({
+            position.symbol.upper()
+            for position in PaperLedger(open_positions_path).open_positions
+        })
 
     output_dir.mkdir(parents=True, exist_ok=True)
     research_path = output_dir / "research_observations.jsonl"
@@ -104,6 +116,27 @@ def refresh_candidate_books(
                 and source_skew_ms <= MAX_SOURCE_SKEW_MS
                 and receive_skew_ms <= MAX_SOURCE_SKEW_MS
             )
+            funding_rows: list[dict[str, Any]] = []
+            funding_errors: list[str] = []
+            if funding_observations_path is not None:
+                with ThreadPoolExecutor(max_workers=2) as funding_pool:
+                    funding_futures = {
+                        "bitget": funding_pool.submit(
+                            capture_current_funding_for_venue,
+                            bitget, "bitget", asset, bitget_symbol,
+                        ),
+                        "mexc": funding_pool.submit(
+                            capture_current_funding_for_venue,
+                            mexc, "mexc", asset, mexc_symbol,
+                        ),
+                    }
+                    for venue, future in funding_futures.items():
+                        try:
+                            funding_rows.append(future.result())
+                        except Exception as exc:
+                            funding_errors.append(
+                                f"{venue}:{type(exc).__name__}:{exc}"
+                            )
             research = {
                 "source_type": "candidate_scoped_public_rest_refresh",
                 "base_asset": asset,
@@ -130,6 +163,12 @@ def refresh_candidate_books(
                 "quality_pass": quality_pass,
                 "books": (bitget_book, mexc_book),
                 "research": research,
+                "funding_rows": funding_rows,
+                "funding_errors": funding_errors,
+                "funding_refresh_status": (
+                    "complete" if funding_observations_path is None or len(funding_rows) == 2
+                    else "partial"
+                ),
             }
         except Exception as exc:
             return {
@@ -138,17 +177,26 @@ def refresh_candidate_books(
                 "reason": f"{type(exc).__name__}: {exc}",
             }
 
-    assets = sorted(str(key).upper() for key in candidates)
+    assets = sorted(set(str(key).upper() for key in candidates) | set(open_position_assets))
     with ThreadPoolExecutor(max_workers=min(4, max(1, len(assets)))) as candidate_pool:
         results = list(candidate_pool.map(refresh_one, assets))
 
     diagnostics: list[dict[str, Any]] = []
     research_rows: list[dict[str, Any]] = []
     refreshed = 0
+    funding_rows: list[dict[str, Any]] = []
+    funding_errors: list[dict[str, str]] = []
     with snapshot_path.open("a", encoding="utf-8") as snapshots:
         for result in results:
             books = result.pop("books", None)
             research = result.pop("research", None)
+            rows = result.pop("funding_rows", [])
+            errors = result.pop("funding_errors", [])
+            funding_rows.extend(rows)
+            funding_errors.extend(
+                {"base_asset": result.get("base_asset", ""), "error": error}
+                for error in errors
+            )
             if books is not None:
                 _write_snapshot(snapshots, books[0])
                 _write_snapshot(snapshots, books[1])
@@ -160,6 +208,31 @@ def refresh_candidate_books(
     with research_path.open("w", encoding="utf-8") as handle:
         for row in research_rows:
             handle.write(json.dumps(row, sort_keys=True, separators=(",", ":")) + "\n")
+
+    if funding_observations_path is not None:
+        funding_observations_path.parent.mkdir(parents=True, exist_ok=True)
+        existing_keys = set()
+        if funding_observations_path.exists():
+            with funding_observations_path.open(encoding="utf-8") as handle:
+                for line in handle:
+                    try:
+                        old = json.loads(line)
+                        if old.get("record_type") == "current_estimate":
+                            existing_keys.add((
+                                str(old.get("venue")), str(old.get("symbol")),
+                                int(old.get("captured_at_ms", 0) or 0),
+                            ))
+                    except (ValueError, TypeError, json.JSONDecodeError):
+                        continue
+        with funding_observations_path.open("a", encoding="utf-8") as handle:
+            for row in funding_rows:
+                key = (
+                    str(row["venue"]), str(row["symbol"]),
+                    int(row["captured_at_ms"]),
+                )
+                if key not in existing_keys:
+                    handle.write(json.dumps(row, sort_keys=True, separators=(",", ":")) + "\n")
+                    existing_keys.add(key)
 
     summary_path = depth_dir / "summary.json"
     try:
@@ -176,8 +249,16 @@ def refresh_candidate_books(
     }
     summary["candidate_scoped_rest_refresh"] = {
         "candidate_count": len(candidates),
+        "open_position_assets": open_position_assets,
+        "requested_asset_count": len(assets),
         "refreshed_count": refreshed,
         "quality_pass_count": sum(row["quality_pass"] for row in research_rows),
+        "funding_refresh_count": len(funding_rows),
+        "funding_refresh_complete": (
+            funding_observations_path is None
+            or (len(funding_rows) == 2 * len(assets) and not funding_errors)
+        ),
+        "funding_refresh_errors": funding_errors,
         "diagnostics": diagnostics,
         "public_read_only": True,
     }
@@ -200,11 +281,15 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--forecast-report", type=Path, required=True)
     parser.add_argument("--depth-dir", type=Path, required=True)
     parser.add_argument("--output-dir", type=Path, required=True)
+    parser.add_argument("--funding-observations", type=Path)
+    parser.add_argument("--open-positions", type=Path)
     args = parser.parse_args(argv)
     print(json.dumps(refresh_candidate_books(
         forecast_report=args.forecast_report,
         depth_dir=args.depth_dir,
         output_dir=args.output_dir,
+        funding_observations_path=args.funding_observations,
+        open_positions_path=args.open_positions,
     ), indent=2, sort_keys=True))
     return 0
 

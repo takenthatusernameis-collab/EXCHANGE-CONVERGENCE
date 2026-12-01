@@ -143,3 +143,77 @@ def test_candidate_refresh_updates_all_shortlisted_assets_in_one_batch(tmp_path:
     assert result["refreshed_count"] == 2
     assert result["quality_pass_count"] == 2
     assert {row["symbol"] for row in snapshots} == {"BTCUSDT", "BTC_USDT", "ETHUSDT", "ETH_USDT"}
+
+
+
+def test_candidate_refresh_includes_open_position_and_appends_fresh_funding(tmp_path: Path):
+    now = 1_700_000_000_100
+    depth_dir = tmp_path / "depth"
+    output_dir = tmp_path / "refresh"
+    depth_dir.mkdir()
+    with (depth_dir / "common_universe.csv").open("w", newline="", encoding="utf-8") as handle:
+        writer = csv.DictWriter(handle, fieldnames=["base_asset", "bitget_symbol", "mexc_symbol"])
+        writer.writeheader()
+        writer.writerow({"base_asset": "BTC", "bitget_symbol": "BTCUSDT", "mexc_symbol": "BTC_USDT"})
+    (depth_dir / "depth_snapshots.jsonl").write_text("", encoding="utf-8")
+    (depth_dir / "summary.json").write_text("{}", encoding="utf-8")
+    forecast = tmp_path / "forecast.json"
+    forecast.write_text(json.dumps({"candidate_forecasts": {}}), encoding="utf-8")
+    open_positions = tmp_path / "positions.jsonl"
+    open_positions.write_text(json.dumps({
+        "event_type": "paper_entry",
+        "position_id": "open-btc",
+        "symbol": "BTC",
+        "rich_venue": "bitget",
+        "entry_timestamp_ms": now - 60_000,
+        "rich_entry_fill": {
+            "quantity_base": "0.1", "average_price": "100", "notional_usdt": "10",
+            "top_of_book_price": "100", "worst_price": "100", "levels_consumed": 1,
+        },
+        "cheap_entry_fill": {
+            "quantity_base": "0.1", "average_price": "100", "notional_usdt": "10",
+            "top_of_book_price": "100", "worst_price": "100", "levels_consumed": 1,
+        },
+        "rich_entry_fee_usdt": "0.001",
+        "cheap_entry_fee_usdt": "0.001",
+        "entry_fees_usdt": "0.002",
+    }) + "\n", encoding="utf-8")
+    bitget_book = _book(Exchange.BITGET, "BTCUSDT", now - 50, now - 20, "101", "101.02")
+    mexc_book = _book(Exchange.MEXC, "BTC_USDT", now - 60, now - 10, "100", "100.02")
+
+    class _Client:
+        def get_json(self, path, params=None):
+            if path == "/api/v2/mix/market/current-fund-rate":
+                return {"code": "00000", "data": [{"fundingRate": "0.001", "nextUpdate": "1800003600000", "fundingRateInterval": "8"}]}
+            return {"success": True, "code": 0, "data": {"fundingRate": "0.002", "nextSettleTime": "1800003600000", "collectCycle": "8"}}
+
+    class _Adapter:
+        def __init__(self, symbol, book):
+            self.symbol, self.book, self.client = symbol, book, _Client()
+        def contracts(self):
+            return (SimpleNamespace(symbol=self.symbol, base_asset="BTC"),)
+        def depth(self, spec):
+            return self.book, {}
+
+    funding_path = tmp_path / "funding" / "funding_observations.jsonl"
+    result = refresh_candidate_books(
+        forecast_report=forecast,
+        depth_dir=depth_dir,
+        output_dir=output_dir,
+        bitget_adapter=_Adapter("BTCUSDT", bitget_book),
+        mexc_adapter=_Adapter("BTC_USDT", mexc_book),
+        clock_calibrations={
+            "bitget": SimpleNamespace(offset_ms=0, round_trip_ms=10, uncertainty_ms=5, to_local_time_ms=lambda x: x),
+            "mexc": SimpleNamespace(offset_ms=0, round_trip_ms=12, uncertainty_ms=6, to_local_time_ms=lambda x: x),
+        },
+        funding_observations_path=funding_path,
+        open_positions_path=open_positions,
+        now_ms=now,
+    )
+    funding_rows = [json.loads(line) for line in funding_path.read_text().splitlines()]
+    assert result["candidate_count"] == 0
+    assert result["open_position_assets"] == ["BTC"]
+    assert result["requested_asset_count"] == 1
+    assert result["funding_refresh_count"] == 2
+    assert result["funding_refresh_complete"] is True
+    assert {row["venue"] for row in funding_rows} == {"bitget", "mexc"}

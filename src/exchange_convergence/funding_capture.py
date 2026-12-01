@@ -32,6 +32,52 @@ def _records(payload: Any, venue: str) -> list[dict[str, Any]]:
     return [row for row in rows if isinstance(row, dict)]
 
 
+def capture_current_funding_for_venue(
+    adapter: Any,
+    venue: str,
+    base_asset: str,
+    symbol: str,
+) -> dict[str, Any]:
+    """Fetch one venue's current funding quote with a per-response timestamp."""
+    if venue == "bitget":
+        payload = adapter.client.get_json(
+            "/api/v2/mix/market/current-fund-rate",
+            {"productType": "USDT-FUTURES", "symbol": symbol},
+        )
+        current_rows = _records(payload, venue)
+        current = current_rows[0] if current_rows else {}
+        reference_ms = int(current.get("nextUpdate"))
+        reference_kind = "next_rate_update"
+        interval = current.get("fundingRateInterval")
+    elif venue == "mexc":
+        payload = adapter.client.get_json(f"/api/v1/contract/funding_rate/{symbol}")
+        if not isinstance(payload, dict) or payload.get("success") is False:
+            raise ValueError("mexc_current_funding_error")
+        current = payload.get("data") or {}
+        reference_ms = int(current.get("nextSettleTime"))
+        reference_kind = "next_settlement"
+        interval = current.get("collectCycle")
+    else:
+        raise ValueError(f"unsupported funding venue: {venue}")
+    rate = Decimal(str(current.get("fundingRate")))
+    if not rate.is_finite() or reference_ms <= 0:
+        raise ValueError("invalid_current_funding_record")
+    captured = datetime.now(timezone.utc)
+    return {
+        "record_type": "current_estimate",
+        "venue": venue,
+        "base_asset": base_asset,
+        "symbol": symbol,
+        "funding_rate": str(rate),
+        "funding_time_reference_ms": reference_ms,
+        "funding_time_reference_kind": reference_kind,
+        "funding_interval_hours": interval,
+        "captured_at_utc": captured.isoformat(),
+        "captured_at_ms": int(captured.timestamp() * 1000),
+        "source": "public_current_funding_endpoint_candidate_refresh",
+    }
+
+
 def capture(output_dir: Path, *, state_dir: Path | None = None, limit: int = 100, workers: int = FUNDING_CAPTURE_WORKERS) -> dict[str, Any]:
     if not 1 <= limit <= 100:
         raise ValueError("limit must be between 1 and 100")
