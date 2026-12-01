@@ -6,7 +6,8 @@ It runs three independent public-data tasks:
 
 1. **Full-universe paired depth capture:** subscribes to multi-level Bitget and MEXC books for the common USDT-linear perpetual universe, retaining normalized base quantities and public contract fee metadata.
 2. **Funding-history capture:** retrieves up to 100 historical settlement observations per contract from the public Bitget V3 history endpoint and MEXC funding-history endpoint. Records are appended idempotently by venue, symbol and settlement timestamp. Missing values are retained as missing; funding is never imputed as zero.
-3. **Executable friction diagnostics:** walks the current full-depth snapshots for a $10 USDT target on each leg, simulates immediate reversal of the exact base quantities, charges the public taker fee rates for entry and exit, and reports the resulting immediate round-trip friction. Cross-venue mid-price ratios outside [0.5, 2.0] are quarantined as likely contract-identity or price-scale anomalies.
+3. **Incremental-book protocol canary:** runs a 60-second Bitget UTA v3 / MEXC incremental-book test on BTC, including sequence/version continuity and MEXC depth-commit gap recovery. It is a one-symbol diagnostic, not full-universe certification.
+4. **Executable friction diagnostics:** walks the current full-depth snapshots for a $10 USDT target on each leg, simulates immediate reversal of the exact base quantities, charges the public taker fee rates for entry and exit, and reports the resulting immediate round-trip friction. Cross-venue mid-price ratios outside [0.5, 2.0] are quarantined as likely contract-identity or price-scale anomalies.
 
 ## Persistent research state
 
