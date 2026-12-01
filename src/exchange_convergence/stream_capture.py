@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import base64
 import csv
 import gzip
 import json
@@ -29,12 +30,13 @@ except ImportError as exc:  # pragma: no cover - package dependency guard
     ) from exc
 
 from .adapters import BitgetPublicAdapter, MexcPublicAdapter, PublicApiError
+from .depth_protocols import parse_mexc_protobuf_wrapper
 from .models import Exchange, as_decimal
 from .universe import CommonContract, build_common_universe
 
 
 BITGET_WS_URL = "wss://ws.bitget.com/v2/ws/public"
-MEXC_WS_URL = "wss://contract.mexc.com/edge"
+MEXC_WS_URL = "wss://contract.mexc.com/edge?Trans-Protocol=Protobuf"
 
 
 @dataclass(frozen=True, slots=True)
@@ -268,8 +270,13 @@ def parse_mexc_ticker_frame(
     message: str | bytes, received_timestamp_ms: int
 ) -> ParsedFrame:
     """Parse MEXC public per-symbol push.ticker WebSocket messages."""
-    text = _decode_message(message)
-    payload = json.loads(text)
+    if isinstance(message, bytes) and not message.lstrip().startswith(b"{"):
+        payload = parse_mexc_protobuf_wrapper(message)
+        if payload.get("_protobuf_data_field") != 2017:
+            raise ValueError("MEXC Protobuf ticker frame omitted TickerDetail")
+    else:
+        text = _decode_message(message)
+        payload = json.loads(text)
     if not isinstance(payload, dict):
         raise ValueError("MEXC WebSocket frame must be a JSON object")
 
@@ -390,10 +397,11 @@ class CaptureState:
         frame: ParsedFrame | None = None,
         parse_error: str | None = None,
     ) -> None:
-        if isinstance(raw_message, bytes):
-            raw_text = raw_message.decode("utf-8", errors="replace")
-        else:
-            raw_text = raw_message
+        raw_fields = (
+            {"raw_message_base64": base64.b64encode(raw_message).decode("ascii")}
+            if isinstance(raw_message, bytes)
+            else {"raw_message": raw_message}
+        )
         self.raw_writer.write(
             {
                 "exchange": exchange.value,
@@ -402,7 +410,7 @@ class CaptureState:
                 "event_type": frame.event_type if frame else "parse_error",
                 "symbol": frame.symbol if frame else "",
                 "parse_error": parse_error,
-                "raw_message": raw_text,
+                **raw_fields,
             }
         )
         self.stats[f"{exchange.value}_frames_received"] += 1
