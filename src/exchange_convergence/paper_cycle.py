@@ -17,6 +17,7 @@ from typing import Any
 from .decision_engine import decide_cycle
 from .paper import PaperLedger
 from .portfolio_execution import build_candidate_authorization, build_exit_plan
+from .operational_reliability import evaluate_operational_reliability
 
 
 INITIAL_CAPITAL_USDT = 10.0
@@ -43,6 +44,7 @@ def run_cycle(
     depth_dir: Path | None = None,
     funding_observations: Path | None = None,
     execution_risk_observations: Path | None = None,
+    incremental_depth_canary_summary: Path | None = None,
     now: datetime | None = None,
 ) -> dict[str, Any]:
     """Persist an idempotent cycle record and a conservative portfolio snapshot."""
@@ -100,6 +102,22 @@ def run_cycle(
                     continue
                 if isinstance(row, dict) and row.get("cycle_id"):
                     seen_cycle_ids.add(str(row["cycle_id"]))
+
+    operational_reliability = evaluate_operational_reliability(
+        state_dir=state_dir,
+        previous_portfolio=previous,
+        canary_summary_path=incremental_depth_canary_summary,
+        run_id=str(run_id),
+        run_attempt=str(run_attempt),
+        now=now,
+    )
+    if operational_reliability["ready"]:
+        blockers = [
+            item for item in blockers
+            if "multi-day scheduled capture, state persistence and gap-recovery reliability evidence" not in str(item)
+        ]
+    else:
+        blockers.extend(operational_reliability["blockers"])
 
     decision = decide_cycle(
         summary=summary,
@@ -375,13 +393,17 @@ def run_cycle(
         "decision": decision["decision"],
         "reason": decision["reason"],
         "activation_blockers": list(dict.fromkeys(str(item) for item in blockers)),
+        "operational_reliability": operational_reliability,
     }
     if cycle_id not in seen_cycle_ids:
         with ledger_path.open("a", encoding="utf-8") as ledger:
             ledger.write(json.dumps(cycle, sort_keys=True, separators=(",", ":")) + "\n")
 
+    venue_balances = getattr(position_ledger, "venue_balances_usdt", None)
+    reserved_margin = getattr(position_ledger, "reserved_margin_by_venue_usdt", None)
+    available_margin = getattr(position_ledger, "available_margin_by_venue_usdt", None)
     portfolio = {
-        "schema_version": 1,
+        "schema_version": 2,
         "updated_at_utc": timestamp,
         "last_cycle_id": cycle_id,
         "initial_capital_usdt": initial_capital,
@@ -400,7 +422,11 @@ def run_cycle(
         "strategy_entries_enabled": bool(open_positions),
         "paper_entry_authorized": decision["entry_authorized"],
         "last_decision": decision["decision"],
-        "accounting_status": "append_only_position_ledger_reconciled_entries_blocked_until_all_gates_pass",
+        "venue_cash_balances_usdt": {venue: str(value) for venue, value in venue_balances.items()} if isinstance(venue_balances, dict) else None,
+        "reserved_margin_by_venue_usdt": {venue: str(value) for venue, value in reserved_margin.items()} if isinstance(reserved_margin, dict) else None,
+        "available_margin_by_venue_usdt": {venue: str(value) for venue, value in available_margin.items()} if isinstance(available_margin, dict) else None,
+        "accounting_status": "append_only_venue_reconciled_paper_ledger; real_orders_disabled",
+        "operational_reliability": operational_reliability,
         "activation_blockers": cycle["activation_blockers"],
     }
     state_path.write_text(json.dumps(portfolio, indent=2, sort_keys=True) + "\n", encoding="utf-8")
@@ -424,6 +450,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--depth-dir", type=Path)
     parser.add_argument("--funding-observations", type=Path)
     parser.add_argument("--execution-risk-observations", type=Path)
+    parser.add_argument("--incremental-depth-canary-summary", type=Path)
     args = parser.parse_args(argv)
     print(json.dumps(run_cycle(
         observation_summary=args.observation_summary,
@@ -437,6 +464,7 @@ def main(argv: list[str] | None = None) -> int:
         depth_dir=args.depth_dir,
         funding_observations=args.funding_observations,
         execution_risk_observations=args.execution_risk_observations,
+        incremental_depth_canary_summary=args.incremental_depth_canary_summary,
     ), indent=2))
     return 0
 
