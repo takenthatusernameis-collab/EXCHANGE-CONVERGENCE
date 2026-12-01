@@ -861,7 +861,7 @@ async def run_capture(
     mexc_adapter = MexcPublicAdapter(PublicRestClient(
         base_url="https://contract.mexc.com",
         timeout_seconds=10.0,
-        min_request_interval_seconds=0.11,
+        min_request_interval_seconds=0.25,
         max_retries=1,
     ))
     rest_semaphore = asyncio.Semaphore(8)
