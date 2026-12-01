@@ -7,7 +7,6 @@ from __future__ import annotations
 
 import csv
 import json
-from datetime import datetime
 from pathlib import Path
 from typing import Any
 from xml.sax.saxutils import escape
@@ -129,6 +128,8 @@ def _write_svg(path: Path, points: list[dict[str, Any]]) -> None:
         f'{len(points)} cycle points · {len(valid)} valid marks · '
         f'{escape(str(points[-1].get("timestamp_utc", ""))) if points else "no cycles"}'
     )
+    initial_value = _number(points[0].get("equity_usdt")) if points else None
+    initial_label = f"{initial_value:.4f} USDT" if initial_value is not None else "Unavailable"
     svg = f"""<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" viewBox="0 0 {width} {height}">
 <rect width="100%" height="100%" fill="#ffffff"/>
 <text x="{left}" y="22" font-family="Arial,sans-serif" font-size="18" font-weight="bold" fill="#111827">{title}</text>
@@ -139,7 +140,7 @@ def _write_svg(path: Path, points: list[dict[str, Any]]) -> None:
 <text x="8" y="{top+4}" font-family="Arial,sans-serif" font-size="11" fill="#6b7280">{escape(max_label)}</text>
 <text x="8" y="{top+plot_h}" font-family="Arial,sans-serif" font-size="11" fill="#6b7280">{escape(min_label)}</text>
 {path_markup}
-<text x="{left}" y="{height-26}" font-family="Arial,sans-serif" font-size="12" fill="#374151">Initial: {_number(points[0].get("equity_usdt")):.4f} USDT</text>
+<text x="{left}" y="{height-26}" font-family="Arial,sans-serif" font-size="12" fill="#374151">Initial: {escape(initial_label)}</text>
 <text x="{width-right}" y="{height-26}" text-anchor="end" font-family="Arial,sans-serif" font-size="12" font-weight="bold" fill="#111827">Latest: {escape(latest_label)}</text>
 </svg>
 """
