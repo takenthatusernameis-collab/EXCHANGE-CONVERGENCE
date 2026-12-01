@@ -657,6 +657,9 @@ class ExitPlan:
     entry_abs_spread_pct_points: Decimal
     mark_to_market_pnl_usdt: Decimal
     net_mark_to_market_pnl_usdt: Decimal
+    rich_leg_mark_to_market_pnl_usdt: Decimal
+    cheap_leg_mark_to_market_pnl_usdt: Decimal
+    per_venue_margin_loss_guard_usdt: Decimal
     switching_cost_usdt: Decimal
 
 
@@ -814,15 +817,19 @@ def build_exit_plan(
         reasons.append("25_percent_adverse_basis_expansion_stop")
     if elapsed_ms >= maximum_holding_hours * 3_600_000:
         reasons.append("maximum_holding_horizon_reached")
-    if position.rich_entry_fill.notional_usdt > 0:
-        margin_loss_guard = -(PAPER_MARGIN_PER_VENUE_USDT * D("0.20"))
-        # Preserve at least 80% of the allocated per-venue margin under the
-        # mark-to-market paper risk guard.
-        if (
-            position.rich_entry_fill.notional_usdt - rich_fill.notional_usdt
-            + cheap_fill.notional_usdt - position.cheap_entry_fill.notional_usdt
-        ) <= margin_loss_guard:
-            reasons.append("per_venue_margin_loss_guard")
+    rich_leg_mark_to_market = (
+        position.rich_entry_fill.notional_usdt - rich_fill.notional_usdt
+    )
+    cheap_leg_mark_to_market = (
+        cheap_fill.notional_usdt - position.cheap_entry_fill.notional_usdt
+    )
+    margin_loss_guard = -(PAPER_MARGIN_PER_VENUE_USDT * D("0.20"))
+    # The legs are margined independently at their respective venues. A gain
+    # on one leg must never conceal a dangerous loss on the other leg.
+    if rich_leg_mark_to_market <= margin_loss_guard:
+        reasons.append("rich_venue_margin_loss_guard")
+    if cheap_leg_mark_to_market <= margin_loss_guard:
+        reasons.append("cheap_venue_margin_loss_guard")
 
     funding_rows = _read_jsonl(funding_observations_path)
     bitget_symbol_for_funding = bitget_symbol
@@ -847,10 +854,7 @@ def build_exit_plan(
     capital_lockup = PAPER_CAPITAL_USDT * CAPITAL_APR_ASSUMPTION * elapsed_hours / D("8760")
     emergency_reserve = exit_slippage * D("2")
     additional_costs = capital_lockup + emergency_reserve + funding_uncertainty
-    mark_to_market = (
-        position.rich_entry_fill.notional_usdt - rich_fill.notional_usdt
-        + cheap_fill.notional_usdt - position.cheap_entry_fill.notional_usdt
-    )
+    mark_to_market = rich_leg_mark_to_market + cheap_leg_mark_to_market
     exit_fees = rich_fill.notional_usdt * rich_fee + cheap_fill.notional_usdt * cheap_fee
     net_mark_to_market = (
         mark_to_market - position.entry_fees_usdt - exit_fees
@@ -875,6 +879,9 @@ def build_exit_plan(
         entry_abs_spread_pct_points=entry_abs,
         mark_to_market_pnl_usdt=mark_to_market,
         net_mark_to_market_pnl_usdt=net_mark_to_market,
+        rich_leg_mark_to_market_pnl_usdt=rich_leg_mark_to_market,
+        cheap_leg_mark_to_market_pnl_usdt=cheap_leg_mark_to_market,
+        per_venue_margin_loss_guard_usdt=margin_loss_guard,
         switching_cost_usdt=rich_exit.fill.notional_usdt * rich_fee
         + cheap_exit.fill.notional_usdt * cheap_fee
         + additional_costs,
