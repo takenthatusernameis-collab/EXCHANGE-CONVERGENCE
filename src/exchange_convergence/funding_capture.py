@@ -94,7 +94,8 @@ def capture(output_dir: Path, *, state_dir: Path | None = None, limit: int = 100
                             )
                             current_rows = _records(current_payload, venue)
                             current = current_rows[0] if current_rows else {}
-                            next_settlement = int(current.get("nextUpdate"))
+                            reference_timestamp = int(current.get("nextUpdate"))
+                            reference_kind = "next_rate_update"
                             interval = current.get("fundingRateInterval")
                         else:
                             current_payload = adapter.client.get_json(
@@ -103,10 +104,11 @@ def capture(output_dir: Path, *, state_dir: Path | None = None, limit: int = 100
                             if not isinstance(current_payload, dict) or current_payload.get("success") is False:
                                 raise ValueError(f"mexc_current_funding_error:{current_payload!r}")
                             current = current_payload.get("data") or {}
-                            next_settlement = int(current.get("nextSettleTime"))
+                            reference_timestamp = int(current.get("nextSettleTime"))
+                            reference_kind = "next_settlement"
                             interval = current.get("collectCycle")
                         current_rate = Decimal(str(current.get("fundingRate")))
-                        if not current_rate.is_finite() or next_settlement <= 0:
+                        if not current_rate.is_finite() or reference_timestamp <= 0:
                             raise ValueError("invalid_current_funding_rate_or_settlement")
                         current_record = {
                             "record_type": "current_estimate",
@@ -114,7 +116,8 @@ def capture(output_dir: Path, *, state_dir: Path | None = None, limit: int = 100
                             "base_asset": pair.base_asset,
                             "symbol": symbol,
                             "funding_rate": str(current_rate),
-                            "settlement_timestamp_ms": next_settlement,
+                            "funding_time_reference_ms": reference_timestamp,
+                            "funding_time_reference_kind": reference_kind,
                             "funding_interval_hours": interval,
                             "captured_at_utc": captured_at,
                             "source": "public_current_funding_endpoint",
@@ -153,12 +156,14 @@ def capture(output_dir: Path, *, state_dir: Path | None = None, limit: int = 100
             for line in target.read_text(encoding="utf-8").splitlines():
                 try:
                     old = json.loads(line)
-                    seen.add((str(old.get("record_type", "historical")), str(old["venue"]), str(old["symbol"]), int(old["settlement_timestamp_ms"])))
+                    old_time = old.get("settlement_timestamp_ms") or old.get("funding_time_reference_ms")
+                    seen.add((str(old.get("record_type", "historical")), str(old["venue"]), str(old["symbol"]), int(old_time)))
                 except (ValueError, KeyError, TypeError, json.JSONDecodeError):
                     continue
         with target.open("a", encoding="utf-8") as handle:
             for row in records:
-                key = (row.get("record_type", "historical"), row["venue"], row["symbol"], int(row["settlement_timestamp_ms"]))
+                row_time = row.get("settlement_timestamp_ms") or row.get("funding_time_reference_ms")
+                key = (row.get("record_type", "historical"), row["venue"], row["symbol"], int(row_time))
                 if key not in seen:
                     handle.write(json.dumps(row, sort_keys=True, separators=(",", ":")) + "\n")
                     seen.add(key)
