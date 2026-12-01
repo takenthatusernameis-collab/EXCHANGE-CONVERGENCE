@@ -231,16 +231,20 @@ async def _run_mexc(
                 ):
                     buffered_ignored_as_pre_snapshot += 1
                     continue
-                # Every other event must be the exact next version. A duplicate
-                # arriving after snapshot completion is not silently discarded.
+                # DepthMerge may aggregate several versions. Its begin version,
+                # not its end version, identifies the first update that must bridge
+                # the current local book.
                 expected_version = book.last_version + 1
+                first_version = (
+                    frame.begin_version if frame.begin_version is not None else frame.version
+                )
                 if frame.version < expected_version:
                     raise RuntimeError(
-                        f"mexc_stale_or_reordered_update: expected={expected_version}, "
-                        f"observed={frame.version}"
+                        f"mexc_stale_or_reordered_update: expected_at_least={expected_version}, "
+                        f"observed_end={frame.version}"
                     )
-                if frame.version > expected_version:
-                    missing_count = frame.version - expected_version
+                if first_version > expected_version:
+                    missing_count = first_version - expected_version
                     if missing_count > 1000:
                         raise RuntimeError(
                             f"mexc_version_gap_exceeds_commit_window:{missing_count}"
@@ -259,20 +263,21 @@ async def _run_mexc(
                         recovery_chain = select_mexc_commit_bridge(
                             commit_frames,
                             current_version=book.last_version,
-                            observed_version=frame.version,
+                            observed_version=first_version,
                         )
                     except Exception as exc:
                         available_versions = [
                             commit.version for commit in commit_frames
-                            if expected_version <= commit.version < frame.version
+                            if expected_version <= commit.version < first_version
                         ]
                         raw.write({
                             "exchange": "mexc",
                             "symbol": symbol,
                             "event": "depth_commit_recovery_failed",
-                            "expected_versions": list(range(expected_version, frame.version)),
+                            "expected_versions": list(range(expected_version, first_version)),
                             "available_commit_versions": available_versions,
-                            "observed_websocket_version": frame.version,
+                            "observed_websocket_begin_version": first_version,
+                            "observed_websocket_end_version": frame.version,
                             "error": f"{type(exc).__name__}: {exc}",
                         })
                         raise
