@@ -20,6 +20,7 @@ from .observation_quality import screen_research_observations
 DAY_MS = 86_400_000
 HOUR_MS = 3_600_000
 LIVE_OBSERVATION_RETENTION_DAYS = 16
+EXECUTION_RISK_RETENTION_HOURS = 8
 
 
 HORIZONS_MS = {
@@ -69,6 +70,31 @@ def append_observations(
 
     existing = screen_research_observations(_rows(target))[0]
     incoming = screen_research_observations(_rows(source))[0]
+
+    # Keep a separate short high-frequency tape for one-minute legging-risk
+    # calibration. The hourly feature cache below must not erase these rows.
+    risk_target = state_dir / "recent_execution_risk_observations.jsonl"
+    risk_cutoff_ms = now_ms - EXECUTION_RISK_RETENTION_HOURS * HOUR_MS
+    risk_rows_by_key: dict[tuple[str, int], dict[str, Any]] = {}
+    for row in [*screen_research_observations(_rows(risk_target))[0], *incoming]:
+        try:
+            asset = str(row["base_asset"]).upper()
+            stamp = int(row["observed_at_ms"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        if not asset or stamp < risk_cutoff_ms or stamp > now_ms:
+            continue
+        risk_rows_by_key[(asset, stamp)] = row
+    risk_rows = sorted(
+        risk_rows_by_key.values(),
+        key=lambda row: (int(row["observed_at_ms"]), str(row["base_asset"]).upper()),
+    )
+    risk_temporary = risk_target.with_suffix(".jsonl.tmp")
+    risk_temporary.write_text(
+        "".join(json.dumps(row, sort_keys=True, separators=(",", ":")) + "\\n" for row in risk_rows),
+        encoding="utf-8",
+    )
+    risk_temporary.replace(risk_target)
     selected: dict[tuple[str, int], dict[str, Any]] = {}
     for row in existing:
         try:
@@ -194,6 +220,7 @@ def build_report(source: Path, output: Path, *, now_ms: int | None = None) -> di
             "retention_days": LIVE_OBSERVATION_RETENTION_DAYS,
             "full_capture_archives": "per-run GitHub Actions artifacts and daily release bundles",
             "long_horizon_forecast_history": "separate 120-day matched daily-basis ledger",
+            "execution_risk_tape": f"full one-minute observations retained for {EXECUTION_RISK_RETENTION_HOURS} hours",
         },
         "next_background_tasks": [
             "accumulate enough matured non-overlapping 24h events for the predefined training and holdout minimums",
