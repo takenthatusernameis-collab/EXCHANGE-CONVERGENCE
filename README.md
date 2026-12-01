@@ -6,9 +6,9 @@ A unified, public-data-only Bitget–MEXC cross-venue convergence **paper simula
 
 ## Current operating model
 
-There is one recurring operating cycle: the hourly GitHub Actions workflow. It captures the common universe, market data and depth; refreshes historical basis evidence; evaluates the forecast; estimates candidate-specific costs; simulates portfolio decisions and paired fills; updates the persistent paper ledger; and publishes an auditable run bundle.
+There is one recurring foreground operating cycle: the **🚦 LIVE PAPER SIMULATION — ACTION RUNNER**, scheduled every 15 minutes, with manual dispatch available. It captures the common universe, market data and depth; refreshes historical basis evidence; evaluates the forecast; estimates candidate-specific costs; simulates portfolio decisions and paired fills when authorized; updates the persistent paper ledger; and publishes an auditable run bundle.
 
-There are no separate scheduled research tiers. Diagnostic workflows are manual-only. The same cycle owns observation, research, decision, execution simulation, risk management and accounting.
+Source-code pushes run CI but do not start a long capture cycle. Auxiliary research and diagnostic workflows are manual-only and do not create a second recurring strategy runner. The foreground cycle owns observation, research, decision, execution simulation, risk management and accounting.
 
 A `NO_TRADE` result is a valid operating outcome. The system must not weaken a gate, substitute an unmeasured cost with zero, or create a position merely to demonstrate activity.
 
@@ -81,11 +81,11 @@ See [MEXC API compatibility and fee policy](docs/MEXC_API_COMPATIBILITY.md).
 
 ## GitHub Actions
 
-- `.github/workflows/incremental-universe-capture.yml`: the single hourly operating cycle, plus manual dispatch.
+- `.github/workflows/incremental-universe-capture.yml`: the single 15-minute foreground operating cycle, plus manual dispatch.
 - `.github/workflows/tests.yml`: lint and automated tests on repository changes.
 - Other research/diagnostic workflows are manual-only and do not form a second recurring strategy tier.
 
-The current state, latest evidence and outstanding fail-closed gates are recorded in [STATUS.md](STATUS.md). Workflow runs and release bundles are the source of operational truth.
+The completion sequence and hard acceptance criteria are in [docs/COMPLETION_PLAN.md](docs/COMPLETION_PLAN.md). The current state, latest evidence and outstanding fail-closed gates are recorded in [STATUS.md](STATUS.md). Workflow runs and release bundles are the source of operational truth.
 
 ## Development and local tests
 
