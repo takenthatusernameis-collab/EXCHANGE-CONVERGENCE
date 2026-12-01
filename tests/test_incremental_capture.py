@@ -20,6 +20,7 @@ from exchange_convergence.incremental_capture import (
     _is_mexc_idle_channel_timeout,
     _recover_mexc_symbol_from_snapshot,
     _operational_gate,
+    _run_bounded_initializations,
 )
 from exchange_convergence.models import Exchange
 from exchange_convergence.orderbook import IncrementalOrderBook
@@ -48,6 +49,31 @@ def test_chunks_preserve_all_items_and_bound_each_shard():
     assert [len(chunk) for chunk in chunks] == [40, 40, 21]
     assert [item.i for chunk in chunks for item in chunk] == list(range(101))
 
+
+
+def test_bounded_initializations_use_all_workers_without_exceeding_limit():
+    async def scenario():
+        symbols = [f"SYMBOL-{index}" for index in range(24)]
+        active = 0
+        peak = 0
+        completed = []
+
+        async def initialize(symbol):
+            nonlocal active, peak
+            active += 1
+            peak = max(peak, active)
+            await asyncio.sleep(0.01)
+            completed.append(symbol)
+            active -= 1
+
+        await _run_bounded_initializations(
+            symbols, initialize, concurrency=6
+        )
+        assert len(completed) == len(symbols)
+        assert set(completed) == set(symbols)
+        assert peak == 6
+
+    asyncio.run(scenario())
 
 def test_paired_book_quality_passes_with_fresh_aligned_books():
     now = 1_800_000_000_000

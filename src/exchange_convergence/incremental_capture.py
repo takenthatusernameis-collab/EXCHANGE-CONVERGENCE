@@ -88,6 +88,26 @@ def _buffer_mexc_frame_until_snapshot(
     return False
 
 
+async def _run_bounded_initializations(
+    symbols: list[str],
+    initialize: Callable[[str], Awaitable[None]],
+    *,
+    concurrency: int,
+) -> None:
+    """Run symbol initialization concurrently with a per-shard worker bound."""
+    if concurrency < 1:
+        raise ValueError("concurrency must be at least one")
+    semaphore = asyncio.Semaphore(concurrency)
+
+    async def run_one(symbol: str) -> None:
+        async with semaphore:
+            await initialize(symbol)
+
+    async with asyncio.TaskGroup() as task_group:
+        for symbol in symbols:
+            task_group.create_task(run_one(symbol))
+
+
 async def _recover_mexc_symbol_from_snapshot(
     *,
     symbol: str,
@@ -796,9 +816,9 @@ async def _mexc_shard(
 
                 consumer_task = asyncio.create_task(consumer())
 
-                for symbol in symbols:
+                async def initialize_symbol(symbol: str) -> None:
                     if loop.time() >= deadline:
-                        break
+                        return
                     if consumer_task.done():
                         await consumer_task
                         raise RuntimeError("mexc_book_consumer_stopped_during_initialization")
@@ -806,6 +826,8 @@ async def _mexc_shard(
                         await reader_task
                         raise RuntimeError("mexc_websocket_reader_stopped_during_initialization")
                     async with subscribe_lock:
+                        if loop.time() >= deadline:
+                            return
                         await websocket.send(json.dumps({
                             "method": "sub.depth",
                             "param": {"symbol": symbol, "compress": False},
@@ -826,6 +848,13 @@ async def _mexc_shard(
                             "snapshot_failed",
                             (symbol, f"{type(exc).__name__}: {exc}"),
                         ))
+
+                # Fan out symbol initialization so all eight shared REST slots can
+                # be used during reconnect. The shared REST semaphore and request
+                # pacer remain authoritative across every MEXC shard.
+                await _run_bounded_initializations(
+                    symbols, initialize_symbol, concurrency=8
+                )
 
                 while loop.time() < deadline:
                     if reader_task.done():
