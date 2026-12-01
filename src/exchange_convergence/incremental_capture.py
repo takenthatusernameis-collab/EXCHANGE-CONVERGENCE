@@ -989,6 +989,40 @@ async def _ticker_crosscheck(
     }
 
 
+def _operational_gate(
+    *,
+    full_count: int,
+    selected_count: int,
+    bitget_snapshots: int,
+    mexc_snapshots: int,
+    bitget_valid: int,
+    mexc_valid: int,
+    quality_pass_unique_symbols: int,
+    terminal_shard_errors: dict[str, list[str]],
+) -> dict[str, bool]:
+    """Evaluate full-universe capture integrity independently of momentary eligibility.
+
+    Per-observation freshness and timestamp skew remain strict. A quiet contract
+    can have an older last-delta receipt time while its sequence-valid book is
+    still correctly maintained by a healthy stream; that state is reported
+    separately in fresh_books_at_end and final pair-quality diagnostics.
+    """
+    return {
+        "complete_common_universe_selected": full_count > 0 and selected_count == full_count,
+        "bitget_snapshot_coverage_complete": bitget_snapshots == full_count,
+        "mexc_snapshot_coverage_complete": mexc_snapshots == full_count,
+        "bitget_books_valid_at_completion": bitget_valid == full_count,
+        "mexc_books_valid_at_completion": mexc_valid == full_count,
+        "every_symbol_quality_passed_at_least_once": (
+            quality_pass_unique_symbols == full_count
+        ),
+        "no_terminal_shard_errors": (
+            not terminal_shard_errors.get("bitget")
+            and not terminal_shard_errors.get("mexc")
+        ),
+    }
+
+
 async def run_capture(
     output_dir: Path,
     *,
@@ -1204,6 +1238,18 @@ async def run_capture(
             "bitget": [m["terminal_error"] for m in bitget_metrics if m.get("terminal_error")],
             "mexc": [m["terminal_error"] for m in mexc_metrics if m.get("terminal_error")],
         }
+        operational_gate = _operational_gate(
+            full_count=full_count,
+            selected_count=len(common),
+            bitget_snapshots=bitget_snapshots,
+            mexc_snapshots=mexc_snapshots,
+            bitget_valid=bitget_valid,
+            mexc_valid=mexc_valid,
+            quality_pass_unique_symbols=len(
+                quality_pass_symbols | final_quality_pass_symbols
+            ),
+            terminal_shard_errors=shard_errors,
+        )
         summary = {
             "schema_version": 1,
             "started_at_utc_ms": started,
@@ -1305,16 +1351,8 @@ async def run_capture(
                 "final_acceptance_observed_at_ms": final_acceptance_at,
             },
             "ticker_crosscheck": ticker_check,
-            "operational_pass": (
-                len(common) == full_count
-                and bitget_valid == full_count
-                and mexc_valid == full_count
-                and bitget_snapshots == full_count
-                and mexc_snapshots == full_count
-                and len(quality_pass_symbols | final_quality_pass_symbols) == full_count
-                and not shard_errors["bitget"]
-                and not shard_errors["mexc"]
-            ),
+            "operational_gate": operational_gate,
+            "operational_pass": all(operational_gate.values()),
             "restart_policy": (
                 "Each scheduled run starts from new exchange-native snapshots. "
                 "Checkpoints are audit evidence only and are never trusted to resume "
@@ -1323,7 +1361,7 @@ async def run_capture(
             "limitations": [
                 "No trading, private endpoints, authenticated requests or transfers.",
                 "GitHub Actions scheduled execution is periodic, not a permanently resident process.",
-                "A scheduled run is operational only for symbols with fresh valid books; failures remain visible in per-symbol status.",
+                "Operational acceptance requires every common symbol to have a valid reconstructed book at completion and at least one quality-passing paired observation during the run; momentary end-of-run freshness remains reported separately and is not used to erase quiet-but-sequence-valid books.",
                 "A ticker comparison is diagnostic and has no arbitrary BBO discrepancy pass threshold.",
                 "This capture pipeline does not establish convergence-strategy profitability.",
             ],
