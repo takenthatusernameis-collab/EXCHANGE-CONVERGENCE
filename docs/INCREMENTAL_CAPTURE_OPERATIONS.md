@@ -16,7 +16,7 @@ Workflow: `.github/workflows/incremental-universe-capture.yml`
 - Universe: `--max-symbols 0` means the complete common intersection; no top-N cap.
 - Sharding: 40 contracts per WebSocket shard.
 - Reconnect budget: three retries per shard.
-- Artifacts: run evidence retained for 90 days.
+- Compact Actions artifact: retained for 7 days. Full per-run evidence is published as an asset on the daily `capture-YYYY-MM-DD` GitHub Release; do not describe the Actions artifact itself as long-retention storage.
 - Each run starts with fresh exchange-native snapshots. A prior checkpoint is audit evidence only and is never used to resume a sequence/version chain after the process restarts.
 
 GitHub Actions is a periodic runner, not an always-on daemon. A scheduled capture occupies the runner for its 600-second observation window plus 120-second recovery grace, and the interval between scheduled starts is 15 minutes. The system can therefore have gaps between runs; those gaps must be retained in any downstream historical study.
