@@ -1,0 +1,202 @@
+import csv
+import json
+from decimal import Decimal as D
+
+from exchange_convergence.execution import BookFill
+from exchange_convergence.models import OrderSide
+from exchange_convergence.paper import PaperPosition
+from exchange_convergence.portfolio_execution import (
+    _funding_forecast,
+    build_candidate_authorization,
+    build_exit_plan,
+)
+
+
+def _write_common_inputs(tmp_path, now_ms):
+    depth = tmp_path / "depth"
+    depth.mkdir()
+    with (depth / "common_universe.csv").open("w", newline="", encoding="utf-8") as handle:
+        writer = csv.DictWriter(handle, fieldnames=["base_asset", "bitget_symbol", "mexc_symbol"])
+        writer.writeheader()
+        writer.writerow({"base_asset": "BTC", "bitget_symbol": "BTCUSDT", "mexc_symbol": "BTC_USDT"})
+    with (depth / "venue_contract_inventory.csv").open("w", newline="", encoding="utf-8") as handle:
+        writer = csv.DictWriter(handle, fieldnames=[
+            "exchange", "symbol", "min_order_qty_native", "contract_size_base",
+            "min_notional_usdt", "taker_fee_rate",
+        ])
+        writer.writeheader()
+        writer.writerow({
+            "exchange": "bitget", "symbol": "BTCUSDT", "min_order_qty_native": "0.001",
+            "contract_size_base": "1", "min_notional_usdt": "1", "taker_fee_rate": "0.0001",
+        })
+        writer.writerow({
+            "exchange": "mexc", "symbol": "BTC_USDT", "min_order_qty_native": "0.001",
+            "contract_size_base": "1", "min_notional_usdt": "1", "taker_fee_rate": "0.0001",
+        })
+    snapshots = []
+    for exchange, symbol, bid, ask in (
+        ("bitget", "BTCUSDT", "102", "102.02"),
+        ("mexc", "BTC_USDT", "100", "100.02"),
+    ):
+        snapshots.append({
+            "exchange": exchange,
+            "symbol": symbol,
+            "exchange_timestamp_ms": now_ms - 100,
+            "received_timestamp_ms": now_ms - 50,
+            "bids": [[bid, "2", "2"]],
+            "asks": [[ask, "2", "2"]],
+        })
+    (depth / "depth_snapshots.jsonl").write_text(
+        "".join(json.dumps(row) + "\n" for row in snapshots), encoding="utf-8"
+    )
+    (depth / "summary.json").write_text(json.dumps({
+        "clock_calibrations": {
+            "bitget": {"offset_ms": 0, "uncertainty_ms": 10},
+            "mexc": {"offset_ms": 0, "uncertainty_ms": 10},
+        }
+    }), encoding="utf-8")
+    return depth
+
+
+def _write_funding(path, rows):
+    path.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
+
+
+def test_funding_forecast_applies_short_receive_long_pay_signs():
+    rows = []
+    for venue, symbol, rate in (
+        ("bitget", "BTCUSDT", "0.0001"),
+        ("mexc", "BTC_USDT", "0.00005"),
+    ):
+        for index in range(8):
+            rows.append({
+                "base_asset": "BTC", "venue": venue, "symbol": symbol,
+                "source": "public_historical_funding_endpoint",
+                "settlement_timestamp_ms": 1_700_000_000_000 + index * 4 * 3_600_000,
+                "funding_rate": rate,
+            })
+        rows.append({
+            "base_asset": "BTC", "venue": venue, "symbol": symbol,
+            "record_type": "current_estimate", "captured_at_ms": 1_700_100_000_000,
+            "funding_interval_hours": "4", "funding_rate": rate,
+        })
+    cash, uncertainty, detail = _funding_forecast(
+        rows, asset="BTC", bitget_symbol="BTCUSDT", mexc_symbol="BTC_USDT",
+        rich_venue="bitget", horizon_hours=24, notional_usdt=D("10"),
+    )
+    assert cash > 0
+    assert uncertainty == 0
+    assert detail["bitget"]["settlements"] == 6
+
+
+def test_candidate_authorization_joins_forecast_books_funding_and_all_costs(tmp_path):
+    now = 1_700_000_000_000
+    depth = _write_common_inputs(tmp_path, now)
+    funding_path = tmp_path / "funding.jsonl"
+    funding_rows = []
+    for venue, symbol, rate in (
+        ("bitget", "BTCUSDT", "0.00001"),
+        ("mexc", "BTC_USDT", "0.00001"),
+    ):
+        for index in range(8):
+            funding_rows.append({
+                "base_asset": "BTC", "venue": venue, "symbol": symbol,
+                "source": "public_historical_funding_endpoint",
+                "settlement_timestamp_ms": now - (index + 1) * 4 * 3_600_000,
+                "funding_rate": rate,
+            })
+        funding_rows.append({
+            "base_asset": "BTC", "venue": venue, "symbol": symbol,
+            "source": "public_current_funding_endpoint", "record_type": "current_estimate",
+            "captured_at_ms": now, "funding_interval_hours": "4", "funding_rate": rate,
+        })
+    _write_funding(funding_path, funding_rows)
+    research_path = tmp_path / "research.jsonl"
+    research_rows = [
+        {
+            "base_asset": "BTC", "observed_at_ms": now - (40 - index) * 60_000,
+            "signed_spread_100_ln": str(0.05 + index * 0.00001), "quality_pass": True,
+        }
+        for index in range(40)
+    ]
+    research_path.write_text(
+        "".join(json.dumps(row) + "\n" for row in research_rows), encoding="utf-8"
+    )
+    report = {
+        "holdout_validated": True, "report_sha256": "a" * 64,
+        "training_cutoff_ms": now - 10_000_000,
+        "holdout_start_ms": now - 9_000_000,
+        "holdout_end_ms": now - 1_000,
+        "validated_at_ms": now - 100,
+        "holdout_event_count": 100,
+        "holdout_calibration_error": 0.05,
+    }
+    candidate = {
+        "holdout_validated": True, "rich_venue": "bitget", "horizon_hours": 24,
+        "model_id": "test-model", "holdout_probability_calibrated": 0.8,
+        "conservative_convergence_probability": 0.7,
+        "scenarios": [
+            {"name": "convergence", "probability": 0.7, "gross_pnl_per_10_usdt_leg": 0.5},
+            {"name": "adverse_expansion", "probability": 0.2, "gross_pnl_per_10_usdt_leg": -0.2},
+            {"name": "other", "probability": 0.1, "gross_pnl_per_10_usdt_leg": 0.1},
+        ],
+    }
+    authorization, diagnostic = build_candidate_authorization(
+        asset="BTC", candidate_forecast=candidate, forecast_report=report,
+        depth_dir=depth, funding_observations_path=funding_path,
+        research_observations_path=research_path, now_ms=now,
+    )
+    assert authorization.decision.approved
+    assert authorization.frictions.entry_fees_usdt > 0
+    assert authorization.frictions.exit_fees_usdt > 0
+    assert authorization.frictions.capital_lockup_cost_usdt > 0
+    assert authorization.frictions.legging_risk_reserve_usdt > 0
+    assert diagnostic["sequential_execution_stress"]["entry_replay_complete"] is True
+
+
+def test_exit_plan_reconciles_funding_and_detects_convergence_target(tmp_path):
+    now = 1_700_000_000_000
+    depth = _write_common_inputs(tmp_path, now)
+    entry_time = now - 5 * 3_600_000
+    rows = []
+    for venue, symbol, rate in (
+        ("bitget", "BTCUSDT", "0.0001"),
+        ("mexc", "BTC_USDT", "0.00005"),
+    ):
+        for index in range(8):
+            rows.append({
+                "base_asset": "BTC", "venue": venue, "symbol": symbol,
+                "source": "public_historical_funding_endpoint",
+                "settlement_timestamp_ms": entry_time - 2 * 3_600_000 - index * 4 * 3_600_000,
+                "funding_rate": rate,
+            })
+        rows.append({
+            "base_asset": "BTC", "venue": venue, "symbol": symbol,
+            "source": "public_historical_funding_endpoint",
+            "settlement_timestamp_ms": entry_time + 2 * 3_600_000,
+            "funding_rate": rate,
+        })
+        rows.append({
+            "base_asset": "BTC", "venue": venue, "symbol": symbol,
+            "record_type": "current_estimate", "captured_at_ms": now,
+            "funding_interval_hours": "4", "funding_rate": rate,
+        })
+    funding_path = tmp_path / "funding.jsonl"
+    _write_funding(funding_path, rows)
+    rich_entry = BookFill(OrderSide.SELL, D("10") / D("102"), D("10"), D("102"), D("102"))
+    cheap_entry = BookFill(OrderSide.BUY, D("10") / D("100"), D("10"), D("100"), D("100"))
+    position = PaperPosition(
+        position_id="paper-1", symbol="BTC", rich_venue="bitget",
+        entry_timestamp_ms=entry_time, authorization=None,
+        rich_entry_fill=rich_entry, cheap_entry_fill=cheap_entry,
+        entry_fees_usdt=D("0.002"),
+    )
+    plan = build_exit_plan(
+        position=position, depth_dir=depth,
+        funding_observations_path=funding_path, now_ms=now,
+    )
+    assert plan.should_exit
+    assert "50_percent_basis_convergence_target" in plan.reason
+    assert plan.funding_cash_flow_usdt > 0
+    assert plan.additional_costs_usdt > 0
+    assert plan.mark_to_market_pnl_usdt is not None
