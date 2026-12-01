@@ -33,8 +33,8 @@ def test_legacy_research_rows_are_rescreened_for_freshness_and_price_scale():
 
 def test_legacy_research_rows_are_rescreened_for_robust_spread_outliers():
     stamp = 2000
-    rows = [_row(f"A{i}", stamp, 0.1) for i in range(39)]
-    rows.append(_row("ACE", stamp, 13.7))
+    rows = [_row(f"A{i}", stamp + i * 1000, 0.1) for i in range(39)]
+    rows.append(_row("ACE", stamp + 39 * 1000, 13.7))
     accepted, rejected = screen_research_observations(rows)
     assert len(accepted) == 39
     assert rejected["cross_sectional_spread_outlier_review_required"] == 1

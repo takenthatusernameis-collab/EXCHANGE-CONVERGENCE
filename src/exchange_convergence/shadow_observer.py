@@ -179,7 +179,7 @@ def observe(input_path: Path, output_dir: Path, *, top_k: int = 20) -> dict[str,
     cutoffs = _cross_sectional_outlier_cutoffs(candidates)
     accepted: list[dict[str, Any]] = []
     for item in candidates:
-        cutoff = cutoffs.get(item["observed_at_ms"])
+        cutoff = cutoffs.get(item["observed_at_ms"] // 60_000)
         if cutoff is not None and Decimal(item["absolute_spread"]) > cutoff:
             counts["cross_sectional_spread_outlier_quarantined"] += 1
             rejected.append({

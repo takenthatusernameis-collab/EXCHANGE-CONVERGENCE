@@ -13,6 +13,7 @@ from typing import Any
 MAX_BOOK_AGE_MS = 15_000
 MAX_SOURCE_TIMESTAMP_SKEW_MS = 10_000
 MIN_CROSS_SECTIONAL_SAMPLE = 30
+CROSS_SECTIONAL_BUCKET_MS = 60_000
 ROBUST_MAD_MULTIPLIER = Decimal("8")
 ROBUST_NORMAL_SCALE = Decimal("1.4826")
 MIN_PRICE_RATIO = Decimal("0.5")
@@ -91,7 +92,7 @@ def screen_research_observations(
 
     by_timestamp: dict[int, list[Decimal]] = defaultdict(list)
     for row in candidates:
-        by_timestamp[int(row["observed_at_ms"])].append(
+        by_timestamp[int(row["observed_at_ms"]) // CROSS_SECTIONAL_BUCKET_MS].append(
             abs(Decimal(str(row["signed_spread_100_ln"])))
         )
     cutoffs: dict[int, Decimal] = {}
@@ -105,7 +106,7 @@ def screen_research_observations(
 
     accepted: list[dict[str, Any]] = []
     for row in candidates:
-        cutoff = cutoffs.get(int(row["observed_at_ms"]))
+        cutoff = cutoffs.get(int(row["observed_at_ms"]) // CROSS_SECTIONAL_BUCKET_MS)
         absolute = abs(Decimal(str(row["signed_spread_100_ln"])))
         if cutoff is not None and absolute > cutoff:
             rejected["cross_sectional_spread_outlier_review_required"] += 1
