@@ -180,14 +180,17 @@ jobs:
             git push origin research-state
           fi
 
-      - name: Run the unified paper-simulation decision and portfolio heartbeat
+      - name: Run the unified evidence-driven portfolio decision engine
         if: always()
         run: |
           python -m exchange_convergence.paper_cycle \
             --observation-summary shadow-observation-output/shadow_summary.json \
             --state-dir paper-state \
             --run-id "$GITHUB_RUN_ID" \
-            --run-attempt "$GITHUB_RUN_ATTEMPT"
+            --run-attempt "$GITHUB_RUN_ATTEMPT" \
+            --execution-cost-report execution-cost-report.json \
+            --funding-summary funding-capture-output/funding_summary.json \
+            --event-study-report paper-state/background_event_study.json
           mkdir -p paper-simulation-output
           cp -a paper-state/. paper-simulation-output/
 
