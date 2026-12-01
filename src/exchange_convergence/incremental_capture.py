@@ -416,6 +416,7 @@ async def _bitget_shard(
                     if _shard_ready_for_recovery_retirement(
                         symbols, books, now=loop.time(),
                         observation_deadline=observation_deadline,
+                        health_tasks=(heartbeat_task,),
                     ):
                         metrics["retired_after_observation_window"] = True
                         break
@@ -876,6 +877,7 @@ async def _mexc_shard(
                     if _shard_ready_for_recovery_retirement(
                         symbols, books, now=loop.time(),
                         observation_deadline=observation_deadline,
+                        health_tasks=(reader_task, heartbeat_task, consumer_task),
                     ):
                         metrics["retired_after_observation_window"] = True
                         break
@@ -956,9 +958,12 @@ def _shard_ready_for_recovery_retirement(
     *,
     now: float,
     observation_deadline: float,
+    health_tasks: tuple[asyncio.Task[Any] | None, ...] = (),
 ) -> bool:
-    """Retire a shard after sampling only when all its books remain sequence-valid."""
+    """Retire a shard only when its books and its stream/consumer tasks are healthy."""
     if now < observation_deadline or not symbols:
+        return False
+    if any(task is not None and task.done() for task in health_tasks):
         return False
     return all(symbol in books and books[symbol].valid for symbol in symbols)
 
