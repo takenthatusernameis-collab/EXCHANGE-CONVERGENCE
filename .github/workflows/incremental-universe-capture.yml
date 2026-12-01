@@ -127,13 +127,13 @@ jobs:
             --output-dir shadow-observation-output
 
       - name: Capture full-universe executable depth and venue fee metadata
-        timeout-minutes: 5
+        timeout-minutes: 10
         id: depth
         if: always()
         run: |
           python -m exchange_convergence.depth_capture \
             --output-dir depth-capture-output \
-            --duration-seconds 60 \
+            --duration-seconds 300 \
             --max-symbols 0 \
             --observation-interval-seconds 60 \
             --max-quote-age-ms 120000 \
