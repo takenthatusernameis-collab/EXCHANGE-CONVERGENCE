@@ -1,4 +1,5 @@
 from decimal import Decimal as D
+import inspect
 
 import pytest
 
@@ -224,6 +225,12 @@ def book_exit(ledger, position_id, *, rich_exit=None, cheap_exit=None):
         funding_cash_flow_usdt=D("2"),
         additional_costs_usdt=D("0.50"),
     )
+
+
+def test_ledger_requires_explicit_funding_and_additional_cost_inputs():
+    parameters = inspect.signature(PaperLedger.book_exit).parameters
+    assert parameters["funding_cash_flow_usdt"].default is inspect.Parameter.empty
+    assert parameters["additional_costs_usdt"].default is inspect.Parameter.empty
 
 
 def test_ledger_closes_full_position_and_persists_realized_pnl(tmp_path):
