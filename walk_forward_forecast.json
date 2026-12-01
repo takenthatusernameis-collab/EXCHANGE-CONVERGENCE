@@ -1,17 +1,27 @@
 {
-  "assets_with_latest_features": 145,
+  "assets_with_latest_features": 0,
   "blockers": [
     "insufficient matured chronological training events",
     "insufficient matured independent holdout events",
     "insufficient non-overlapping training time blocks",
     "insufficient non-overlapping independent holdout time blocks",
-    "insufficient event coverage across predeclared z-score strata",
+    "insufficient distinct-asset coverage across training and holdout",
+    "insufficient event, block or distinct-asset coverage across predeclared z-score strata",
     "holdout calibration error exceeds limit or is unavailable",
     "holdout Brier score does not beat the training-base-rate benchmark"
   ],
   "candidate_forecasts": {},
   "forecast_probabilities_emitted": false,
-  "generated_at_utc": "2026-12-01T04:41:58.013838+00:00",
+  "generated_at_utc": "2026-12-01T04:55:32.370146+00:00",
+  "historical_assets": 0,
+  "historical_observation_rows": 0,
+  "historical_source_file": "daily_basis_observations.jsonl",
+  "holdout_asset_count": 0,
+  "holdout_asset_count_by_bucket": {
+    "1.5_to_2": 0,
+    "2_to_3": 0,
+    "3_plus": 0
+  },
   "holdout_brier_score": null,
   "holdout_calibration_error": null,
   "holdout_convergence_rate": null,
@@ -34,20 +44,23 @@
   "independent_block_width_ms": 176400000,
   "matured_independent_events": 0,
   "matured_non_overlapping_events": 0,
-  "quality_rejected_observations": 2230,
-  "quality_rejection_reasons": {
-    "book_age_above_research_limit": 226,
-    "contract_identity_or_price_scale_anomaly": 16,
-    "cross_sectional_spread_outlier_review_required": 86,
-    "cross_venue_source_skew_above_research_limit": 1902
-  },
+  "minimum_holdout_asset_count": 10,
+  "minimum_training_asset_count": 20,
+  "quality_rejected_observations": 0,
+  "quality_rejection_reasons": {},
   "quality_screen_version": 1,
-  "raw_observation_rows": 14879,
-  "raw_quality_observations": 12649,
-  "report_sha256": "fa86f40026a8efec0811d5c6a0681359b6e6b4d3ed26f2fd769d948e93aeed87",
+  "raw_observation_rows": 1011,
+  "raw_quality_observations": 1011,
+  "report_sha256": "37ba61086b651101f851eae3862183a1ef301e35dc5165b5dca55778d0bcfdee",
   "schema_version": 1,
   "source_file": "research_observations.jsonl",
   "status": "collecting_matured_independent_holdout_evidence",
+  "training_asset_count": 0,
+  "training_asset_count_by_bucket": {
+    "1.5_to_2": 0,
+    "2_to_3": 0,
+    "3_plus": 0
+  },
   "training_base_rate_brier_score": null,
   "training_convergence_rate": null,
   "training_cutoff_ms": null,
@@ -106,7 +119,7 @@
     "2_to_3": 0,
     "3_plus": 0
   },
-  "validated_at_ms": 1796100118013,
+  "validated_at_ms": 1796100932370,
   "validation_rules": {
     "authorization_probability": "one-sided 95% independent-block normal lower bound",
     "brier_must_beat_training_base_rate": true,

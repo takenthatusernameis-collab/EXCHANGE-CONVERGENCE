@@ -1,7 +1,7 @@
 {
   "assets_with_observations": 507,
   "forecast_probabilities_emitted": false,
-  "generated_at_utc": "2026-12-01T04:41:57.654645+00:00",
+  "generated_at_utc": "2026-12-01T04:55:32.315307+00:00",
   "holdout_validated": false,
   "horizons": {
     "12h": {
@@ -12,10 +12,10 @@
       "status": "exploratory_only_not_forecast_validation"
     },
     "1h": {
-      "adverse_expansion_over_25pct_fraction_descriptive": 0.26355525051475637,
-      "convergence_fraction_descriptive": 0.5751544269045985,
-      "matured_observations": 1457,
-      "median_relative_absolute_spread_change": -0.007573964780985411,
+      "adverse_expansion_over_25pct_fraction_descriptive": null,
+      "convergence_fraction_descriptive": null,
+      "matured_observations": 0,
+      "median_relative_absolute_spread_change": null,
       "status": "exploratory_only_not_forecast_validation"
     },
     "24h": {
@@ -59,16 +59,18 @@
     "test forecast calibration and adverse-expansion stability across independent time periods",
     "verify multi-day capture coverage, state-branch persistence and rerun idempotency"
   ],
-  "paper_entry_authorized": false,
-  "quality_accepted_observations": 12649,
-  "quality_rejected_observations": 2230,
-  "quality_rejection_reasons": {
-    "book_age_above_research_limit": 226,
-    "contract_identity_or_price_scale_anomaly": 16,
-    "cross_sectional_spread_outlier_review_required": 86,
-    "cross_venue_source_skew_above_research_limit": 1902
+  "observation_storage_policy": {
+    "execution_risk_tape": "full one-minute observations retained for 8 hours",
+    "frequency": "latest quality-passed observation per asset per UTC hour",
+    "full_capture_archives": "per-run GitHub Actions artifacts and daily release bundles",
+    "long_horizon_forecast_history": "separate 120-day matched daily-basis ledger",
+    "retention_days": 16
   },
-  "raw_observation_rows": 14879,
+  "paper_entry_authorized": false,
+  "quality_accepted_observations": 1011,
+  "quality_rejected_observations": 0,
+  "quality_rejection_reasons": {},
+  "raw_observation_rows": 1011,
   "research_status": "background_event_study_exploratory",
   "schema_version": 1,
   "source_file": "research_observations.jsonl"
