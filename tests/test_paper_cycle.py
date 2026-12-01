@@ -244,3 +244,4 @@ def test_cycle_drops_shadow_stage_holdout_blocker_after_forecast_validation(tmp_
 
     assert "matured non-overlapping 24h training and independent holdout evidence" not in report["cycle"]["activation_blockers"]
     assert "multi-day scheduled capture, state persistence and gap-recovery reliability evidence" in report["cycle"]["activation_blockers"]
+    assert report["cycle"]["operational_reliability"]["ready"] is False
