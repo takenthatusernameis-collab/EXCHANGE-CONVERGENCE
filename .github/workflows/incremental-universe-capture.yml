@@ -139,7 +139,7 @@ jobs:
             --max-quote-age-ms 120000 \
             --max-source-skew-ms 60000
 
-      - name: Backfill matched 120-day Bitget–MEXC daily basis history
+      - name: Backfill matched 180-day Bitget–MEXC daily basis history
         timeout-minutes: 30
         if: always() && steps.depth.outcome == 'success'
         continue-on-error: true
@@ -147,7 +147,7 @@ jobs:
           python -m exchange_convergence.historical_basis_capture \
             --universe-csv depth-capture-output/common_universe.csv \
             --state-dir research-state \
-            --lookback-days 120
+            --lookback-days 180
 
       - name: Calculate executable paired-fill and immediate round-trip costs
         if: always() && steps.depth.outcome == 'success'
