@@ -754,6 +754,11 @@ def _realized_funding_since_entry(
         detail[venue] = {
             "settlements_reconciled": count,
             "realized_rate_sum": str(realized_rate_sum),
+            "cash_flow_usdt": str(
+                cash_by_venue[venue]
+                if venue == position.rich_venue
+                else -cash_by_venue[venue]
+            ),
             "funding_interval_hours": interval_hours,
             "uncertainty_reserve_usdt": str(uncertainty_by_venue[venue]),
         }
