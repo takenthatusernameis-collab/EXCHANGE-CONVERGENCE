@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any
 
 TARGET_NOTIONAL = Decimal("10")
-MAX_BOOK_AGE_MS = 15_000
+MAX_BOOK_AGE_MS = 120_000
 MAX_RECEIVE_SKEW_MS = 10_000
 
 
