@@ -2,6 +2,13 @@ name: "🚦 LIVE PAPER SIMULATION — ACTION RUNNER"
 run-name: "🚦 Paper simulation • ${{ github.event_name }} • ${{ github.run_number }}"
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/incremental-universe-capture.yml"
+      - "src/exchange_convergence/**"
+      - "config/research.yaml"
+      - "pyproject.toml"
   schedule:
     - cron: "0 * * * *"
   workflow_dispatch:
@@ -212,7 +219,10 @@ jobs:
           if [[ -f "${GITHUB_WORKSPACE}/paper-state/research_observations.jsonl" ]]; then
             cp "${GITHUB_WORKSPACE}/paper-state/research_observations.jsonl" .
           fi
-          git add portfolio_state.json paper_cycle_events.jsonl latest_cycle_report.json research_observations.jsonl
+          if [[ -f "${GITHUB_WORKSPACE}/paper-state/background_event_study.json" ]]; then
+            cp "${GITHUB_WORKSPACE}/paper-state/background_event_study.json" .
+          fi
+          git add portfolio_state.json paper_cycle_events.jsonl latest_cycle_report.json research_observations.jsonl background_event_study.json
           if git diff --cached --quiet; then
             echo "Paper state is unchanged; no persistence commit required."
           else
@@ -236,6 +246,12 @@ jobs:
             compact-capture-evidence/
             shadow-observation-output/
             paper-simulation-output/
+            depth-capture-output/
+            funding-capture-output/
+            incremental-depth-canary-output/
+            convergence-research-output/
+            execution-cost-report.json
+            research-state/
           if-no-files-found: warn
           retention-days: 30
 
