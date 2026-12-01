@@ -98,7 +98,8 @@ def test_bitget_missing_sequence_fields_fail_closed():
 
 def test_mexc_version_must_be_exactly_contiguous():
     book = mexc_book()
-    assert book.last_version == 50
+    assert book.valid is False
+    assert book.last_version is None
     with pytest.raises(BookIntegrityError, match="version_gap"):
         book.apply_delta(DepthDelta(
             bids=(("100", "11"),), asks=(),
