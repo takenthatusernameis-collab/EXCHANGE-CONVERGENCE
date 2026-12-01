@@ -135,13 +135,13 @@ def decide_cycle(
 
     blockers = []
     if forecast_report.get("holdout_validated") is not True:
-        blockers.append("chronological independent 24h holdout has not yet validated")
+        blockers.append("forecast has not yet passed the chronological independent 24h holdout")
     elif not forecasts_by_asset:
         blockers.append("validated model has not produced a current candidate forecast")
     open_count = int(previous_portfolio.get("open_positions_count", 0) or 0)
     if open_count:
         action = "HOLD"
-        reason = "an existing position is preserved here; the unified paper-cycle lifecycle evaluates fresh exit and switching evidence"
+        reason = "an existing position is preserved until fresh synchronized executable books and reconciled exit costs are evaluated by the unified paper-cycle lifecycle"
     elif not summary.get("input_present"):
         action = "NO_TRADE"
         reason = "current paired market capture is missing"
