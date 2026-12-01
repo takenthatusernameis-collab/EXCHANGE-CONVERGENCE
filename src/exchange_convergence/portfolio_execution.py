@@ -721,6 +721,7 @@ class ExitPlan:
     cheap_leg_mark_to_market_pnl_usdt: Decimal
     per_venue_margin_loss_guard_usdt: Decimal
     switching_cost_usdt: Decimal
+    remaining_horizon_hours: Decimal
 
 
 def _realized_funding_since_entry(
@@ -919,6 +920,9 @@ def build_exit_plan(
         for item in (rich_exit, cheap_exit)
     )
     elapsed_hours = D(str(max(0, elapsed_ms) / 3_600_000))
+    remaining_horizon_hours = max(
+        D("0"), D(str(maximum_holding_hours)) - elapsed_hours
+    )
     capital_lockup = PAPER_CAPITAL_USDT * CAPITAL_APR_ASSUMPTION * elapsed_hours / D("8760")
     emergency_reserve = exit_slippage * D("2")
     funding_cash_flow_by_venue = {
@@ -978,4 +982,5 @@ def build_exit_plan(
         switching_cost_usdt=rich_exit.fill.notional_usdt * rich_fee
         + cheap_exit.fill.notional_usdt * cheap_fee
         + additional_costs,
+        remaining_horizon_hours=remaining_horizon_hours,
     )

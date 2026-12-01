@@ -76,6 +76,7 @@ class _FakeLedger:
         self.open = [position]
         self.closed = []
         self.entries = 0
+        self.fail_entry = False
 
     @property
     def open_positions(self):
@@ -90,6 +91,8 @@ class _FakeLedger:
         self.closed.append(SimpleNamespace(realized_net_pnl_usdt=Decimal("0.1")))
 
     def book_entry(self, **kwargs):
+        if self.fail_entry:
+            raise ValueError("insufficient_prefunded_venue_margin_after_exit")
         self.entries += 1
         self.open.append(_open_position())
 
@@ -101,6 +104,7 @@ def _exit_plan(*, should_exit, mtm=Decimal("-0.5"), switching=Decimal("0.5")):
         mark_to_market_pnl_usdt=mtm,
         net_mark_to_market_pnl_usdt=mtm,
         switching_cost_usdt=switching,
+        remaining_horizon_hours=Decimal("24"),
         bitget_book=None,
         mexc_book=None,
         bitget_clock_offset_ms=0,
@@ -245,3 +249,86 @@ def test_cycle_drops_shadow_stage_holdout_blocker_after_forecast_validation(tmp_
     assert "matured non-overlapping 24h training and independent holdout evidence" not in report["cycle"]["activation_blockers"]
     assert "multi-day scheduled capture, state persistence and gap-recovery reliability evidence" in report["cycle"]["activation_blockers"]
     assert report["cycle"]["operational_reliability"]["ready"] is False
+
+
+
+def test_switch_rejects_full_horizon_forecast_when_current_position_has_shorter_remaining_horizon(tmp_path, monkeypatch):
+    from exchange_convergence import paper_cycle as module
+
+    state = tmp_path / "state"
+    state.mkdir()
+    (state / "portfolio_state.json").write_text(json.dumps({
+        "initial_capital_usdt": 10.0, "open_positions_count": 1,
+        "peak_equity_usdt": 10.0, "max_drawdown_pct": 0.0,
+    }))
+    (state / "paper_positions.jsonl").write_text("")
+    summary = tmp_path / "summary.json"
+    summary.write_text(json.dumps({"input_present": True, "counts": {}}))
+    forecast = tmp_path / "forecast.json"
+    forecast.write_text(json.dumps({
+        "holdout_validated": True,
+        "candidate_forecasts": {"BTC": {"holdout_validated": True}, "ALT": {"holdout_validated": True}},
+    }))
+    ledger = _FakeLedger(tmp_path / "paper_positions.jsonl", _open_position())
+    monkeypatch.setattr(module, "PaperLedger", lambda path: ledger)
+    monkeypatch.setattr(module, "build_exit_plan", lambda **kwargs: _exit_plan(
+        should_exit=False, mtm=Decimal("0"), switching=Decimal("0"),
+    ))
+    def authorization(**kwargs):
+        return SimpleNamespace(
+            decision=SimpleNamespace(expected_net_pnl_usdt=Decimal("100")),
+            frictions=SimpleNamespace(entry_fees_usdt=Decimal("0"), entry_slippage_usdt=Decimal("0")),
+            forecast=SimpleNamespace(horizon_hours=24),
+        ), {}
+    monkeypatch.setattr(module, "build_candidate_authorization", authorization)
+    report = module.run_cycle(
+        observation_summary=summary, state_dir=state, run_id="horizon-mismatch",
+        forecast_report=forecast, depth_dir=tmp_path / "depth",
+        funding_observations=tmp_path / "funding.jsonl",
+    )
+    assert report["cycle"]["decision"] == "HOLD"
+    assert report["cycle"]["portfolio_decision"]["switching_evaluation"]["horizon_matched"] is False
+    assert ledger.entries == 0
+
+
+def test_failed_reentry_after_switch_exit_is_recorded_as_exit_not_hold(tmp_path, monkeypatch):
+    from exchange_convergence import paper_cycle as module
+
+    state = tmp_path / "state"
+    state.mkdir()
+    (state / "portfolio_state.json").write_text(json.dumps({
+        "initial_capital_usdt": 10.0, "open_positions_count": 1,
+        "peak_equity_usdt": 10.0, "max_drawdown_pct": 0.0,
+    }))
+    (state / "paper_positions.jsonl").write_text("")
+    summary = tmp_path / "summary.json"
+    summary.write_text(json.dumps({"input_present": True, "counts": {}}))
+    forecast = tmp_path / "forecast.json"
+    forecast.write_text(json.dumps({
+        "holdout_validated": True,
+        "candidate_forecasts": {"BTC": {"holdout_validated": True}, "ALT": {"holdout_validated": True}},
+    }))
+    ledger = _FakeLedger(tmp_path / "paper_positions.jsonl", _open_position())
+    ledger.fail_entry = True
+    monkeypatch.setattr(module, "PaperLedger", lambda path: ledger)
+    monkeypatch.setattr(module, "build_exit_plan", lambda **kwargs: _exit_plan(
+        should_exit=True, mtm=Decimal("0"), switching=Decimal("0"),
+    ))
+    def authorization(**kwargs):
+        asset = kwargs["asset"]
+        return SimpleNamespace(
+            decision=SimpleNamespace(expected_net_pnl_usdt=Decimal("0.1") if asset == "BTC" else Decimal("100")),
+            frictions=SimpleNamespace(entry_fees_usdt=Decimal("0"), entry_slippage_usdt=Decimal("0")),
+            forecast=SimpleNamespace(horizon_hours=24),
+        ), {}
+    monkeypatch.setattr(module, "build_candidate_authorization", authorization)
+    report = module.run_cycle(
+        observation_summary=summary, state_dir=state, run_id="switch-reentry-failed",
+        forecast_report=forecast, depth_dir=tmp_path / "depth",
+        funding_observations=tmp_path / "funding.jsonl",
+    )
+    assert report["cycle"]["decision"] == "EXIT"
+    assert report["cycle"]["paper_positions_closed_this_cycle"] == 1
+    assert report["cycle"]["paper_positions_opened_this_cycle"] == 0
+    assert report["portfolio"]["open_positions_count"] == 0
+    assert any("failed after closing" in blocker for blocker in report["cycle"]["activation_blockers"])

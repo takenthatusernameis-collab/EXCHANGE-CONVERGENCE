@@ -223,11 +223,22 @@ def run_cycle(
                 # between a new forecast and the current mark-to-market. If the
                 # current position has no validated remaining-horizon forecast,
                 # its hold value is unknown and switching is not authorized.
+                remaining_horizon = getattr(exit_plan, "remaining_horizon_hours", None)
+                same_asset_forecast = (
+                    getattr(same_asset[1], "forecast", None) if same_asset else None
+                )
+                model_horizon = getattr(same_asset_forecast, "horizon_hours", None)
+                horizon_matches = bool(
+                    remaining_horizon is not None
+                    and model_horizon is not None
+                    and abs(Decimal(str(model_horizon)) - Decimal(str(remaining_horizon)))
+                    <= Decimal("0.25")
+                )
                 current_hold_value = (
                     same_asset[1].decision.expected_net_pnl_usdt
                     + same_asset[1].frictions.entry_fees_usdt
                     + same_asset[1].frictions.entry_slippage_usdt
-                    if same_asset else None
+                    if same_asset and horizon_matches else None
                 )
                 alternatives = [item for item in authorizations if item[0] != position.symbol.upper()]
                 best_alternative = alternatives[0] if alternatives else None
@@ -238,6 +249,25 @@ def run_cycle(
                     - exit_plan.switching_cost_usdt
                     > current_hold_value + Decimal("0.01")
                 )
+                switching_evaluation = {
+                    "remaining_horizon_hours": str(remaining_horizon) if remaining_horizon is not None else None,
+                    "validated_current_forecast_horizon_hours": model_horizon,
+                    "horizon_matched": horizon_matches,
+                    "current_remaining_value_usdt": str(current_hold_value) if current_hold_value is not None else None,
+                    "alternative_expected_net_pnl_usdt": (
+                        str(best_alternative[1].decision.expected_net_pnl_usdt)
+                        if best_alternative else None
+                    ),
+                    "current_position_switching_cost_usdt": str(exit_plan.switching_cost_usdt),
+                    "switch_authorized": should_switch,
+                    "block_reason": (
+                        "no horizon-matched validated forecast for the current position"
+                        if same_asset and not horizon_matches
+                        else "current position has no validated hold-value forecast"
+                        if not same_asset
+                        else None
+                    ),
+                }
                 if exit_plan.should_exit or should_switch:
                     position_ledger.book_exit(
                         position_id=position.position_id,
@@ -255,39 +285,49 @@ def run_cycle(
                         additional_costs_by_venue_usdt=exit_plan.additional_costs_by_venue_usdt,
                     )
                     closed_this_cycle = 1
+                    switch_entry_error = None
                     if best_alternative and should_switch:
                         asset, authorization, diagnostic = best_alternative
-                        position_id = f"{cycle_id}:{asset}"
+                        new_position_id = f"{cycle_id}:{asset}"
                         known_ids = {
                             p.position_id
                             for p in (*position_ledger.open_positions, *position_ledger.closed_positions)
                         }
-                        if position_id not in known_ids:
-                            position_ledger.book_entry(
-                                position_id=position_id,
-                                symbol=asset,
-                                entry_timestamp_ms=int(now.timestamp() * 1000),
-                                authorization=authorization,
-                            )
-                            opened_this_cycle = 1
+                        if new_position_id not in known_ids:
+                            try:
+                                position_ledger.book_entry(
+                                    position_id=new_position_id,
+                                    symbol=asset,
+                                    entry_timestamp_ms=int(now.timestamp() * 1000),
+                                    authorization=authorization,
+                                )
+                                opened_this_cycle = 1
+                            except (OSError, ValueError, KeyError, TypeError, ArithmeticError) as exc:
+                                switch_entry_error = f"{type(exc).__name__}: {exc}"
                         if opened_this_cycle:
                             unrealized_pnl = None
                             equity_status = "new_position_opened_marking_deferred_until_next_fresh_cycle"
-                        action = "SWITCH"
-                    else:
-                        action = "EXIT"
+                    action = "SWITCH" if opened_this_cycle else "EXIT"
                     decision = {
                         **decision,
                         "decision": action,
                         "reason": (
                             f"closed {position.symbol}: {exit_plan.reason}; "
                             f"mark-to-market before close={exit_plan.mark_to_market_pnl_usdt}"
+                            + (
+                                f"; alternative entry blocked after close: {switch_entry_error}"
+                                if switch_entry_error else ""
+                            )
                         ),
                         "entry_authorized": bool(opened_this_cycle),
                         "selected_asset": best_alternative[0] if opened_this_cycle and best_alternative else None,
-                        "activation_blockers": [],
+                        "switching_evaluation": switching_evaluation,
+                        "activation_blockers": (
+                            [f"alternative paper entry failed after closing the prior position: {switch_entry_error}"]
+                            if switch_entry_error else []
+                        ),
                     }
-                    blockers = []
+                    blockers = list(decision["activation_blockers"])
                 else:
                     decision = {
                         **decision,
@@ -295,8 +335,13 @@ def run_cycle(
                         "reason": (
                             f"retain {position.symbol}; no exit trigger and no alternative clears "
                             f"the remaining-value plus switching-cost hurdle"
+                            + (
+                                f"; switching blocked: {switching_evaluation['block_reason']}"
+                                if switching_evaluation["block_reason"] else ""
+                            )
                         ),
                         "entry_authorized": False,
+                        "switching_evaluation": switching_evaluation,
                         "activation_blockers": [],
                     }
             except (OSError, ValueError, KeyError, TypeError, ArithmeticError) as exc:
