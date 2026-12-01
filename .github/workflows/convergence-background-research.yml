@@ -1,0 +1,51 @@
+name: "🧪 CONVERGENCE RESEARCH — BACKGROUND WORKER"
+run-name: "🧪 Background research • ${{ github.event_name }} • ${{ github.run_number }}"
+
+on:
+  schedule:
+    - cron: "17 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: exchange-convergence-background-research
+  cancel-in-progress: false
+
+jobs:
+  event-study:
+    name: "Accumulate evidence → Mature horizons → Research report"
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out strategy code
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install research environment
+        run: python -m pip install -e .
+      - name: Restore accumulated public paired observations
+        run: |
+          set -euo pipefail
+          mkdir -p background-research-state
+          git fetch origin paper-state:refs/remotes/origin/paper-state
+          git archive refs/remotes/origin/paper-state | tar -x -C background-research-state
+          test -f background-research-state/research_observations.jsonl
+      - name: Run exploratory forward-convergence event study
+        run: |
+          python -m exchange_convergence.research_background \
+            --state-dir background-research-state \
+            --evaluate
+      - name: Publish background research report and maturity diagnostics
+        uses: actions/upload-artifact@v4
+        with:
+          name: convergence-background-research-${{ github.run_id }}
+          path: |
+            background-research-state/background_event_study.json
+            background-research-state/research_observations.jsonl
+          if-no-files-found: warn
+          retention-days: 30
