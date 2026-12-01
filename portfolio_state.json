@@ -1,5 +1,5 @@
 {
-  "accounting_status": "heartbeat_only_no_authorized_fills",
+  "accounting_status": "decision_engine_active_entries_blocked_by_evidence_gates",
   "activation_blockers": [
     "independently validated chronological convergence forecast",
     "target-notional liquidity and venue fee calibration",
@@ -7,11 +7,17 @@
     "independent funding ingestion and reconciliation",
     "cross-venue capital-transfer and unavailable-capital accounting",
     "initial paper capital and portfolio risk limits",
-    "multi-day scheduled reliability and gap evidence"
+    "multi-day scheduled reliability and gap evidence",
+    "chronological independent holdout validation and calibrated forecast are absent",
+    "complete candidate-specific round-trip friction is not available in the decision input",
+    "funding cash-flow forecast over the intended holding horizon is not reconciled",
+    "venue-specific deployable balances, transfer delay and capital-lockup costs are not modeled",
+    "paired partial-fill, sequential-leg and emergency-unwind outcomes are not connected to portfolio execution"
   ],
   "equity_usdt": 10.0,
   "initial_capital_usdt": 10.0,
-  "last_cycle_id": "46565199083:1",
+  "last_cycle_id": "46567414938:1",
+  "last_decision": "NO_TRADE",
   "max_drawdown_pct": 0.0,
   "open_positions_count": 0,
   "paper_entry_authorized": false,
@@ -19,5 +25,5 @@
   "realized_pnl_usdt": 0.0,
   "schema_version": 1,
   "strategy_entries_enabled": false,
-  "updated_at_utc": "2026-12-01T03:21:49.610523+00:00"
+  "updated_at_utc": "2026-12-01T03:38:30.988284+00:00"
 }
