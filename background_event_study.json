@@ -1,7 +1,7 @@
 {
-  "assets_with_observations": 511,
+  "assets_with_observations": 507,
   "forecast_probabilities_emitted": false,
-  "generated_at_utc": "2026-12-01T04:07:07.242247+00:00",
+  "generated_at_utc": "2026-12-01T04:32:34.878274+00:00",
   "holdout_validated": false,
   "horizons": {
     "12h": {
@@ -12,10 +12,10 @@
       "status": "exploratory_only_not_forecast_validation"
     },
     "1h": {
-      "adverse_expansion_over_25pct_fraction_descriptive": null,
-      "convergence_fraction_descriptive": null,
-      "matured_observations": 0,
-      "median_relative_absolute_spread_change": null,
+      "adverse_expansion_over_25pct_fraction_descriptive": 0.26761819803746656,
+      "convergence_fraction_descriptive": 0.5789473684210527,
+      "matured_observations": 1121,
+      "median_relative_absolute_spread_change": -0.007111114870297879,
       "status": "exploratory_only_not_forecast_validation"
     },
     "24h": {
@@ -50,19 +50,25 @@
   "limitations": [
     "Observational outcomes are not causal or calibrated forecasts.",
     "Overlapping origin observations are dependent and are not independent samples.",
-    "This report does not apply contract-identity anomaly quarantine or executable fill costs.",
+    "All persisted rows are re-screened for freshness, source-time alignment, price-scale consistency and robust cross-sectional spread outliers.",
     "Only strictly matured forward observations are included at each horizon.",
     "The untouched chronological holdout and probability calibration gates remain separate."
   ],
   "next_background_tasks": [
-    "contract identity and price-scale anomaly audit",
-    "non-overlapping event sampling and chronological train/holdout split",
-    "paired depth replay with partial and sequential fills",
-    "venue fee-tier and funding-history reconciliation",
-    "capital-transfer and unavailable-capital cost model"
+    "accumulate enough matured non-overlapping 24h events for the predefined training and holdout minimums",
+    "test forecast calibration and adverse-expansion stability across independent time periods",
+    "verify multi-day capture coverage, state-branch persistence and rerun idempotency"
   ],
   "paper_entry_authorized": false,
-  "raw_observation_rows": 12552,
+  "quality_accepted_observations": 11480,
+  "quality_rejected_observations": 2230,
+  "quality_rejection_reasons": {
+    "book_age_above_research_limit": 226,
+    "contract_identity_or_price_scale_anomaly": 16,
+    "cross_sectional_spread_outlier_review_required": 86,
+    "cross_venue_source_skew_above_research_limit": 1902
+  },
+  "raw_observation_rows": 13710,
   "research_status": "background_event_study_exploratory",
   "schema_version": 1,
   "source_file": "research_observations.jsonl"
