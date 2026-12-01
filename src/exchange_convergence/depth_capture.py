@@ -21,6 +21,7 @@ from .universe import CommonContract, UniverseBuild, build_common_universe
 
 BITGET_WS_URL = "wss://ws.bitget.com/v2/ws/public"
 MEXC_WS_URL = "wss://contract.mexc.com/edge"
+MEXC_MAX_SUBSCRIPTIONS_PER_CONNECTION = 100
 
 
 @dataclass(frozen=True, slots=True)
@@ -773,6 +774,7 @@ async def _run_mexc(
     pairs: tuple[CommonContract, ...],
     state: DepthState,
     deadline: float,
+    shard_index: int,
 ) -> None:
     symbols = [pair.mexc.symbol for pair in pairs]
     loop = asyncio.get_running_loop()
@@ -842,6 +844,8 @@ async def _run_mexc(
             state.raw.write({
                 "exchange": "mexc",
                 "event": "connection_error",
+                "shard_index": shard_index,
+                "shard_symbol_count": len(symbols),
                 "error": str(exc),
             })
             await asyncio.sleep(min(2.0, max(0.0, deadline - loop.time())))
@@ -911,7 +915,13 @@ async def run_depth_capture(
 
     # MEXC requires one full-depth subscription per contract; allow its
     # conservative 110ms subscription pacing to finish before ending capture.
-    mexc_warmup_seconds = len(selected) * 0.11
+    mexc_shards = tuple(
+        selected[index:index + MEXC_MAX_SUBSCRIPTIONS_PER_CONNECTION]
+        for index in range(0, len(selected), MEXC_MAX_SUBSCRIPTIONS_PER_CONNECTION)
+    )
+    mexc_warmup_seconds = max(
+        (len(shard) * 0.11 for shard in mexc_shards), default=0.0
+    )
     loop = asyncio.get_running_loop()
     deadline = loop.time() + duration_seconds + mexc_warmup_seconds
     bitget_batches = _chunks([pair.bitget.symbol for pair in selected], 40)
@@ -921,7 +931,10 @@ async def run_depth_capture(
         )
         for index, batch in enumerate(bitget_batches, start=1)
     ]
-    tasks.append(asyncio.create_task(_run_mexc(selected, state, deadline)))
+    tasks.extend(
+        asyncio.create_task(_run_mexc(shard, state, deadline, index))
+        for index, shard in enumerate(mexc_shards, start=1)
+    )
 
     async def periodic_sampler() -> None:
         next_sample = loop.time() + observation_interval_ms / 1000
@@ -981,6 +994,8 @@ async def run_depth_capture(
         "selected_symbols": [pair.base_asset for pair in selected],
         "bitget_connection_batch_count": len(bitget_batches),
         "mexc_subscriptions_requested": len(selected),
+        "mexc_subscription_shard_count": len(mexc_shards),
+        "mexc_max_subscriptions_per_connection": MEXC_MAX_SUBSCRIPTIONS_PER_CONNECTION,
         "mexc_subscription_warmup_seconds": round(mexc_warmup_seconds, 2),
         "screening_max_book_age_ms": max_age_ms,
         "screening_max_source_timestamp_skew_ms": max_skew_ms,
