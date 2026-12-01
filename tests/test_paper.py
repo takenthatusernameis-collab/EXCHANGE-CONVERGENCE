@@ -40,13 +40,21 @@ def book(exchange: Exchange) -> OrderBook:
     )
 
 
-def make_authorization():
+def _funded_ledger(path):
+    return PaperLedger(
+        path,
+        initial_balance_per_venue_usdt=D("251"),
+        margin_per_venue_usdt=D("250"),
+    )
+
+
+def make_authorization(target_notional=D("500")):
     bitget, mexc = book(Exchange.BITGET), book(Exchange.MEXC)
     pair = build_marketable_pair_entry(
         rich_venue="bitget",
         bitget_book=bitget,
         mexc_book=mexc,
-        target_notional_per_leg_usdt=D("500"),
+        target_notional_per_leg_usdt=target_notional,
     )
     entry = (
         FillCostInput(pair.rich_fill, bitget.mid_price, D("0.001")),
@@ -100,7 +108,7 @@ def make_authorization():
 
 def test_ledger_books_only_authorized_pair_entry_and_persists_audit(tmp_path):
     path = tmp_path / "paper-ledger.jsonl"
-    ledger = PaperLedger(path)
+    ledger = _funded_ledger(path)
     position = ledger.book_entry(
         position_id="paper-001",
         symbol="BTC/USDT",
@@ -118,7 +126,7 @@ def test_ledger_books_only_authorized_pair_entry_and_persists_audit(tmp_path):
 
 
 def test_ledger_rejects_raw_pair_entry(tmp_path):
-    ledger = PaperLedger(tmp_path / "paper-ledger.jsonl")
+    ledger = _funded_ledger(tmp_path / "paper-ledger.jsonl")
     pair = build_marketable_pair_entry(
         rich_venue="bitget",
         bitget_book=book(Exchange.BITGET),
@@ -154,13 +162,13 @@ def test_ledger_prevents_second_open_spread(tmp_path):
 
 def test_ledger_reloads_persisted_open_position(tmp_path):
     path = tmp_path / "paper-ledger.jsonl"
-    PaperLedger(path).book_entry(
+    _funded_ledger(path).book_entry(
         position_id="paper-001",
         symbol="BTC/USDT",
         entry_timestamp_ms=100_000,
         authorization=make_authorization(),
     )
-    restored = PaperLedger(path)
+    restored = _funded_ledger(path)
     assert len(restored.open_positions) == 1
     assert restored.open_positions[0].position_id == "paper-001"
 
@@ -345,3 +353,15 @@ def test_ledger_rejects_duplicate_exit_and_allows_reopen_after_close(tmp_path):
     restored = PaperLedger(path)
     assert len(restored.open_positions) == 1
     assert len(restored.closed_positions) == 1
+
+
+
+def test_ledger_rejects_entry_when_margin_and_entry_fee_exceed_prefunded_balance(tmp_path):
+    ledger = PaperLedger(tmp_path / "small-balance.jsonl")
+    with pytest.raises(ValueError, match="insufficient_prefunded_bitget_margin_and_entry_fee"):
+        ledger.book_entry(
+            position_id="too-large",
+            symbol="BTC/USDT",
+            entry_timestamp_ms=100_000,
+            authorization=make_authorization(target_notional=D("10")),
+        )
