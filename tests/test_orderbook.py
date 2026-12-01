@@ -249,4 +249,5 @@ def test_mexc_depth_merge_rejects_a_range_that_starts_after_next_missing_version
             version=53,
             begin_version=52,
         ))
-    assert book.last_version == 50
+    assert not book.valid
+    assert book.last_version is None
