@@ -40,6 +40,7 @@ class DepthDelta:
     version: int | None = None
     seq: int | None = None
     pseq: int | None = None
+    begin_version: int | None = None
 
 
 class IncrementalOrderBook:
@@ -186,7 +187,12 @@ class IncrementalOrderBook:
         if self.exchange is Exchange.MEXC:
             if delta.version is None or self.last_version is None:
                 raise BookIntegrityError("missing_mexc_delta_version")
-            if delta.version != self.last_version + 1:
+            if delta.begin_version is not None:
+                if delta.begin_version != self.last_version + 1:
+                    raise BookIntegrityError("mexc_version_gap_or_reordering")
+                if delta.version < delta.begin_version:
+                    raise BookIntegrityError("mexc_invalid_version_range")
+            elif delta.version != self.last_version + 1:
                 raise BookIntegrityError("mexc_version_gap_or_reordering")
             return
 
