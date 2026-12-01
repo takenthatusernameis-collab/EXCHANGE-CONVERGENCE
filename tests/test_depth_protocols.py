@@ -309,27 +309,6 @@ def _pb_wrapper(symbol: str, channel: str, timestamp: int, data_field: int, data
 
 def test_mexc_protobuf_incremental_depth_wrapper_decodes_and_applies():
     timestamp = 1_700_000_000_000
-    depth_info = (
-        _pb_bytes(1, _pb_depth_item("101", "2"))
-        + _pb_bytes(2, _pb_depth_item("100", "3"))
-        + _pb_uint(3, 501)
-        + _pb_uint(4, timestamp)
-    )
-    frame = parse_mexc_depth_update(
-        _pb_wrapper("BTC_USDT", "push.depth", timestamp, 2015, depth_info),
-        expected_symbol="BTC_USDT",
-        received_timestamp_ms=timestamp + 10,
-    )
-    assert frame is not None
-    assert frame.action == "update"
-    assert frame.version == 501
-    assert frame.asks == (("101", "2"),)
-    assert frame.bids == (("100", "3"),)
-    assert frame.timestamp_ms == timestamp
-
-
-def test_mexc_protobuf_full_depth_wrapper_decodes_snapshot():
-    timestamp = 1_700_000_000_000
     depth_merge = (
         _pb_bytes(1, _pb_depth_item("101", "2"))
         + _pb_bytes(2, _pb_depth_item("100", "3"))
@@ -338,8 +317,45 @@ def test_mexc_protobuf_full_depth_wrapper_decodes_snapshot():
         + _pb_uint(5, timestamp)
         + _pb_uint(6, timestamp)
     )
+    frame = parse_mexc_depth_update(
+        _pb_wrapper("BTC_USDT", "push.depth", timestamp, 2016, depth_merge),
+        expected_symbol="BTC_USDT",
+        received_timestamp_ms=timestamp + 10,
+    )
+    assert frame is not None
+    assert frame.action == "update"
+    assert frame.begin_version == 500
+    assert frame.version == 501
+    assert frame.asks == (("101", "2"),)
+    assert frame.bids == (("100", "3"),)
+    assert frame.timestamp_ms == timestamp
+
+    book = IncrementalOrderBook(Exchange.MEXC, "BTC_USDT")
+    snapshot = parse_mexc_rest_depth_snapshot(
+        {
+            "data": {
+                "symbol": "BTC_USDT", "version": 499, "timestamp": timestamp,
+                "bids": [["99", "1"]], "asks": [["102", "1"]],
+            }
+        },
+        expected_symbol="BTC_USDT",
+        received_timestamp_ms=timestamp + 1,
+    )
+    snapshot.apply_to(book)
+    frame.apply_to(book)
+    assert book.last_version == 501
+
+
+def test_mexc_protobuf_full_depth_wrapper_decodes_snapshot():
+    timestamp = 1_700_000_000_000
+    depth_info = (
+        _pb_bytes(1, _pb_depth_item("101", "2"))
+        + _pb_bytes(2, _pb_depth_item("100", "3"))
+        + _pb_uint(3, 501)
+        + _pb_uint(4, timestamp)
+    )
     frame = parse_mexc_depth_full_protobuf(
-        _pb_wrapper("BTC_USDT", "push.depth.full", timestamp, 2016, depth_merge),
+        _pb_wrapper("BTC_USDT", "push.depth.full", timestamp, 2015, depth_info),
         expected_symbol="BTC_USDT",
         received_timestamp_ms=timestamp + 10,
     )
