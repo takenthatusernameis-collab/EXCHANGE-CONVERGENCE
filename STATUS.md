@@ -47,14 +47,8 @@
 - Empirically calibrated liquidity, turnover, target-notional depth and fee assumptions.
 - Historical universe membership for expired/delisted instruments.
 - The actual convergence forecast/event-study model and evidence required to generate validated forecasts across 1h, 4h, 12h, 24h, 3d and 7d.
-- Independent funding-event ingestion/reconciliation, sequential-leg execution simulation, legging-risk model and simulated cross-venue capital-transfer state machine.
 - Historical backtest with an independent chronological holdout and event-driven portfolio equity/drawdown reports. The paper ledger supports authorized entry/close persistence, but no validated convergence forecast or historical performance result exists.
 - Verification of the first daily GitHub Release evidence asset from the post-PR4 workflow run is pending; the workflow is configured to publish full paired-observation history to daily Releases, while the duplicate compact Actions artifact is retained for seven days.
-- Empirically calibrated liquidity, turnover, target-notional depth and fee assumptions.
-- Historical universe membership for expired/delisted instruments.
-- The actual convergence forecast/event-study model and evidence required to generate validated forecasts across 1h, 4h, 12h, 24h, 3d and 7d.
-- Funding ledger, sequential-leg execution simulation, legging-risk model and simulated capital-transfer state machine.
-- Historical backtest with an independent chronological holdout and event-driven portfolio equity/drawdown reports. The paper ledger now supports entry/close persistence, but no validated convergence forecast or historical performance result exists.
 
 ## Critical limitation
 The profitability gate is enforced at the paper-entry ledger boundary: raw modeled fills cannot be booked. The append-only ledger now supports authorized entries, fully matched two-leg exits, restart reconstruction and realized fee/funding reconciliation. It still relies on the caller to supply realized signed funding cash flow and does not model cross-venue capital transfers. No validated convergence forecast currently exists, so no opportunity can yet be authorized through a production research workflow. No profitability claim is established. The incremental capture service has passed one complete 511-contract live acceptance run; it must still demonstrate repeated multi-day reliability and successful durable Release publication. The gate requires every common symbol to have a successful snapshot on both venues, valid book state at completion, at least one quality-passing paired observation during the run, and no terminal shard errors. End-of-run freshness and final pair-quality failures are reported separately; quiet unchanged books are not discarded solely because their last delta is older than 120 seconds.
