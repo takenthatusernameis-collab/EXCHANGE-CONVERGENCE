@@ -56,7 +56,12 @@ def _point_from_cycle(row: dict[str, Any], initial_capital: float) -> dict[str, 
     """Reconstruct only legacy cycles that are provably trade-free."""
     timestamp = str(row.get("timestamp_utc") or "")
     cycle_id = str(row.get("cycle_id") or "")
-    decision = str(row.get("decision") or "UNKNOWN")
+    nested_decision = row.get("portfolio_decision")
+    decision = str(
+        row.get("decision")
+        or (nested_decision.get("decision") if isinstance(nested_decision, dict) else None)
+        or "NO_TRADE"
+    )
     return {
         "timestamp_utc": timestamp,
         "cycle_id": cycle_id,
