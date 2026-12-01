@@ -51,7 +51,7 @@ def _bitget_daily(
             {
                 "symbol": symbol,
                 "productType": "USDT-FUTURES",
-                "granularity": "1D",
+                "granularity": "1Dutc",
                 "startTime": str(cursor),
                 "endTime": str(chunk_end),
                 "limit": "200",

@@ -7,6 +7,7 @@ from exchange_convergence.historical_basis_capture import capture_daily_basis
 class _FakeBitgetClient:
     def get_json(self, path, params):
         assert path.endswith("history-candles")
+        assert params["granularity"] == "1Dutc"
         start, end = int(params["startTime"]), int(params["endTime"])
         rows = []
         stamp = start - (start % 86_400_000)
