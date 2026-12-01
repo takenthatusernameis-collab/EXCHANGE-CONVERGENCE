@@ -164,6 +164,9 @@ def test_exit_trigger_does_not_rotate_into_an_alternative_that_fails_switch_hurd
     }))
     ledger = _FakeLedger(tmp_path / "paper_positions.jsonl", _open_position())
     monkeypatch.setattr(module, "PaperLedger", lambda path: ledger)
+    monkeypatch.setattr(module, "evaluate_operational_reliability", lambda **kwargs: {
+        "ready": True, "blockers": [],
+    })
     monkeypatch.setattr(module, "build_exit_plan", lambda **kwargs: _exit_plan(
         should_exit=True, mtm=Decimal("0"), switching=Decimal("0.5"),
     ))
@@ -316,6 +319,9 @@ def test_failed_reentry_after_switch_exit_is_recorded_as_exit_not_hold(tmp_path,
     ledger = _FakeLedger(tmp_path / "paper_positions.jsonl", _open_position())
     ledger.fail_entry = True
     monkeypatch.setattr(module, "PaperLedger", lambda path: ledger)
+    monkeypatch.setattr(module, "evaluate_operational_reliability", lambda **kwargs: {
+        "ready": True, "blockers": [],
+    })
     monkeypatch.setattr(module, "build_exit_plan", lambda **kwargs: _exit_plan(
         should_exit=True, mtm=Decimal("0"), switching=Decimal("0"),
     ))
