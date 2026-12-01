@@ -187,12 +187,16 @@ class IncrementalOrderBook:
         if self.exchange is Exchange.MEXC:
             if delta.version is None or self.last_version is None:
                 raise BookIntegrityError("missing_mexc_delta_version")
+            expected_version = self.last_version + 1
             if delta.begin_version is not None:
-                if delta.begin_version != self.last_version + 1:
-                    raise BookIntegrityError("mexc_version_gap_or_reordering")
                 if delta.version < delta.begin_version:
                     raise BookIntegrityError("mexc_invalid_version_range")
-            elif delta.version != self.last_version + 1:
+                # Aggregated DepthMerge frames may overlap the local version.
+                # They are applicable when their range covers the next missing
+                # version; a range beginning after it is a genuine gap.
+                if delta.begin_version > expected_version or delta.version < expected_version:
+                    raise BookIntegrityError("mexc_version_gap_or_reordering")
+            elif delta.version != expected_version:
                 raise BookIntegrityError("mexc_version_gap_or_reordering")
             return
 
