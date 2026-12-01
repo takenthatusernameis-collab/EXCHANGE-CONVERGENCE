@@ -8,6 +8,7 @@ and live publication remain responsibilities of the capture layer.
 from __future__ import annotations
 
 from dataclasses import dataclass
+import heapq
 from decimal import Decimal
 from typing import Iterable, Sequence
 
@@ -68,6 +69,8 @@ class IncrementalOrderBook:
         self.max_levels_per_side = max_levels_per_side
         self.bids: dict[Decimal, RawLevel] = {}
         self.asks: dict[Decimal, RawLevel] = {}
+        self.best_bid_price: Decimal | None = None
+        self.best_ask_price: Decimal | None = None
         self.initialized = False
         self.valid = False
         self.invalid_reason: str | None = "awaiting_initial_snapshot"
@@ -84,6 +87,8 @@ class IncrementalOrderBook:
         """Invalidate and clear state; stale levels must never be published."""
         self.bids.clear()
         self.asks.clear()
+        self.best_bid_price = None
+        self.best_ask_price = None
         self.initialized = False
         self.valid = False
         self.invalid_reason = reason or "unspecified_invalidation"
@@ -114,21 +119,23 @@ class IncrementalOrderBook:
         return result
 
     def _trim(self) -> None:
-        self.bids = dict(
-            sorted(self.bids.items(), key=lambda item: item[0], reverse=True)[
-                : self.max_levels_per_side
-            ]
-        )
-        self.asks = dict(
-            sorted(self.asks.items(), key=lambda item: item[0])[
-                : self.max_levels_per_side
-            ]
-        )
+        # Most deltas replace or delete existing levels. Avoid sorting both
+        # complete sides on every frame; trim only when a new level exceeds cap.
+        if len(self.bids) > self.max_levels_per_side:
+            prices = heapq.nlargest(self.max_levels_per_side, self.bids)
+            self.bids = {price: self.bids[price] for price in prices}
+        if len(self.asks) > self.max_levels_per_side:
+            prices = heapq.nsmallest(self.max_levels_per_side, self.asks)
+            self.asks = {price: self.asks[price] for price in prices}
 
     def _validate_uncrossed(self) -> None:
         if not self.bids or not self.asks:
             raise BookIntegrityError("empty_book_side")
-        if max(self.bids) >= min(self.asks):
+        if self.best_bid_price is None:
+            self.best_bid_price = max(self.bids)
+        if self.best_ask_price is None:
+            self.best_ask_price = min(self.asks)
+        if self.best_bid_price >= self.best_ask_price:
             raise BookIntegrityError("crossed_or_locked_book")
 
     def apply_snapshot(
@@ -155,6 +162,8 @@ class IncrementalOrderBook:
             new_asks = self._parse_side(asks)
             self.bids, self.asks = new_bids, new_asks
             self._trim()
+            self.best_bid_price = max(self.bids) if self.bids else None
+            self.best_ask_price = min(self.asks) if self.asks else None
             self._validate_uncrossed()
             self.last_version = version
             self.last_sequence = seq
@@ -204,8 +213,12 @@ class IncrementalOrderBook:
             if delta.timestamp_ms <= 0 or delta.received_timestamp_ms <= 0:
                 raise BookIntegrityError("invalid_delta_timestamp")
             self._validate_continuity(delta)
-            self._apply_side(self.bids, delta.bids)
-            self._apply_side(self.asks, delta.asks)
+            self.best_bid_price = self._apply_side(
+                self.bids, delta.bids, self.best_bid_price, is_bid=True
+            )
+            self.best_ask_price = self._apply_side(
+                self.asks, delta.asks, self.best_ask_price, is_bid=False
+            )
             self._trim()
             self._validate_uncrossed()
 
@@ -227,7 +240,10 @@ class IncrementalOrderBook:
     def _apply_side(
         side: dict[Decimal, RawLevel],
         updates: Iterable[Sequence[object]],
-    ) -> None:
+        best_price: Decimal | None,
+        *,
+        is_bid: bool,
+    ) -> Decimal | None:
         seen: set[Decimal] = set()
         for row in updates:
             if not isinstance(row, (list, tuple)) or len(row) < 2:
@@ -245,6 +261,17 @@ class IncrementalOrderBook:
             else:
                 # Both exchanges publish absolute quantities, not increments.
                 side[price] = RawLevel(price_text, quantity_text)
+                if (
+                    best_price is None
+                    or (is_bid and price > best_price)
+                    or (not is_bid and price < best_price)
+                ):
+                    best_price = price
+        if best_price not in side:
+            if not side:
+                return None
+            best_price = max(side) if is_bid else min(side)
+        return best_price
 
     def to_order_book(self) -> OrderBook:
         """Return a normalized immutable book only while integrity is valid."""
