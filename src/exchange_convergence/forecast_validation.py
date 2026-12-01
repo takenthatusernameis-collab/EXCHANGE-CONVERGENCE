@@ -265,6 +265,44 @@ def _latest_features_from_live(
     return features
 
 
+
+
+def _block_calibration_error(
+    holdout: list[dict[str, Any]],
+    probabilities: dict[str, float | None],
+) -> tuple[float | None, dict[str, dict[str, float | int]]]:
+    """Compare predictions with equal-weight means of independent holdout block rates."""
+    block_groups = _block_groups(holdout)
+    details: dict[str, dict[str, float | int]] = {}
+    weighted_error = 0.0
+    total_weight = 0
+    for bucket in BUCKETS:
+        predicted = probabilities.get(bucket)
+        if predicted is None:
+            continue
+        block_rates = []
+        for group in block_groups.values():
+            subset = [row for row in group if row["z_bucket"] == bucket]
+            if subset:
+                block_rates.append(
+                    sum(row["outcome"] == "converged" for row in subset) / len(subset)
+                )
+        if not block_rates:
+            continue
+        observed = statistics.mean(block_rates)
+        error = abs(float(predicted) - observed)
+        weight = len(block_rates)
+        details[bucket] = {
+            "predicted_probability": float(predicted),
+            "observed_block_mean_probability": observed,
+            "holdout_block_count": weight,
+            "absolute_error": error,
+        }
+        weighted_error += error * weight
+        total_weight += weight
+    return (weighted_error / total_weight if total_weight else None), details
+
+
 def build_report(
     source: Path,
     output: Path,
@@ -341,8 +379,9 @@ def build_report(
         p_by_bucket[bucket] = (sum(rates) + 1) / (len(rates) + 2) if rates else None
 
     brier = baseline_brier = ece = None
+    calibration_by_bucket: dict[str, dict[str, float | int]] = {}
     if holdout and global_rate is not None and bucket_coverage:
-        brier_blocks, baseline_blocks, calibration_blocks = [], [], []
+        brier_blocks, baseline_blocks = [], []
         for group in _block_groups(holdout).values():
             brier_blocks.append(statistics.mean(
                 (p_by_bucket[x["z_bucket"]] - (x["outcome"] == "converged")) ** 2 for x in group
@@ -350,17 +389,9 @@ def build_report(
             baseline_blocks.append(statistics.mean(
                 (global_rate - (x["outcome"] == "converged")) ** 2 for x in group
             ))
-            errors = []
-            for bucket in BUCKETS:
-                subset = [x for x in group if x["z_bucket"] == bucket]
-                if subset:
-                    observed = sum(x["outcome"] == "converged" for x in subset) / len(subset)
-                    errors.append(abs(p_by_bucket[bucket] - observed))
-            if errors:
-                calibration_blocks.append(statistics.mean(errors))
         brier = statistics.mean(brier_blocks) if brier_blocks else None
         baseline_brier = statistics.mean(baseline_blocks) if baseline_blocks else None
-        ece = statistics.mean(calibration_blocks) if calibration_blocks else None
+        ece, calibration_by_bucket = _block_calibration_error(holdout, p_by_bucket)
 
     scenario_stats = {}
     for bucket in BUCKETS:
@@ -426,7 +457,7 @@ def build_report(
             candidate_forecasts[asset] = {
                 **feature,
                 "z_bucket": _bucket(z),
-                "model_id": "basis-convergence-pooled-walk-forward-v1",
+                "model_id": "basis-convergence-pooled-walk-forward-v2-block-calibration",
                 "horizon_hours": horizon_hours,
                 "holdout_validated": True,
                 "holdout_probability_calibrated": stats["convergence_probability"],
@@ -495,6 +526,8 @@ def build_report(
         "holdout_brier_score": brier,
         "training_base_rate_brier_score": baseline_brier,
         "holdout_calibration_error": ece,
+        "holdout_calibration_error_method": "weighted absolute gap between training bucket probabilities and equal-weight independent holdout block means",
+        "holdout_calibration_by_z_bucket": calibration_by_bucket,
         "training_z_bucket_counts": train_counts,
         "holdout_z_bucket_counts": holdout_counts,
         "training_z_bucket_block_counts": train_block_counts,
