@@ -46,6 +46,7 @@ class PaperClosedPosition:
     realized_net_pnl_usdt: Decimal
     bitget_realized_net_pnl_usdt: Decimal = Decimal("0")
     mexc_realized_net_pnl_usdt: Decimal = Decimal("0")
+    venue_allocation_complete: bool = True
 
 
 class PaperLedger:
@@ -100,6 +101,8 @@ class PaperLedger:
             "mexc": self.initial_balance_per_venue_usdt,
         }
         for closed in self._closed_positions.values():
+            if not closed.venue_allocation_complete:
+                raise ValueError("closed paper position lacks reconciled per-venue PnL; new entries are blocked")
             balances["bitget"] += closed.bitget_realized_net_pnl_usdt
             balances["mexc"] += closed.mexc_realized_net_pnl_usdt
         for position in self._positions.values():
@@ -214,6 +217,8 @@ class PaperLedger:
         now_ms: int,
         funding_cash_flow_usdt: Decimal,
         additional_costs_usdt: Decimal,
+        funding_cash_flow_by_venue_usdt: dict[str, Decimal],
+        additional_costs_by_venue_usdt: dict[str, Decimal],
         max_book_age_ms: int = 15_000,
         max_pair_timestamp_skew_ms: int = 10_000,
     ) -> PaperClosedPosition:
@@ -266,6 +271,8 @@ class PaperLedger:
             cheap_exit=cheap_exit,
             funding_cash_flow_usdt=funding_cash_flow_usdt,
             additional_costs_usdt=additional_costs_usdt,
+            funding_cash_flow_by_venue_usdt=funding_cash_flow_by_venue_usdt,
+            additional_costs_by_venue_usdt=additional_costs_by_venue_usdt,
         )
         closed = self._closed_from_event(position, event, verify_recorded_values=True)
         self._append_event(event)
@@ -390,7 +397,28 @@ class PaperLedger:
         cheap_exit: FillCostInput,
         funding_cash_flow_usdt: Decimal,
         additional_costs_usdt: Decimal,
+        funding_cash_flow_by_venue_usdt: dict[str, Decimal],
+        additional_costs_by_venue_usdt: dict[str, Decimal],
     ) -> dict[str, Any]:
+        venues = {"bitget", "mexc"}
+        if set(funding_cash_flow_by_venue_usdt) != venues or set(additional_costs_by_venue_usdt) != venues:
+            raise ValueError("exit venue-level funding and cost allocations must cover Bitget and MEXC")
+        funding_by_venue = {
+            venue: Decimal(str(funding_cash_flow_by_venue_usdt[venue]))
+            for venue in venues
+        }
+        costs_by_venue = {
+            venue: Decimal(str(additional_costs_by_venue_usdt[venue]))
+            for venue in venues
+        }
+        if any(not value.is_finite() for value in funding_by_venue.values()):
+            raise ValueError("venue-level funding cash flows must be finite")
+        if any(not value.is_finite() or value < ZERO for value in costs_by_venue.values()):
+            raise ValueError("venue-level additional costs must be finite and non-negative")
+        if sum(funding_by_venue.values(), ZERO) != funding_cash_flow_usdt:
+            raise ValueError("venue-level funding allocations do not reconcile")
+        if sum(costs_by_venue.values(), ZERO) != additional_costs_usdt:
+            raise ValueError("venue-level additional costs do not reconcile")
         exit_fees = (
             rich_exit.fill.notional_usdt * rich_exit.fee_rate
             + cheap_exit.fill.notional_usdt * cheap_exit.fee_rate
@@ -421,6 +449,8 @@ class PaperLedger:
             },
             "funding_cash_flow_usdt": str(funding_cash_flow_usdt),
             "additional_costs_usdt": str(additional_costs_usdt),
+            "funding_cash_flow_by_venue_usdt": {k: str(v) for k, v in funding_by_venue.items()},
+            "additional_costs_by_venue_usdt": {k: str(v) for k, v in costs_by_venue.items()},
             "realized": {
                 "gross_pnl_usdt": str(gross),
                 "entry_fees_usdt": str(position.entry_fees_usdt),
@@ -449,6 +479,16 @@ class PaperLedger:
             )
             funding = Decimal(str(event["funding_cash_flow_usdt"]))
             additional = Decimal(str(event["additional_costs_usdt"]))
+            if "funding_cash_flow_by_venue_usdt" not in event or "additional_costs_by_venue_usdt" not in event:
+                raise ValueError("legacy exit event has no auditable per-venue cost allocation")
+            funding_by_venue = {
+                venue: Decimal(str(event["funding_cash_flow_by_venue_usdt"][venue]))
+                for venue in ("bitget", "mexc")
+            }
+            costs_by_venue = {
+                venue: Decimal(str(event["additional_costs_by_venue_usdt"][venue]))
+                for venue in ("bitget", "mexc")
+            }
         except (KeyError, TypeError, ValueError, ArithmeticError) as exc:
             raise ValueError("paper exit event is incomplete or invalid") from exc
         if exit_timestamp <= position.entry_timestamp_ms:
@@ -457,6 +497,10 @@ class PaperLedger:
             raise ValueError("paper exit funding cash flow must be finite")
         if not additional.is_finite() or additional < ZERO:
             raise ValueError("paper exit additional costs must be finite and non-negative")
+        if any(not value.is_finite() for value in funding_by_venue.values()) or sum(funding_by_venue.values(), ZERO) != funding:
+            raise ValueError("paper exit venue funding allocations do not reconcile")
+        if any(not value.is_finite() or value < ZERO for value in costs_by_venue.values()) or sum(costs_by_venue.values(), ZERO) != additional:
+            raise ValueError("paper exit venue cost allocations do not reconcile")
         assert position.rich_entry_fill is not None
         assert position.cheap_entry_fill is not None
         PaperLedger._validate_exit_sides_and_sizes(position, rich_exit.fill, cheap_exit.fill)
@@ -467,6 +511,24 @@ class PaperLedger:
             + cheap_exit.fill.notional_usdt * cheap_exit.fee_rate
         )
         net = gross - position.entry_fees_usdt - exit_fees - additional + funding
+        rich_venue = position.rich_venue
+        cheap_venue = "mexc" if rich_venue == "bitget" else "bitget"
+        rich_gross = position.rich_entry_fill.notional_usdt - rich_exit.fill.notional_usdt
+        cheap_gross = cheap_exit.fill.notional_usdt - position.cheap_entry_fill.notional_usdt
+        rich_exit_fee = rich_exit.fill.notional_usdt * rich_exit.fee_rate
+        cheap_exit_fee = cheap_exit.fill.notional_usdt * cheap_exit.fee_rate
+        venue_net = {
+            rich_venue: (
+                rich_gross - position.rich_entry_fee_usdt - rich_exit_fee
+                - costs_by_venue[rich_venue] + funding_by_venue[rich_venue]
+            ),
+            cheap_venue: (
+                cheap_gross - position.cheap_entry_fee_usdt - cheap_exit_fee
+                - costs_by_venue[cheap_venue] + funding_by_venue[cheap_venue]
+            ),
+        }
+        if sum(venue_net.values(), ZERO) != net:
+            raise ValueError("per-venue realized PnL does not reconcile to total realized PnL")
         if verify_recorded_values:
             try:
                 recorded = event["realized"]
@@ -493,6 +555,9 @@ class PaperLedger:
             funding_cash_flow_usdt=funding,
             additional_costs_usdt=additional,
             realized_net_pnl_usdt=net,
+            bitget_realized_net_pnl_usdt=venue_net["bitget"],
+            mexc_realized_net_pnl_usdt=venue_net["mexc"],
+            venue_allocation_complete=True,
         )
 
     @staticmethod
