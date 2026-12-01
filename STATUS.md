@@ -217,3 +217,14 @@ Current performance correction on main:
 - **Important activation boundary:** this is the operational scheduled/manual runner and durable observation/accounting heartbeat. It does not yet execute strategy entries. Independent chronological forecast validation, executable paired-fill and friction modelling, funding/transfer reconciliation and the separate `AuthorizedPairEntry` object remain mandatory. No gate was weakened; no private endpoints, real orders, transfers or testnet actions were introduced.
 - Initial validation runs were launched on the implementation commits. Their final CI and live-run outcomes must be recorded before calling this deployment fully accepted. A successful heartbeat does not establish strategy profitability or an open simulated position.
 - Operating guide: [docs/LIVE_PAPER_ACTION_RUNNER.md](docs/LIVE_PAPER_ACTION_RUNNER.md).
+
+
+## Background research acceleration — 2026-12-01
+
+- Added a separate hourly/manual **🧪 CONVERGENCE RESEARCH — BACKGROUND WORKER**, independent of the 15-minute foreground paper runner.
+- Foreground cycles now idempotently append quality-passing paired spread observations to the persistent `paper-state/research_observations.jsonl` history.
+- The background worker evaluates matured forward convergence outcomes at 1h, 4h, 12h, 24h, 3d and 7d, reporting sample maturity, descriptive convergence fraction, adverse expansion fraction and median relative spread change.
+- Timestamp matching uses binary search to keep horizon evaluation efficient as the observation history grows. The worker publishes an artifact and never mutates the portfolio or authorizes entries.
+- This moves observation accumulation and exploratory event-study analysis into an independent background process. It does **not** claim the remaining hard gates are solved: independent holdout/calibration, contract-identity anomaly quarantine, executable depth/legging replay, verified fee/funding/transfer costs and the existing authorization object remain mandatory for actual strategy entries.
+- Operating guide: [docs/BACKGROUND_RESEARCH.md](docs/BACKGROUND_RESEARCH.md).
+- Validation of the newly added worker and the next integrated foreground cycle is pending CI/Actions results.
