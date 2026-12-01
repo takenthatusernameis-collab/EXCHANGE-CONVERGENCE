@@ -1,6 +1,6 @@
 # Project status
 
-**As of:** 2026-12-01. The unified hourly paper-simulation workflow, chronological forecast validation, full-universe funding capture, candidate refresh, portfolio lifecycle and durable paper-state persistence are implemented. The latest verified test suite passed on commit `4275baaf`; the current main branch contains subsequent fail-closed reliability and documentation fixes, with CI running.
+**As of:** 2026-12-01. The unified hourly paper-simulation workflow, chronological forecast validation, full-universe funding capture, candidate refresh, portfolio lifecycle and durable paper-state persistence are implemented. The latest verified test suite passed on commit `63dbf3d4`: **224 tests passed**, including a real PaperLedger-backed ENTER → EXIT → restart reconstruction cycle.
 
 ## Current operating state — deployed, entries still fail closed
 
@@ -24,13 +24,13 @@
 - Chronological, non-overlapping 24-hour convergence model with independent holdout blocks, calibrated scenario probabilities, Brier baseline comparison and report-hash verification.
 - Candidate-specific execution authorization using exchange contract metadata, fee schedules, depth walking, precision/minimum-order constraints, sequential/partial-fill stress, emergency-unwind reserve, funding, capital lockup and empirical legging-risk observations.
 - Append-only paper ledger with separate venue cash, reserved margin, matched entry/exit fills, per-venue realized P&L, funding/cost reconciliation and restart reconstruction.
-- Unified portfolio state machine with ENTER, HOLD, EXIT, SWITCH and NO_TRADE decisions; switching requires a horizon-matched remaining-value forecast and complete switching-cost hurdle.
+- Unified portfolio state machine with ENTER, HOLD, EXIT, SWITCH and NO_TRADE decisions; switching requires a horizon-matched remaining-value forecast and complete switching-cost hurdle. Multi-day capture/persistence/canary reliability is now a binding entry gate; existing positions remain eligible for safe exit management while new entries are gated.
 - Durable `paper-state` and `research-state` branches, audit reports, compact artifacts and daily full-evidence Release publishing.
 - No real orders, private exchange endpoints, testnet orders, transfers or withdrawals.
 
 ## Current limitations
 
-1. **No end-to-end position lifecycle has yet been verified by a successful live GitHub Actions cycle.** The state machine and ledger are integrated and unit-tested, but the latest persisted portfolio still has no position. A real paper entry must be recorded before the deployed lifecycle can be called operational.
+1. **The live workflow has not yet recorded an end-to-end position lifecycle.** The automated tests now execute a real paper-cycle entry, full paired exit and restart reconstruction through `PaperLedger`, but the latest persisted portfolio still has no position. A real paper entry and subsequent live-cycle management remain the final deployment verification.
 2. **Candidate execution feasibility is contract-specific.** Current candidates have failed minimum order size, quantity-step matching or legging-risk sample gates. More observations and feasible candidate contracts are required; do not lower precision, imbalance or risk gates to force a fill.
 3. **Multi-day operational reliability is still accumulating.** The rolling capture and incremental-depth canary thresholds require genuine repeated cycles across multiple UTC days. A same-day burst is not equivalent to multi-day reliability.
 4. **Historical basis is a daily-close proxy.** It does not reconstruct historical bid/ask spreads, depth, fees, funding or fills. Execution and risk costs are therefore evaluated against current refreshed books and observed execution-risk data.
