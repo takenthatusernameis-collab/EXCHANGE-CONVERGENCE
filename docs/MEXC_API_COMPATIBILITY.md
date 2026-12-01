@@ -47,7 +47,7 @@ MEXC's API Futures fee schedule effective **1 June 2026, 08:00 UTC** is:
 
 MEXC states that API Futures fees are separate from web/app promotions and apply to Futures pairs excluding Innovation Zone pairs. Since this strategy's simulated entries and exits cross the book, the paper model applies **0.08% as a minimum MEXC taker-fee rate**. Higher contract metadata rates are preserved; lower public metadata rates cannot reduce the floor. The maker floor is also retained for completeness but is not used to price taker fills.
 
-Official notice: https://www.mexc.com/announcements/api-updates
+Official notice: https://www.mexc.com/announcements/article/updates-to-api-futures-trading-fees-jun-1-2026-17827791535742
 
 The floor is a conservative public schedule, not an account-specific fee quote. No private fee endpoint is called.
 
