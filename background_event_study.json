@@ -1,7 +1,7 @@
 {
   "assets_with_observations": 507,
   "forecast_probabilities_emitted": false,
-  "generated_at_utc": "2026-12-01T05:41:10.014555+00:00",
+  "generated_at_utc": "2026-12-01T05:51:57.621124+00:00",
   "holdout_validated": false,
   "horizons": {
     "12h": {
@@ -12,10 +12,10 @@
       "status": "exploratory_only_not_forecast_validation"
     },
     "1h": {
-      "adverse_expansion_over_25pct_fraction_descriptive": null,
-      "convergence_fraction_descriptive": null,
-      "matured_observations": 0,
-      "median_relative_absolute_spread_change": null,
+      "adverse_expansion_over_25pct_fraction_descriptive": 0.3333333333333333,
+      "convergence_fraction_descriptive": 0.6666666666666666,
+      "matured_observations": 3,
+      "median_relative_absolute_spread_change": -0.07882253455574029,
       "status": "exploratory_only_not_forecast_validation"
     },
     "24h": {
@@ -67,10 +67,10 @@
     "retention_days": 16
   },
   "paper_entry_authorized": false,
-  "quality_accepted_observations": 1516,
+  "quality_accepted_observations": 1517,
   "quality_rejected_observations": 0,
   "quality_rejection_reasons": {},
-  "raw_observation_rows": 1516,
+  "raw_observation_rows": 1517,
   "research_status": "background_event_study_exploratory",
   "schema_version": 1,
   "source_file": "research_observations.jsonl"
