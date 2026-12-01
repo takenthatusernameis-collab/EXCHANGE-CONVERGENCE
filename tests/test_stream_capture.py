@@ -527,3 +527,46 @@ def test_parse_mexc_symbol_ticker_subscription_ack():
     )
     assert parsed.event_type == "rs.sub.ticker"
     assert parsed.quote is None
+
+
+
+def _pb_varint(value: int) -> bytes:
+    output = bytearray()
+    while value > 0x7F:
+        output.append((value & 0x7F) | 0x80)
+        value >>= 7
+    output.append(value)
+    return bytes(output)
+
+
+def _pb_uint(field: int, value: int) -> bytes:
+    return _pb_varint(field << 3) + _pb_varint(value)
+
+
+def _pb_bytes(field: int, value: bytes) -> bytes:
+    return _pb_varint((field << 3) | 2) + _pb_varint(len(value)) + value
+
+
+def test_parse_mexc_protobuf_ticker_detail_wrapper():
+    timestamp = 1_700_000_000_000
+    ticker_detail = (
+        _pb_bytes(1, b"BTC_USDT")
+        + _pb_bytes(2, b"100.5")
+        + _pb_uint(12, timestamp)
+        + _pb_bytes(13, b"100")
+        + _pb_bytes(14, b"101")
+    )
+    wrapper = (
+        _pb_bytes(1, b"BTC_USDT")
+        + _pb_bytes(2, b"push.ticker")
+        + _pb_uint(3, timestamp)
+        + _pb_bytes(2017, ticker_detail)
+    )
+    parsed = parse_mexc_ticker_frame(wrapper, received_timestamp_ms=timestamp + 50)
+    assert parsed.event_type == "push.ticker"
+    assert parsed.quote is not None
+    assert parsed.quote.symbol == "BTC_USDT"
+    assert parsed.quote.bid == D("100")
+    assert parsed.quote.ask == D("101")
+    assert parsed.quote.last == D("100.5")
+    assert parsed.quote.exchange_timestamp_ms == timestamp
