@@ -361,7 +361,13 @@ def require_profitable_trade(
         minimum_net_profit_usdt=minimum_net_profit_usdt,
     )
     if not decision.approved:
-        raise ValueError(decision.reason)
+        raise ValueError(
+            f"{decision.reason}; "
+            f"expected_gross_pnl_usdt={decision.expected_gross_pnl_usdt}; "
+            f"net_frictions_usdt={decision.net_frictions_usdt}; "
+            f"expected_net_pnl_usdt={decision.expected_net_pnl_usdt}; "
+            f"minimum_net_profit_usdt={decision.minimum_net_profit_usdt}"
+        )
     return decision
 
 
