@@ -91,7 +91,7 @@ def append_observations(
     )
     risk_temporary = risk_target.with_suffix(".jsonl.tmp")
     risk_temporary.write_text(
-        "".join(json.dumps(row, sort_keys=True, separators=(",", ":")) + "\\n" for row in risk_rows),
+        "".join(json.dumps(row, sort_keys=True, separators=(",", ":")) + "\n" for row in risk_rows),
         encoding="utf-8",
     )
     risk_temporary.replace(risk_target)
