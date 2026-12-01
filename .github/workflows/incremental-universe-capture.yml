@@ -310,6 +310,7 @@ jobs:
           cp paper-state/walk_forward_forecast.json convergence-research-output/ 2>/dev/null || true
 
       - name: Persist append-only paper ledger and portfolio state
+        id: persist_paper_state
         if: always()
         env:
           GH_TOKEN: "${{ github.token }}"
@@ -380,6 +381,46 @@ jobs:
             git commit -m "Persist paper simulation cycle ${GITHUB_RUN_ID}"
             git push origin paper-state
           fi
+
+      - name: Publish latest live paper equity curve to main
+        if: always() && steps.persist_paper_state.outcome == 'success'
+        env:
+          GH_TOKEN: "${{ github.token }}"
+        run: |
+          set -euo pipefail
+          publish_dir="$RUNNER_TEMP/exchange-convergence-equity-publication"
+          repo_dir="$RUNNER_TEMP/exchange-convergence-main-publication"
+          mkdir -p "$publish_dir"
+          rm -rf "$repo_dir"
+          git clone --quiet "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "$repo_dir"
+          cd "$repo_dir"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git fetch --quiet origin paper-state
+          for file in equity_curve.svg equity_curve.csv; do
+            git show FETCH_HEAD:"$file" > "$publish_dir/$file"
+            test -s "$publish_dir/$file"
+          done
+          for attempt in 1 2 3; do
+            git fetch --quiet origin main
+            git checkout -B main origin/main
+            cp "$publish_dir/equity_curve.svg" equity_curve.svg
+            cp "$publish_dir/equity_curve.csv" equity_curve.csv
+            git add equity_curve.svg equity_curve.csv
+            if git diff --cached --quiet; then
+              echo "Published equity curve is already current on main."
+              exit 0
+            fi
+            git commit -m "Publish latest live paper equity curve [skip ci]"
+            if git push origin HEAD:main; then
+              echo "Published current paper equity SVG and CSV to the repository overview."
+              exit 0
+            fi
+            echo "main advanced during publication attempt ${attempt}; refreshing and retrying."
+            sleep "$((attempt * 2))"
+          done
+          echo "Unable to publish equity curve to main after three fresh-main retries."
+          exit 1
 
       - name: Build compact long-retention research evidence
         if: always()
