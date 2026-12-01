@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - "src/exchange_convergence/incremental_capture.py"
+      - "src/exchange_convergence/shadow_observer.py"
       - "src/exchange_convergence/depth_protocols.py"
       - "src/exchange_convergence/orderbook.py"
       - "pyproject.toml"
@@ -69,18 +70,26 @@ jobs:
             args+=(--record-raw-frames)
           fi
           python -m exchange_convergence.incremental_capture "${args[@]}"
+      - name: Build live shadow-observation ledger
+        if: always()
+        run: |
+          python -m exchange_convergence.shadow_observer \
+            --input incremental-capture-output/paired_observations.jsonl.gz \
+            --output-dir shadow-observation-output
       - name: Build compact long-retention research evidence
         if: always()
         run: |
           python -m exchange_convergence.compact_capture_artifact \
             --input-dir incremental-capture-output \
             --output-dir compact-capture-evidence
-      - name: Upload compact research evidence
+      - name: Upload capture and shadow-observation evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: exchange-convergence-research-evidence-${{ github.run_id }}
-          path: compact-capture-evidence/
+          path: |
+            compact-capture-evidence/
+            shadow-observation-output/
           if-no-files-found: error
           retention-days: 7
       - name: Publish full paired research evidence to daily GitHub Release
@@ -100,6 +109,10 @@ jobs:
             mkdir -p durable-evidence/compact
             cp -a compact-capture-evidence/. durable-evidence/compact/
           fi
+          if [[ -d shadow-observation-output ]]; then
+            mkdir -p durable-evidence/shadow
+            cp -a shadow-observation-output/. durable-evidence/shadow/
+          fi
           if ! find durable-evidence -type f -print -quit | grep -q .; then
             echo "No capture evidence was produced; skipping release upload."
             exit 0
@@ -116,7 +129,7 @@ jobs:
             gh release create "$tag" \
               --target "$GITHUB_SHA" \
               --title "Exchange Convergence evidence — $(date -u +%F)" \
-              --notes "Daily evidence archive. Each run ZIP contains full one-minute paired observations, protocol events, checkpoints, per-symbol status, final compact sample, complete run summary and SHA-256 manifest. Raw WebSocket wire frames are excluded."
+              --notes "Daily evidence archive. Each run ZIP contains full one-minute paired observations, protocol events, checkpoints, per-symbol status, final compact sample, complete run summary, shadow-observation ledger and SHA-256 manifest. Raw WebSocket wire frames are excluded."
           fi
           gh release upload "$tag" "$bundle"
           echo "Published $bundle ($size_bytes bytes) to release $tag"
