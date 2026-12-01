@@ -1,7 +1,7 @@
 {
   "assets_with_observations": 509,
   "forecast_probabilities_emitted": false,
-  "generated_at_utc": "2026-12-01T11:36:30.361039+00:00",
+  "generated_at_utc": "2026-12-01T11:46:53.863901+00:00",
   "holdout_validated": false,
   "horizons": {
     "12h": {
@@ -60,17 +60,17 @@
     "verify multi-day capture coverage, state-branch persistence and rerun idempotency"
   ],
   "observation_storage_policy": {
-    "execution_risk_tape": "full one-minute observations retained for 8 hours",
+    "execution_risk_tape": "synchronized one-minute execution-risk observations retained for 48 hours",
     "frequency": "latest quality-passed observation per asset per UTC hour",
     "full_capture_archives": "per-run GitHub Actions artifacts and daily release bundles",
     "long_horizon_forecast_history": "separate 120-day matched daily-basis ledger",
     "retention_days": 16
   },
   "paper_entry_authorized": false,
-  "quality_accepted_observations": 2529,
+  "quality_accepted_observations": 2532,
   "quality_rejected_observations": 0,
   "quality_rejection_reasons": {},
-  "raw_observation_rows": 2529,
+  "raw_observation_rows": 2532,
   "research_status": "background_event_study_exploratory",
   "schema_version": 1,
   "source_file": "research_observations.jsonl"

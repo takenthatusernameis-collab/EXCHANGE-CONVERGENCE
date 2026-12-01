@@ -2,12 +2,14 @@
   "accounting_status": "append_only_position_ledger_reconciled_entries_blocked_until_all_gates_pass",
   "activation_blockers": [
     "multi-day scheduled capture, state persistence and gap-recovery reliability evidence",
-    "KeyError: 'qty_step'"
+    "ValueError: cheap leg rounds below zero at exchange quantity precision",
+    "ValueError: only 5 synchronized one-minute spread/leg returns; 30 required for legging-risk calibration",
+    "ValueError: exchange quantity-step rounding creates more than 1% paired notional imbalance"
   ],
   "equity_status": "realized_only_no_open_positions",
   "equity_usdt": 10.0,
   "initial_capital_usdt": 10.0,
-  "last_cycle_id": "46636612468:1",
+  "last_cycle_id": "46637318021:1",
   "last_decision": "NO_TRADE",
   "max_drawdown_pct": 0.0,
   "open_positions": [],
@@ -19,5 +21,5 @@
   "schema_version": 1,
   "strategy_entries_enabled": false,
   "unrealized_pnl_usdt": 0.0,
-  "updated_at_utc": "2026-12-01T11:36:59.141998+00:00"
+  "updated_at_utc": "2026-12-01T11:47:22.692330+00:00"
 }

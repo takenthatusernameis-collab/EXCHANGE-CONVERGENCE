@@ -3,7 +3,7 @@
   "blockers": [],
   "candidate_forecasts": {
     "EVAA": {
-      "absolute_z_score": 4.3408353032426605,
+      "absolute_z_score": 4.263606669114134,
       "conservative_convergence_probability": 0.7273365491231869,
       "expected_gross_pnl_per_10_usdt_leg": 0.03093014442126884,
       "feature_source": "live_paired_market_observation_against_historical_daily_close_distribution",
@@ -11,8 +11,8 @@
       "holdout_probability_calibrated": 0.7751964644094734,
       "holdout_validated": true,
       "horizon_hours": 24,
-      "latest_observed_at_ms": 1796125011220,
-      "latest_signed_spread_100_ln": -0.482126351856946,
+      "latest_observed_at_ms": 1796125632541,
+      "latest_signed_spread_100_ln": -0.4730342826477024,
       "model_id": "basis-convergence-pooled-walk-forward-v2-block-calibration",
       "rich_venue": "mexc",
       "scenarios": [
@@ -34,8 +34,40 @@
       ],
       "z_bucket": "3_plus"
     },
+    "QNTSTOCK": {
+      "absolute_z_score": 1.8139264299970295,
+      "conservative_convergence_probability": 0.47234814462653907,
+      "expected_gross_pnl_per_10_usdt_leg": 0.008056981414213195,
+      "feature_source": "live_paired_market_observation_against_historical_daily_close_distribution",
+      "history_observations": 30,
+      "holdout_probability_calibrated": 0.49885475942684865,
+      "holdout_validated": true,
+      "horizon_hours": 24,
+      "latest_observed_at_ms": 1796125633012,
+      "latest_signed_spread_100_ln": 0.2845140371617944,
+      "model_id": "basis-convergence-pooled-walk-forward-v2-block-calibration",
+      "rich_venue": "bitget",
+      "scenarios": [
+        {
+          "gross_pnl_per_10_usdt_leg": 0.01746602166516138,
+          "name": "convergence",
+          "probability": 0.47234814462653907
+        },
+        {
+          "gross_pnl_per_10_usdt_leg": -0.012961394155809089,
+          "name": "adverse_expansion",
+          "probability": 0.15633400592742497
+        },
+        {
+          "gross_pnl_per_10_usdt_leg": 0.004937131786646467,
+          "name": "other",
+          "probability": 0.37131784944603596
+        }
+      ],
+      "z_bucket": "1.5_to_2"
+    },
     "RUNE": {
-      "absolute_z_score": 2.846851230379839,
+      "absolute_z_score": 2.850792516208896,
       "conservative_convergence_probability": 0.6094893551277224,
       "expected_gross_pnl_per_10_usdt_leg": 0.01475820935229489,
       "feature_source": "live_paired_market_observation_against_historical_daily_close_distribution",
@@ -43,8 +75,8 @@
       "holdout_probability_calibrated": 0.6297453904479093,
       "holdout_validated": true,
       "horizon_hours": 24,
-      "latest_observed_at_ms": 1796125011616,
-      "latest_signed_spread_100_ln": 0.20998705796788822,
+      "latest_observed_at_ms": 1796125633141,
+      "latest_signed_spread_100_ln": 0.21026964305570658,
       "model_id": "basis-convergence-pooled-walk-forward-v2-block-calibration",
       "rich_venue": "bitget",
       "scenarios": [
@@ -67,7 +99,7 @@
       "z_bucket": "2_to_3"
     },
     "WLFI": {
-      "absolute_z_score": 1.5754463706527873,
+      "absolute_z_score": 1.5824967513754469,
       "conservative_convergence_probability": 0.47234814462653907,
       "expected_gross_pnl_per_10_usdt_leg": 0.008056981414213195,
       "feature_source": "live_paired_market_observation_against_historical_daily_close_distribution",
@@ -75,8 +107,8 @@
       "holdout_probability_calibrated": 0.49885475942684865,
       "holdout_validated": true,
       "horizon_hours": 24,
-      "latest_observed_at_ms": 1796125011900,
-      "latest_signed_spread_100_ln": 0.10938925429900521,
+      "latest_observed_at_ms": 1796125633277,
+      "latest_signed_spread_100_ln": 0.1101928486156691,
       "model_id": "basis-convergence-pooled-walk-forward-v2-block-calibration",
       "rich_venue": "bitget",
       "scenarios": [
@@ -100,7 +132,7 @@
     }
   },
   "forecast_probabilities_emitted": true,
-  "generated_at_utc": "2026-12-01T11:36:58.951784+00:00",
+  "generated_at_utc": "2026-12-01T11:47:22.452761+00:00",
   "historical_assets": 510,
   "historical_observation_rows": 86124,
   "historical_source_file": "daily_basis_observations.jsonl",
@@ -158,9 +190,9 @@
   "quality_rejected_observations": 0,
   "quality_rejection_reasons": {},
   "quality_screen_version": 1,
-  "raw_observation_rows": 2530,
-  "raw_quality_observations": 2530,
-  "report_sha256": "ed5e58626aef0bac047e2eb63a2b00d03f6bfc6120b3ef9b0f511bd8d9d8fa10",
+  "raw_observation_rows": 2532,
+  "raw_quality_observations": 2532,
+  "report_sha256": "c73a9f88a13a24e5f6920c8c36b3ceb19c1da7a11a36283d5df3c3f88ca31003",
   "schema_version": 1,
   "source_file": "research_observations.jsonl",
   "status": "validated_walk_forward_forecast",
@@ -228,7 +260,7 @@
     "2_to_3": 1218,
     "3_plus": 428
   },
-  "validated_at_ms": 1796125018951,
+  "validated_at_ms": 1796125642452,
   "validation_rules": {
     "authorization_probability": "one-sided 95% independent-block normal lower bound",
     "brier_must_beat_training_base_rate": true,
