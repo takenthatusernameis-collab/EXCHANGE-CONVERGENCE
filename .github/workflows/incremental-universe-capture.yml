@@ -118,11 +118,11 @@ jobs:
             --output execution-cost-report.json
 
       - name: Validate incremental book sequencing and gap recovery
-        timeout-minutes: 3
+        timeout-minutes: 2
         if: always()
         continue-on-error: true
         run: |
-          python -m exchange_convergence.incremental_depth_canary \
+          timeout --signal=KILL 90s python -m exchange_convergence.incremental_depth_canary \
             --output-dir incremental-depth-canary-output \
             --duration-seconds 60 \
             --bitget-symbol BTCUSDT \
