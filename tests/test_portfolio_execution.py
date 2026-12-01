@@ -157,6 +157,15 @@ def test_candidate_authorization_joins_forecast_books_funding_and_all_costs(tmp_
 def test_exit_plan_reconciles_funding_and_detects_convergence_target(tmp_path):
     now = 1_700_000_000_000
     depth = _write_common_inputs(tmp_path, now)
+    snapshot_path = depth / "depth_snapshots.jsonl"
+    snapshots = [json.loads(line) for line in snapshot_path.read_text().splitlines()]
+    for snapshot in snapshots:
+        if snapshot["exchange"] == "bitget":
+            snapshot["bids"] = [["100.5", "2", "2"]]
+            snapshot["asks"] = [["100.52", "2", "2"]]
+    snapshot_path.write_text(
+        "".join(json.dumps(row) + "\n" for row in snapshots), encoding="utf-8"
+    )
     entry_time = now - 5 * 3_600_000
     rows = []
     for venue, symbol, rate in (
