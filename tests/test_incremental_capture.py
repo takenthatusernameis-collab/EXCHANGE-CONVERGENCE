@@ -19,6 +19,7 @@ from exchange_convergence.incremental_capture import (
     _snapshot_covers_mexc_update,
     _is_mexc_idle_channel_timeout,
     _recover_mexc_symbol_from_snapshot,
+    _operational_gate,
 )
 from exchange_convergence.models import Exchange
 from exchange_convergence.orderbook import IncrementalOrderBook
@@ -330,3 +331,58 @@ def test_symbol_resnapshot_failure_quarantines_only_the_book():
         assert metrics["symbol_resnapshot_failures"] == 1
         assert any(row["event"] == "symbol_quarantined_after_resnapshot_failure" for row in records)
     asyncio.run(scenario())
+
+
+
+def test_operational_gate_requires_complete_valid_and_paired_universe():
+    gate = _operational_gate(
+        full_count=511,
+        selected_count=511,
+        bitget_snapshots=511,
+        mexc_snapshots=511,
+        bitget_valid=511,
+        mexc_valid=511,
+        quality_pass_unique_symbols=511,
+        terminal_shard_errors={"bitget": [], "mexc": []},
+    )
+    assert all(gate.values())
+
+
+def test_operational_gate_allows_quiet_but_sequence_valid_books_when_pair_passed():
+    # End-of-run freshness is a separate diagnostic. A quiet unchanged order
+    # book can remain sequence-valid without a new delta receipt in 120 seconds.
+    gate = _operational_gate(
+        full_count=511,
+        selected_count=511,
+        bitget_snapshots=511,
+        mexc_snapshots=511,
+        bitget_valid=511,
+        mexc_valid=511,
+        quality_pass_unique_symbols=511,
+        terminal_shard_errors={"bitget": [], "mexc": []},
+    )
+    assert all(gate.values())
+
+
+def test_operational_gate_fails_missing_snapshot_valid_book_quality_or_shard():
+    base = {
+        "full_count": 511,
+        "selected_count": 511,
+        "bitget_snapshots": 511,
+        "mexc_snapshots": 511,
+        "bitget_valid": 511,
+        "mexc_valid": 511,
+        "quality_pass_unique_symbols": 511,
+        "terminal_shard_errors": {"bitget": [], "mexc": []},
+    }
+    scenarios = [
+        {"selected_count": 510},
+        {"mexc_snapshots": 510},
+        {"bitget_valid": 510},
+        {"mexc_valid": 510},
+        {"quality_pass_unique_symbols": 510},
+        {"terminal_shard_errors": {"bitget": [], "mexc": ["remote close"]}},
+    ]
+    for override in scenarios:
+        gate = _operational_gate(**(base | override))
+        assert not all(gate.values())
