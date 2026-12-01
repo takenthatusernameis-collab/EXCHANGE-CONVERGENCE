@@ -9,7 +9,7 @@ from __future__ import annotations
 import json
 import time
 import threading
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from decimal import Decimal
 from typing import Any
 from urllib.error import HTTPError, URLError
@@ -499,12 +499,30 @@ class BitgetPublicAdapter:
         )
 
 
+MEXC_API_MAKER_FEE_RATE = Decimal("0.0006")
+MEXC_API_TAKER_FEE_RATE = Decimal("0.0008")
+
+
+def _apply_mexc_api_fee_floors(
+    contracts: tuple[ContractSpec, ...],
+) -> tuple[ContractSpec, ...]:
+    """Apply the published API-only fee schedule as a conservative floor."""
+    return tuple(
+        replace(
+            contract,
+            maker_fee_rate=max(contract.maker_fee_rate, MEXC_API_MAKER_FEE_RATE),
+            taker_fee_rate=max(contract.taker_fee_rate, MEXC_API_TAKER_FEE_RATE),
+        )
+        for contract in contracts
+    )
+
+
 class MexcPublicAdapter:
     """Unauthenticated public MEXC perpetual-contract market endpoints."""
 
     def __init__(self, client: PublicRestClient | None = None) -> None:
         self.client = client or PublicRestClient(
-            base_url="https://contract.mexc.com",
+            base_url="https://api.mexc.com",
             min_request_interval_seconds=0.13,
         )
 
@@ -529,12 +547,12 @@ class MexcPublicAdapter:
         silently narrow source-universe membership.
         """
         payload = self.client.get_json("/api/v1/contract/detail")
-        return parse_mexc_contracts(payload)
+        return _apply_mexc_api_fee_floors(parse_mexc_contracts(payload))
 
     def country_contracts(self) -> tuple[ContractSpec, ...]:
         """Return the current country-aware contract configuration overlay."""
         payload = self.client.get_json("/api/v1/contract/detail/country")
-        return parse_mexc_contracts(payload)
+        return _apply_mexc_api_fee_floors(parse_mexc_contracts(payload))
 
     def tickers(
         self, issues: list[dict[str, str]] | None = None
