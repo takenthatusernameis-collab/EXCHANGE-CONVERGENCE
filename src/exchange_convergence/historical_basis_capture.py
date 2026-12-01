@@ -41,8 +41,8 @@ def _read_jsonl(path: Path) -> list[dict[str, Any]]:
 
 def _bitget_daily(
     adapter: BitgetPublicAdapter, symbol: str, start_ms: int, end_ms: int
-) -> dict[int, float]:
-    result: dict[int, float] = {}
+) -> dict[int, tuple[float, float]]:
+    result: dict[int, tuple[float, float]] = {}
     cursor = start_ms
     while cursor < end_ms:
         chunk_end = min(end_ms, cursor + BITGET_CHUNK_DAYS * DAY_MS)
@@ -64,18 +64,21 @@ def _bitget_daily(
             raise PublicApiError(f"Bitget daily candles malformed for {symbol}")
         for item in data:
             try:
-                stamp, close = int(item[0]), float(item[4])
+                stamp, close, volume = int(item[0]), float(item[4]), float(item[5])
             except (IndexError, TypeError, ValueError):
                 continue
-            if stamp > 0 and math.isfinite(close) and close > 0:
-                result[stamp] = close
+            if (
+                stamp > 0 and math.isfinite(close) and close > 0
+                and math.isfinite(volume) and volume > 0
+            ):
+                result[stamp] = (close, volume)
         cursor = chunk_end
     return result
 
 
 def _mexc_daily(
     adapter: MexcPublicAdapter, symbol: str, start_ms: int, end_ms: int
-) -> dict[int, float]:
+) -> dict[int, tuple[float, float]]:
     payload = adapter.client.get_json(
         f"/api/v1/contract/kline/{quote(symbol, safe='')}",
         {
@@ -90,16 +93,24 @@ def _mexc_daily(
     if not isinstance(data, dict):
         raise PublicApiError(f"MEXC daily candles malformed for {symbol}")
     times, closes = data.get("time"), data.get("close")
-    if not isinstance(times, list) or not isinstance(closes, list) or len(times) != len(closes):
-        raise PublicApiError(f"MEXC daily candle arrays do not align for {symbol}")
-    result = {}
-    for stamp_raw, close_raw in zip(times, closes, strict=True):
+    volumes = data.get("vol", data.get("volumes"))
+    if (
+        not isinstance(times, list) or not isinstance(closes, list)
+        or not isinstance(volumes, list)
+        or len(times) != len(closes) or len(times) != len(volumes)
+    ):
+        raise PublicApiError(f"MEXC daily candle price/volume arrays do not align for {symbol}")
+    result: dict[int, tuple[float, float]] = {}
+    for stamp_raw, close_raw, volume_raw in zip(times, closes, volumes, strict=True):
         try:
-            stamp, close = int(stamp_raw) * 1000, float(close_raw)
+            stamp, close, volume = int(stamp_raw) * 1000, float(close_raw), float(volume_raw)
         except (TypeError, ValueError):
             continue
-        if stamp > 0 and math.isfinite(close) and close > 0:
-            result[stamp] = close
+        if (
+            stamp > 0 and math.isfinite(close) and close > 0
+            and math.isfinite(volume) and volume > 0
+        ):
+            result[stamp] = (close, volume)
     return result
 
 
@@ -144,6 +155,8 @@ def capture_daily_basis(
     updated_assets = 0
     fetched_pairs = 0
     matched_bars = 0
+    rejected_nonpositive_volume = 0
+    rejected_price_scale = 0
     current_day_start = (now_ms // DAY_MS) * DAY_MS
 
     for contract in universe:
@@ -170,10 +183,16 @@ def capture_daily_basis(
                 key = (asset, stamp)
                 if key in by_key:
                     continue
-                b_close, m_close = bitget_rows[stamp], mexc_rows[stamp]
-                if min(b_close, m_close) <= 0:
+                b_close, b_volume = bitget_rows[stamp]
+                m_close, m_volume = mexc_rows[stamp]
+                if b_volume <= 0 or m_volume <= 0:
+                    rejected_nonpositive_volume += 1
                     continue
-                signed_spread = 100.0 * math.log(b_close / m_close)
+                price_ratio = b_close / m_close
+                if not 0.5 <= price_ratio <= 2.0:
+                    rejected_price_scale += 1
+                    continue
+                signed_spread = 100.0 * math.log(price_ratio)
                 if not math.isfinite(signed_spread):
                     continue
                 by_key[key] = {
@@ -185,9 +204,12 @@ def capture_daily_basis(
                     "observed_at_ms": stamp + DAY_MS,
                     "bitget_mid": format(b_close, ".16g"),
                     "mexc_mid": format(m_close, ".16g"),
+                    "bitget_daily_volume": format(b_volume, ".16g"),
+                    "mexc_daily_volume": format(m_volume, ".16g"),
+                    "price_ratio": format(price_ratio, ".16g"),
                     "signed_spread_100_ln": format(signed_spread, ".16g"),
                     "quality_pass": True,
-                    "quality_basis": "matched_completed_utc_daily_closes_from_both_public_venues",
+                    "quality_basis": "matched_completed_utc_daily_closes_with_positive_volume_and_price_scale_check",
                 }
                 added += 1
             matched_bars += added
@@ -223,6 +245,8 @@ def capture_daily_basis(
         "pairs_fetched": fetched_pairs,
         "assets_updated": updated_assets,
         "matched_completed_daily_bars_added": matched_bars,
+        "rejected_nonpositive_volume_pairs": rejected_nonpositive_volume,
+        "rejected_price_scale_pairs": rejected_price_scale,
         "total_daily_observations": len(ordered),
         "assets_with_full_backfill_attempt_completed": len(completed),
         "failures": failures[:100],
