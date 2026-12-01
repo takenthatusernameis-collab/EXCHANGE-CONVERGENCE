@@ -70,3 +70,31 @@ def test_independent_time_blocks_include_embargo_after_each_outcome_window():
     assert _independent_block_id(start, horizon, delay) == start // width
     assert _independent_block_id(start + horizon, horizon, delay) is None
     assert _independent_block_id(start + width, horizon, delay) == (start + width) // width
+
+
+
+def test_candidate_scenarios_never_renormalize_away_an_unobserved_outcome():
+    from exchange_convergence.forecast_validation import _candidate_scenarios
+
+    blocked = _candidate_scenarios(
+        conservative_convergence_probability=0.60,
+        adverse_probability_conditional_on_failure=0.50,
+        convergence_delta=0.5,
+        adverse_delta=-0.3,
+        other_delta=None,
+    )
+    assert blocked is None
+
+    scenarios = _candidate_scenarios(
+        conservative_convergence_probability=0.60,
+        adverse_probability_conditional_on_failure=0.50,
+        convergence_delta=0.5,
+        adverse_delta=-0.3,
+        other_delta=0.05,
+    )
+    assert scenarios is not None
+    assert {item["name"] for item in scenarios} == {
+        "convergence", "adverse_expansion", "other",
+    }
+    assert abs(sum(item["probability"] for item in scenarios) - 1.0) < 1e-10
+    assert [item["probability"] for item in scenarios] == [0.6, 0.2, 0.2]
