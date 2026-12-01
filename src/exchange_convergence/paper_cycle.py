@@ -1,8 +1,8 @@
-"""Scheduled, fail-closed paper-simulation cycle and durable portfolio heartbeat.
+"""Unified, fail-closed paper-simulation cycle and durable portfolio state.
 
-This action runner consumes the current run's shadow-observation summary. It
-records every cycle and portfolio heartbeat, but cannot create fills or bypass
-the independently validated forecast/execution authorization pipeline.
+This runner can book simulated paired fills only after independent forecast,
+fresh-book, funding, cost and sequential-execution gates pass. It has no
+private exchange API or real-order capability.
 """
 from __future__ import annotations
 
