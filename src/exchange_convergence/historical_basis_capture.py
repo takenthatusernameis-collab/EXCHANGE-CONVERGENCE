@@ -146,6 +146,7 @@ def capture_daily_basis(
     except (OSError, json.JSONDecodeError):
         status = {}
     completed = set(status.get("full_backfill_completed_assets", []))
+    completed.intersection_update(latest_by_asset)
     bitget = bitget_adapter or BitgetPublicAdapter()
     mexc = mexc_adapter or MexcPublicAdapter()
 
@@ -213,7 +214,7 @@ def capture_daily_basis(
                 }
                 added += 1
             matched_bars += added
-            if full_backfill and added:
+            if full_backfill and set(bitget_rows).intersection(mexc_rows):
                 completed.add(asset)
             if added:
                 updated_assets += 1

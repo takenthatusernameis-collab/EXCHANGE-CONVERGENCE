@@ -83,3 +83,26 @@ def test_daily_basis_capture_rejects_price_scale_mismatch(tmp_path: Path):
     assert rows
     assert all('"base_asset":"BTC"' in row for row in rows)
     assert summary["rejected_price_scale_pairs"] > 0
+
+
+
+def test_daily_basis_capture_is_idempotent_for_same_completed_utc_day(tmp_path: Path):
+    universe = tmp_path / "common.csv"
+    with universe.open("w", newline="", encoding="utf-8") as handle:
+        writer = csv.DictWriter(handle, fieldnames=["base_asset", "bitget_symbol", "mexc_symbol"])
+        writer.writeheader()
+        writer.writerow({"base_asset": "BTC", "bitget_symbol": "BTCUSDT", "mexc_symbol": "BTC_USDT"})
+    now = 1_700_000_000_000
+    state = tmp_path / "state"
+    first = capture_daily_basis(
+        universe_csv=universe, state_dir=state, lookback_days=120, now_ms=now,
+        bitget_adapter=_FakeAdapter(_FakeBitgetClient()),
+        mexc_adapter=_FakeAdapter(_FakeMexcClient()),
+    )
+    second = capture_daily_basis(
+        universe_csv=universe, state_dir=state, lookback_days=120, now_ms=now,
+        bitget_adapter=_FakeAdapter(_FakeBitgetClient()),
+        mexc_adapter=_FakeAdapter(_FakeMexcClient()),
+    )
+    assert first["total_daily_observations"] == second["total_daily_observations"]
+    assert second["pairs_fetched"] == 0
