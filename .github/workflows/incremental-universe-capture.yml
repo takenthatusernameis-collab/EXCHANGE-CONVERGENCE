@@ -32,14 +32,14 @@ permissions:
   contents: read
 
 concurrency:
-  group: exchange-convergence-live-paper-action-runner-v4
+  group: exchange-convergence-live-paper-action-runner-v3
   cancel-in-progress: false
 
 jobs:
   live-paper-action-runner:
     name: "🚦 Capture → Evaluate → Paper Ledger → Report"
     concurrency:
-      group: exchange-convergence-state-writer-v4
+      group: exchange-convergence-state-writer-v3
       cancel-in-progress: false
     permissions:
       contents: write
