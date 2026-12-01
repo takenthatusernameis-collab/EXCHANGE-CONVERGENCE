@@ -38,3 +38,19 @@ def test_legacy_research_rows_are_rescreened_for_robust_spread_outliers():
     accepted, rejected = screen_research_observations(rows)
     assert len(accepted) == 39
     assert rejected["cross_sectional_spread_outlier_review_required"] == 1
+
+
+
+def test_research_quality_collapses_exact_duplicate_asset_timestamp():
+    row = _row("BTC", 3000, 0.1)
+    accepted, rejected = screen_research_observations([row, dict(row)])
+    assert len(accepted) == 1
+    assert rejected["exact_duplicate_rows_collapsed"] == 1
+
+
+def test_research_quality_rejects_conflicting_duplicate_asset_timestamp():
+    row = _row("BTC", 4000, 0.1)
+    conflict = _row("BTC", 4000, 0.2)
+    accepted, rejected = screen_research_observations([row, conflict])
+    assert accepted == []
+    assert rejected["conflicting_duplicate_asset_timestamp"] == 1

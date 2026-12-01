@@ -90,6 +90,36 @@ def screen_research_observations(
             "quality_screen_version": 1,
         })
 
+    # Research observations have one intended grain: one cross-venue
+    # measurement per asset and source timestamp. Collapse exact replays;
+    # reject conflicting measurements rather than letting duplicates distort
+    # rolling features, cross-sectional outlier cutoffs or holdout sample sizes.
+    by_identity: dict[tuple[str, int], dict[str, Any]] = {}
+    conflicting: set[tuple[str, int]] = set()
+    duplicate_count = 0
+    signature_fields = (
+        "bitget_mid", "mexc_mid", "signed_spread_100_ln",
+        "bitget_book_age_ms", "mexc_book_age_ms", "source_timestamp_skew_ms",
+    )
+    for row in candidates:
+        identity = (str(row["base_asset"]), int(row["observed_at_ms"]))
+        previous = by_identity.get(identity)
+        if previous is None:
+            by_identity[identity] = row
+            continue
+        if all(str(previous.get(field)) == str(row.get(field)) for field in signature_fields):
+            duplicate_count += 1
+        else:
+            conflicting.add(identity)
+    if conflicting:
+        rejected["conflicting_duplicate_asset_timestamp"] += len(conflicting)
+    candidates = [
+        row for identity, row in by_identity.items()
+        if identity not in conflicting
+    ]
+    if duplicate_count:
+        rejected["exact_duplicate_rows_collapsed"] += duplicate_count
+
     by_timestamp: dict[int, list[Decimal]] = defaultdict(list)
     for row in candidates:
         by_timestamp[int(row["observed_at_ms"]) // CROSS_SECTIONAL_BUCKET_MS].append(
