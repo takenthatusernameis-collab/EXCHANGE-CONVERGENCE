@@ -72,3 +72,39 @@ def test_event_study_excludes_delayed_observation_outside_horizon_window(tmp_pat
     ])
     report = build_report(source, tmp_path / "report.json")
     assert report["horizons"]["1h"]["matured_observations"] == 0
+
+
+
+def test_append_observations_compacts_to_latest_sample_per_asset_hour(tmp_path: Path) -> None:
+    source = tmp_path / "shadow.jsonl"
+    _write_rows(source, [
+        _observation("BTC", 1_000, 1.0),
+        _observation("BTC", 2_000, 1.1),
+        _observation("ETH", 3_000, -0.5),
+    ])
+    state = tmp_path / "state"
+    assert append_observations(source, state, now_ms=3_000) == 2
+    rows = [
+        json.loads(line)
+        for line in (state / "research_observations.jsonl").read_text().splitlines()
+    ]
+    assert len(rows) == 2
+    btc = next(row for row in rows if row["base_asset"] == "BTC")
+    assert btc["observed_at_ms"] == 2_000
+    assert append_observations(source, state, now_ms=3_000) == 0
+
+
+def test_append_observations_prunes_expired_live_cache_rows(tmp_path: Path) -> None:
+    source = tmp_path / "shadow.jsonl"
+    now = 20 * 86_400_000
+    _write_rows(source, [
+        _observation("OLD", now - 17 * 86_400_000, 1.0),
+        _observation("BTC", now, 0.5),
+    ])
+    state = tmp_path / "state"
+    assert append_observations(source, state, now_ms=now, retention_days=16) == 1
+    rows = [
+        json.loads(line)
+        for line in (state / "research_observations.jsonl").read_text().splitlines()
+    ]
+    assert [row["base_asset"] for row in rows] == ["BTC"]
