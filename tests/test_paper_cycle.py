@@ -109,6 +109,8 @@ def _exit_plan(*, should_exit, mtm=Decimal("-0.5"), switching=Decimal("0.5")):
         cheap_exit=None,
         funding_cash_flow_usdt=Decimal("0"),
         additional_costs_usdt=Decimal("0"),
+        funding_cash_flow_by_venue_usdt={"bitget": Decimal("0"), "mexc": Decimal("0")},
+        additional_costs_by_venue_usdt={"bitget": Decimal("0"), "mexc": Decimal("0")},
     )
 
 
