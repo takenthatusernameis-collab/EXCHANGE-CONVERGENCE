@@ -9,11 +9,13 @@ from __future__ import annotations
 import argparse
 import json
 import os
+from decimal import Decimal
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
 from .decision_engine import decide_cycle
+from .paper import PaperLedger
 
 
 INITIAL_CAPITAL_USDT = 10.0
@@ -64,12 +66,21 @@ def run_cycle(
 
     state_path = state_dir / "portfolio_state.json"
     ledger_path = state_dir / "paper_cycle_events.jsonl"
+    position_ledger_path = state_dir / "paper_positions.jsonl"
     previous = _read_json(state_path)
+    position_ledger = PaperLedger(position_ledger_path)
+    open_positions = position_ledger.open_positions
+    if int(previous.get("open_positions_count", 0) or 0) > 0 and not position_ledger_path.exists():
+        raise ValueError("persisted portfolio reports open positions but the append-only position ledger is missing")
     initial_capital = float(previous.get("initial_capital_usdt", INITIAL_CAPITAL_USDT))
-    realized_pnl = float(previous.get("realized_pnl_usdt", 0.0))
-    equity = float(previous.get("equity_usdt", initial_capital + realized_pnl))
-    peak_equity = max(float(previous.get("peak_equity_usdt", initial_capital)), equity)
-    max_drawdown = float(previous.get("max_drawdown_pct", 0.0))
+    realized_pnl = float(sum(
+        (position.realized_net_pnl_usdt for position in position_ledger.closed_positions),
+        start=Decimal("0"),
+    ))
+    realized_equity = initial_capital + realized_pnl
+    peak_equity = max(float(previous.get("peak_equity_usdt", initial_capital)), realized_equity)
+    drawdown_pct = max(0.0, (peak_equity - realized_equity) / peak_equity * 100) if peak_equity > 0 else 0.0
+    max_drawdown = max(float(previous.get("max_drawdown_pct", 0.0)), drawdown_pct)
     seen_cycle_ids: set[str] = set()
     if ledger_path.exists():
         with ledger_path.open(encoding="utf-8") as ledger:
@@ -84,7 +95,7 @@ def run_cycle(
     decision = decide_cycle(
         summary=summary,
         state_dir=state_dir,
-        previous_portfolio=previous,
+        previous_portfolio={**previous, "open_positions_count": len(open_positions)},
         execution_cost_report_path=execution_cost_report,
         funding_summary_path=funding_summary,
         event_study_report_path=event_study_report,
@@ -121,18 +132,25 @@ def run_cycle(
         "last_cycle_id": cycle_id,
         "initial_capital_usdt": initial_capital,
         "realized_pnl_usdt": realized_pnl,
-        "equity_usdt": equity,
+        "equity_usdt": realized_equity if not open_positions else None,
+        "realized_equity_usdt": realized_equity,
+        "unrealized_pnl_usdt": None if open_positions else 0.0,
+        "equity_status": "realized_only_no_open_positions" if not open_positions else "unrealized_pnl_not_marked_fail_closed",
         "peak_equity_usdt": peak_equity,
         "max_drawdown_pct": max_drawdown,
-        "open_positions_count": int(previous.get("open_positions_count", 0) or 0),
+        "open_positions_count": len(open_positions),
+        "open_positions": [
+            {"position_id": p.position_id, "symbol": p.symbol, "rich_venue": p.rich_venue, "entry_timestamp_ms": p.entry_timestamp_ms}
+            for p in open_positions
+        ],
         "strategy_entries_enabled": False,
         "paper_entry_authorized": decision["entry_authorized"],
         "last_decision": decision["decision"],
-        "accounting_status": "decision_engine_active_entries_blocked_by_evidence_gates",
+        "accounting_status": "append_only_position_ledger_reconciled_entries_blocked_until_all_gates_pass",
         "activation_blockers": cycle["activation_blockers"],
     }
     state_path.write_text(json.dumps(portfolio, indent=2, sort_keys=True) + "\n", encoding="utf-8")
-    report = {"cycle": cycle, "portfolio": portfolio, "ledger_path": str(ledger_path)}
+    report = {"cycle": cycle, "portfolio": portfolio, "ledger_path": str(ledger_path), "position_ledger_path": str(position_ledger_path), "closed_position_count": len(position_ledger.closed_positions), "open_position_count": len(open_positions)}
     (state_dir / "latest_cycle_report.json").write_text(
         json.dumps(report, indent=2, sort_keys=True) + "\n", encoding="utf-8"
     )
