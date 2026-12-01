@@ -377,7 +377,7 @@ def test_authorized_pair_entry_rejects_insufficient_expected_profit() -> None:
             D("0.001"),
         ),
     )
-    with pytest.raises(ValueError, match="does not cover cumulative"):
+    with pytest.raises(ValueError, match="does not cover cumulative") as rejected:
         authorize_pair_entry(
             pair_entry=pair,
             bitget_book=bitget,
@@ -400,6 +400,9 @@ def test_authorized_pair_entry_rejects_insufficient_expected_profit() -> None:
             forecast=make_forecast(D("10")),
             minimum_net_profit_usdt=D("0"),
         )
+    assert "expected_gross_pnl_usdt=" in str(rejected.value)
+    assert "net_frictions_usdt=" in str(rejected.value)
+    assert "expected_net_pnl_usdt=" in str(rejected.value)
 
 
 
