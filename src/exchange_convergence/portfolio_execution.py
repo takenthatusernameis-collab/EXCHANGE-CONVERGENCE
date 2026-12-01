@@ -868,7 +868,6 @@ def build_exit_plan(
     elapsed_hours = D(str(max(0, elapsed_ms) / 3_600_000))
     capital_lockup = PAPER_CAPITAL_USDT * CAPITAL_APR_ASSUMPTION * elapsed_hours / D("8760")
     emergency_reserve = exit_slippage * D("2")
-    additional_costs = capital_lockup + emergency_reserve + funding_uncertainty
     funding_cash_flow_by_venue = {
         venue: Decimal(str(funding_detail.get(venue, {}).get("cash_flow_usdt", "0")))
         for venue in ("bitget", "mexc")
@@ -881,10 +880,18 @@ def build_exit_plan(
         )
         for venue in ("bitget", "mexc")
     }
+    venue_funding_uncertainty = sum(
+        (
+            Decimal(str(funding_detail.get(venue, {}).get("uncertainty_reserve_usdt", "0")))
+            for venue in ("bitget", "mexc")
+        ),
+        Decimal("0"),
+    )
     if sum(funding_cash_flow_by_venue.values(), Decimal("0")) != funding_cash:
         raise ValueError("funding_cash_flow_venue_reconciliation_failed")
-    if sum(additional_costs_by_venue.values(), Decimal("0")) != additional_costs:
-        raise ValueError("additional_costs_venue_reconciliation_failed")
+    if venue_funding_uncertainty != funding_uncertainty:
+        raise ValueError("funding_uncertainty_venue_reconciliation_failed")
+    additional_costs = sum(additional_costs_by_venue.values(), Decimal("0"))
     mark_to_market = rich_leg_mark_to_market + cheap_leg_mark_to_market
     exit_fees = rich_fill.notional_usdt * rich_fee + cheap_fill.notional_usdt * cheap_fee
     net_mark_to_market = (
