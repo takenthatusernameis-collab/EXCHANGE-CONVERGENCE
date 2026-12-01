@@ -79,6 +79,10 @@ def evaluate_operational_reliability(
             "cycle_id": cycle_id,
             "completed_at_ms": int(summary.get("completed_at_utc_ms", now_ms) or now_ms),
             "protocol_canary_pass": summary.get("protocol_canary_pass") is True,
+            "synthetic_gap_recovery_pass": (
+                isinstance(summary.get("synthetic_gap_recovery_self_test"), dict)
+                and summary["synthetic_gap_recovery_self_test"].get("passed") is True
+            ),
             "mexc_depth_commit_recovery_events": int(
                 mexc.get("depth_commit_recovery_events", 0) or 0
             ),
@@ -97,7 +101,9 @@ def evaluate_operational_reliability(
         if stamp is not None and cutoff_ms <= stamp <= now_ms:
             canary_recent.append((stamp, row))
     canary_successes = sum(
-        row.get("protocol_canary_pass") is True for _, row in canary_recent
+        row.get("protocol_canary_pass") is True
+        and row.get("synthetic_gap_recovery_pass") is True
+        for _, row in canary_recent
     )
     canary_count = len(canary_recent)
     canary_days = {
@@ -197,8 +203,9 @@ def evaluate_operational_reliability(
         ),
         "scope": (
             "hourly full-universe capture, durable paper-state branch continuity, "
-            "and repeated single-symbol public incremental-protocol canary; "
-            "not a full-universe continuous-stream certification"
+            "repeated single-symbol public incremental-protocol canary, and "
+            "deterministic synthetic gap-recovery self-test; not a full-universe "
+            "continuous-stream certification"
         ),
         "blockers": blockers,
         "canary_history_path": str(history_path),

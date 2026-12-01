@@ -7,6 +7,7 @@ import base64
 import json
 import time
 from pathlib import Path
+from decimal import Decimal
 from typing import Any
 
 from websockets.asyncio.client import connect
@@ -47,6 +48,47 @@ def _canary_mexc_adapter() -> MexcPublicAdapter:
             max_retries=0,
         )
     )
+
+
+def synthetic_gap_recovery_self_test() -> dict[str, Any]:
+    """Exercise a missing MEXC version and apply its contiguous REST commit bridge."""
+    symbol = "BTC_USDT"
+    book = IncrementalOrderBook(Exchange.MEXC, symbol)
+    BookFrame(
+        exchange=Exchange.MEXC, symbol=symbol, action="snapshot",
+        bids=(("99", "1"),), asks=(("101", "1"),),
+        timestamp_ms=1_000, received_timestamp_ms=1_000, version=100,
+    ).apply_to(book)
+    commits = tuple(
+        BookFrame(
+            exchange=Exchange.MEXC, symbol=symbol, action="update",
+            bids=((str(Decimal("99") + Decimal(version - 100) / Decimal("10")), "1"),),
+            asks=(), timestamp_ms=1_000 + version,
+            received_timestamp_ms=1_000 + version,
+            version=version, begin_version=version,
+        )
+        for version in (101, 102)
+    )
+    recovery_chain = select_mexc_commit_bridge(
+        commits, current_version=100, observed_version=103
+    )
+    for commit in recovery_chain:
+        commit.apply_to(book)
+    BookFrame(
+        exchange=Exchange.MEXC, symbol=symbol, action="update",
+        bids=(("99.3", "1"),), asks=(),
+        timestamp_ms=1_103, received_timestamp_ms=1_103,
+        version=103, begin_version=103,
+    ).apply_to(book)
+    if not book.valid or book.last_version != 103:
+        raise RuntimeError("synthetic_mexc_gap_recovery_did_not_restore_contiguous_book")
+    return {
+        "passed": True,
+        "starting_version": 100,
+        "missing_versions": [101, 102],
+        "recovered_versions": [frame.version for frame in recovery_chain],
+        "final_version": book.last_version,
+    }
 
 
 class RawEventLog:
@@ -418,6 +460,10 @@ async def run_canary(
     output_dir.mkdir(parents=True, exist_ok=True)
     raw = RawEventLog(output_dir / "raw_incremental_depth_events.jsonl")
     started = time.time_ns() // 1_000_000
+    try:
+        synthetic_recovery = synthetic_gap_recovery_self_test()
+    except Exception as exc:
+        synthetic_recovery = {"passed": False, "error": f"{type(exc).__name__}: {exc}"}
     bitget_result: Any = None
     mexc_result: Any = None
     try:
@@ -438,6 +484,10 @@ async def run_canary(
             )
             if isinstance(result, Exception)
         }
+        if synthetic_recovery.get("passed") is not True:
+            errors["synthetic_gap_recovery"] = str(
+                synthetic_recovery.get("error", "self_test_failed")
+            )
         summary = {
             "started_at_utc_ms": started,
             "completed_at_utc_ms": time.time_ns() // 1_000_000,
@@ -455,12 +505,13 @@ async def run_canary(
                 else {"error": errors["mexc"]}
             ),
             "ticker_crosscheck": crosscheck,
+            "synthetic_gap_recovery_self_test": synthetic_recovery,
             "protocol_canary_pass": not errors,
             "errors": errors,
             "limitations": [
                 "single-symbol diagnostic only; not a 511-contract validation",
-                "MEXC gaps can be bridged only when the public depth_commits endpoint supplies the complete missing contiguous version chain (maximum 1000); automatic reconnect is not implemented",
-                "no durable local-book checkpoint or restart recovery",
+                "Synthetic contiguous MEXC gap recovery is exercised every run; live gaps still require the public depth_commits endpoint to supply the complete missing chain (maximum 1000)",
+                "Automatic reconnect and durable local-book checkpoint/restart recovery are not implemented",
                 "ticker comparison is diagnostic; no arbitrary discrepancy threshold is applied",
                 "no trading, private endpoints or authenticated requests",
             ],

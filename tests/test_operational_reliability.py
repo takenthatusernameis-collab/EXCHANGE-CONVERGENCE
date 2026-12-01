@@ -34,6 +34,7 @@ def test_operational_reliability_requires_multiday_capture_canary_and_persisted_
             "cycle_id": f"canary-{index}:1",
             "completed_at_ms": int(stamp.timestamp() * 1000),
             "protocol_canary_pass": True,
+            "synthetic_gap_recovery_pass": True,
             "mexc_depth_commit_recovery_events": 0,
         })
     _write(state / "incremental_depth_canary_history.jsonl", canaries)
@@ -41,6 +42,7 @@ def test_operational_reliability_requires_multiday_capture_canary_and_persisted_
     summary.write_text(json.dumps({
         "completed_at_utc_ms": now_ms,
         "protocol_canary_pass": True,
+        "synthetic_gap_recovery_self_test": {"passed": True},
         "mexc": {"depth_commit_recovery_events": 1, "updates": 30},
         "bitget": {"updates": 30},
     }), encoding="utf-8")
