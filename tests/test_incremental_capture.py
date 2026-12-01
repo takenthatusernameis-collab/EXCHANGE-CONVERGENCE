@@ -413,16 +413,16 @@ def test_symbol_resnapshot_failure_quarantines_only_the_book():
 
 
 
-def test_operational_gate_requires_complete_valid_and_paired_universe():
+def test_operational_gate_requires_complete_universe_and_minimum_eligible_pairs():
     gate = _operational_gate(
         full_count=511,
         selected_count=511,
-        bitget_snapshots=511,
-        mexc_snapshots=511,
-        bitget_valid=511,
-        mexc_valid=511,
-        quality_pass_unique_symbols=511,
-        terminal_shard_errors={"bitget": [], "mexc": []},
+        bitget_snapshots=506,
+        mexc_snapshots=506,
+        bitget_valid=506,
+        mexc_valid=506,
+        quality_pass_unique_symbols=506,
+        terminal_shard_errors={"bitget": ["one quarantined shard"], "mexc": []},
     )
     assert all(gate.values())
 
@@ -443,7 +443,7 @@ def test_operational_gate_allows_quiet_but_sequence_valid_books_when_pair_passed
     assert all(gate.values())
 
 
-def test_operational_gate_fails_missing_snapshot_valid_book_quality_or_shard():
+def test_operational_gate_fails_only_when_eligible_coverage_is_insufficient():
     base = {
         "full_count": 511,
         "selected_count": 511,
@@ -456,15 +456,29 @@ def test_operational_gate_fails_missing_snapshot_valid_book_quality_or_shard():
     }
     scenarios = [
         {"selected_count": 510},
-        {"mexc_snapshots": 510},
-        {"bitget_valid": 510},
-        {"mexc_valid": 510},
-        {"quality_pass_unique_symbols": 510},
-        {"terminal_shard_errors": {"bitget": [], "mexc": ["remote close"]}},
+        {"bitget_snapshots": 19},
+        {"mexc_snapshots": 19},
+        {"bitget_valid": 19},
+        {"mexc_valid": 19},
+        {"quality_pass_unique_symbols": 19},
     ]
     for override in scenarios:
         gate = _operational_gate(**(base | override))
         assert not all(gate.values())
+
+
+def test_operational_gate_does_not_fail_for_excluded_symbols_or_one_shard_error():
+    gate = _operational_gate(
+        full_count=511,
+        selected_count=511,
+        bitget_snapshots=500,
+        mexc_snapshots=498,
+        bitget_valid=500,
+        mexc_valid=498,
+        quality_pass_unique_symbols=480,
+        terminal_shard_errors={"bitget": ["shard-3 closed"], "mexc": ["shard-7 closed"]},
+    )
+    assert all(gate.values())
 
 
 def test_capture_rejects_recovery_grace_above_bounded_maximum(tmp_path):
