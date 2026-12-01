@@ -229,6 +229,26 @@ def test_pair_profitability_gate_rejects_stale_receipt() -> None:
         )
 
 
+def test_pair_profitability_gate_includes_clock_calibration_uncertainty() -> None:
+    with pytest.raises(ValueError, match="timestamp skew plus calibration uncertainty"):
+        require_profitable_pair_trade(
+            bitget_book=make_execution_book(
+                Exchange.BITGET, source_ts=95_000, received_ts=99_950
+            ),
+            mexc_book=make_execution_book(
+                Exchange.MEXC, source_ts=100_000, received_ts=99_950
+            ),
+            now_ms=100_000,
+            bitget_clock_offset_ms=0,
+            mexc_clock_offset_ms=0,
+            bitget_clock_uncertainty_ms=3_000,
+            mexc_clock_uncertainty_ms=3_000,
+            expected_gross_pnl_usdt=D("100"),
+            frictions=make_friction(),
+            minimum_net_profit_usdt=D("0"),
+        )
+
+
 def test_pair_profitability_gate_rejects_excessive_corrected_source_skew() -> None:
     with pytest.raises(ValueError, match="timestamp skew"):
         require_profitable_pair_trade(
