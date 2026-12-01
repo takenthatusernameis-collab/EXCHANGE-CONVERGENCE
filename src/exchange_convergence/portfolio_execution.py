@@ -660,7 +660,9 @@ class ExitPlan:
     rich_exit: FillCostInput
     cheap_exit: FillCostInput
     funding_cash_flow_usdt: Decimal
+    funding_cash_flow_by_venue_usdt: dict[str, Decimal]
     additional_costs_usdt: Decimal
+    additional_costs_by_venue_usdt: dict[str, Decimal]
     current_abs_spread_pct_points: Decimal
     entry_abs_spread_pct_points: Decimal
     mark_to_market_pnl_usdt: Decimal
@@ -862,6 +864,22 @@ def build_exit_plan(
     capital_lockup = PAPER_CAPITAL_USDT * CAPITAL_APR_ASSUMPTION * elapsed_hours / D("8760")
     emergency_reserve = exit_slippage * D("2")
     additional_costs = capital_lockup + emergency_reserve + funding_uncertainty
+    funding_cash_flow_by_venue = {
+        venue: _d(funding_detail.get(venue, {}).get("cash_flow_usdt", "0"))
+        for venue in ("bitget", "mexc")
+    }
+    additional_costs_by_venue = {
+        venue: (
+            capital_lockup / Decimal("2")
+            + emergency_reserve / Decimal("2")
+            + _d(funding_detail.get(venue, {}).get("uncertainty_reserve_usdt", "0"))
+        )
+        for venue in ("bitget", "mexc")
+    }
+    if sum(funding_cash_flow_by_venue.values(), Decimal("0")) != funding_cash:
+        raise ValueError("funding_cash_flow_venue_reconciliation_failed")
+    if sum(additional_costs_by_venue.values(), Decimal("0")) != additional_costs:
+        raise ValueError("additional_costs_venue_reconciliation_failed")
     mark_to_market = rich_leg_mark_to_market + cheap_leg_mark_to_market
     exit_fees = rich_fill.notional_usdt * rich_fee + cheap_fill.notional_usdt * cheap_fee
     net_mark_to_market = (
@@ -882,7 +900,9 @@ def build_exit_plan(
         rich_exit=rich_exit,
         cheap_exit=cheap_exit,
         funding_cash_flow_usdt=funding_cash,
+        funding_cash_flow_by_venue_usdt=funding_cash_flow_by_venue,
         additional_costs_usdt=additional_costs,
+        additional_costs_by_venue_usdt=additional_costs_by_venue,
         current_abs_spread_pct_points=current_abs,
         entry_abs_spread_pct_points=entry_abs,
         mark_to_market_pnl_usdt=mark_to_market,
