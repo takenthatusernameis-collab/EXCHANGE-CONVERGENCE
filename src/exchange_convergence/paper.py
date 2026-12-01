@@ -27,6 +27,8 @@ class PaperPosition:
     rich_entry_fill: BookFill | None = None
     cheap_entry_fill: BookFill | None = None
     entry_fees_usdt: Decimal = Decimal("0")
+    rich_entry_fee_usdt: Decimal = Decimal("0")
+    cheap_entry_fee_usdt: Decimal = Decimal("0")
 
 
 @dataclass(frozen=True, slots=True)
@@ -42,6 +44,8 @@ class PaperClosedPosition:
     funding_cash_flow_usdt: Decimal
     additional_costs_usdt: Decimal
     realized_net_pnl_usdt: Decimal
+    bitget_realized_net_pnl_usdt: Decimal = Decimal("0")
+    mexc_realized_net_pnl_usdt: Decimal = Decimal("0")
 
 
 class PaperLedger:
@@ -53,9 +57,24 @@ class PaperLedger:
     out-of-sample forecast checks have passed.
     """
 
-    def __init__(self, path: str | Path) -> None:
+    def __init__(
+        self,
+        path: str | Path,
+        *,
+        initial_balance_per_venue_usdt: Decimal = Decimal("5"),
+        margin_per_venue_usdt: Decimal = Decimal("5"),
+    ) -> None:
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
+        self.initial_balance_per_venue_usdt = _d(initial_balance_per_venue_usdt)
+        self.margin_per_venue_usdt = _d(margin_per_venue_usdt)
+        if (
+            not self.initial_balance_per_venue_usdt.is_finite()
+            or self.initial_balance_per_venue_usdt <= 0
+            or not self.margin_per_venue_usdt.is_finite()
+            or self.margin_per_venue_usdt <= 0
+        ):
+            raise ValueError("invalid_venue_balance_configuration")
         self._positions: dict[str, PaperPosition] = {}
         self._closed_positions: dict[str, PaperClosedPosition] = {}
         self._entry_ids: set[str] = set()
