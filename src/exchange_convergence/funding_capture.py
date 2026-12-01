@@ -80,6 +80,43 @@ def capture(output_dir: Path, *, state_dir: Path | None = None, limit: int = 100
                         counts[f"{venue}_records"] += 1
                     if not rows:
                         errors.append({"venue": venue, "symbol": symbol, "error": "empty_funding_history"})
+                    try:
+                        if venue == "bitget":
+                            current_payload = adapter.client.get_json(
+                                "/api/v2/mix/market/current-fund-rate",
+                                {"productType": "USDT-FUTURES", "symbol": symbol},
+                            )
+                            current_rows = _records(current_payload, venue)
+                            current = current_rows[0] if current_rows else {}
+                            next_settlement = int(current.get("nextUpdate"))
+                            interval = current.get("fundingRateInterval")
+                        else:
+                            current_payload = adapter.client.get_json(
+                                f"/api/v1/contract/funding_rate/{symbol}"
+                            )
+                            if not isinstance(current_payload, dict) or current_payload.get("success") is False:
+                                raise ValueError(f"mexc_current_funding_error:{current_payload!r}")
+                            current = current_payload.get("data") or {}
+                            next_settlement = int(current.get("nextSettleTime"))
+                            interval = current.get("collectCycle")
+                        current_rate = Decimal(str(current.get("fundingRate")))
+                        if not current_rate.is_finite() or next_settlement <= 0:
+                            raise ValueError("invalid_current_funding_rate_or_settlement")
+                        current_record = {
+                            "record_type": "current_estimate",
+                            "venue": venue,
+                            "base_asset": pair.base_asset,
+                            "symbol": symbol,
+                            "funding_rate": str(current_rate),
+                            "settlement_timestamp_ms": next_settlement,
+                            "funding_interval_hours": interval,
+                            "captured_at_utc": captured_at,
+                            "source": "public_current_funding_endpoint",
+                        }
+                        output.write(json.dumps(current_record, sort_keys=True, separators=(",", ":")) + "\\n")
+                        counts[f"{venue}_records"] += 1
+                    except Exception as exc:
+                        errors.append({"venue": venue, "symbol": symbol, "error": f"current:{type(exc).__name__}:{exc}"})
                 except Exception as exc:
                     errors.append({"venue": venue, "symbol": symbol, "error": f"{type(exc).__name__}:{exc}"})
     records = [json.loads(line) for line in output_path.read_text(encoding="utf-8").splitlines() if line.strip()]
@@ -92,6 +129,7 @@ def capture(output_dir: Path, *, state_dir: Path | None = None, limit: int = 100
         "errors_sample": errors[:100],
         "funding_observations_path": output_path.name,
         "complete_for_all_pairs": not errors and counts["pairs_attempted"] == len(universe.common),
+        "current_funding_records_included": True,
         "zero_funding_assumed": False,
         "paper_entry_authorized": False,
         "limitations": [
@@ -109,12 +147,12 @@ def capture(output_dir: Path, *, state_dir: Path | None = None, limit: int = 100
             for line in target.read_text(encoding="utf-8").splitlines():
                 try:
                     old = json.loads(line)
-                    seen.add((str(old["venue"]), str(old["symbol"]), int(old["settlement_timestamp_ms"])))
+                    seen.add((str(old.get("record_type", "historical")), str(old["venue"]), str(old["symbol"]), int(old["settlement_timestamp_ms"])))
                 except (ValueError, KeyError, TypeError, json.JSONDecodeError):
                     continue
         with target.open("a", encoding="utf-8") as handle:
             for row in records:
-                key = (row["venue"], row["symbol"], int(row["settlement_timestamp_ms"]))
+                key = (row.get("record_type", "historical"), row["venue"], row["symbol"], int(row["settlement_timestamp_ms"]))
                 if key not in seen:
                     handle.write(json.dumps(row, sort_keys=True, separators=(",", ":")) + "\n")
                     seen.add(key)
