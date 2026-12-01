@@ -53,6 +53,17 @@ Official notice: https://www.mexc.com/announcements/article/updates-to-api-futur
 
 The floor is a conservative public schedule, not an account-specific fee quote. No private fee endpoint is called.
 
+## Live verification
+
+A one-off live smoke run on 1 December 2026, GitHub Actions run `46579302935`, passed both MEXC depth paths:
+
+- Incremental Protobuf canary: valid book, REST snapshot version `44047818945`, last applied version `44047830430`, and no sequence invalidation.
+- Full-depth capture: 30 MEXC snapshots, median book age 689 ms, and no missing snapshot symbols in the one-symbol smoke scope.
+- Binary market-data evidence: 11,515 MEXC Protobuf frames captured across the canary and full-depth smoke.
+- MEXC subscription errors: zero.
+
+This is protocol verification, not a 1,000-contract reliability claim or strategy-profitability validation.
+
 ## Fail-closed verification
 
 The unified workflow's MEXC depth canary must demonstrate:
