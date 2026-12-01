@@ -194,6 +194,7 @@ def observe(input_path: Path, output_dir: Path, *, top_k: int = 20) -> dict[str,
             str(cutoff) if cutoff is not None else None
         )
         accepted.append(item)
+        counts["quality_pass_observations"] += 1
 
     with ledger_path.open("w", encoding="utf-8") as ledger:
         for item in accepted:
