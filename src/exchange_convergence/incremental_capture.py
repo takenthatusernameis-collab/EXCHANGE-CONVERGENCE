@@ -1460,7 +1460,7 @@ async def run_capture(
             "limitations": [
                 "No trading, private endpoints, authenticated requests or transfers.",
                 "GitHub Actions scheduled execution is periodic, not a permanently resident process.",
-                "Operational acceptance requires every common symbol to have a valid reconstructed book at final acceptance and at least one quality-passing paired observation during the observation window. Healthy sequence-valid shards are closed cleanly at the observation deadline; only invalid shards remain active during the recovery grace. Momentary freshness is reported separately.",
+                f"Operational acceptance requires the full common universe to be considered and at least {MIN_OPERATIONAL_QUALITY_PAIRS} quality-passing pairs with valid depth on both venues. Missing, shallow, stale or otherwise poor-quality symbols are excluded individually; they do not invalidate unrelated eligible pairs. Healthy sequence-valid shards are closed cleanly at the observation deadline; only invalid shards remain active during the recovery grace. Momentary freshness is reported separately.",
                 "A ticker comparison is diagnostic and has no arbitrary BBO discrepancy pass threshold.",
                 "This capture pipeline does not establish convergence-strategy profitability.",
             ],
