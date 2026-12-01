@@ -1,20 +1,27 @@
 {
   "accounting_status": "append_only_venue_reconciled_paper_ledger; real_orders_disabled",
   "activation_blockers": [
-    "capture_input_missing",
-    "current paired capture input missing",
-    "ValueError: blocked: forecast gross profit does not cover cumulative net frictions; expected_gross_pnl_usdt=0.008030941250282457111770905364; net_frictions_usdt=0.4746267390083455023959584840; expected_net_pnl_usdt=-0.4665957977580630452841875786; minimum_net_profit_usdt=0.01",
+    "ValueError: blocked: forecast gross profit does not cover cumulative net frictions; expected_gross_pnl_usdt=0.01466163163029347295880503615; net_frictions_usdt=0.4561714148472111099707728676; expected_net_pnl_usdt=-0.4415097832169176370119678314; minimum_net_profit_usdt=0.01",
     "ValueError: no balanced executable pair within 10% of balance-capped target; last precision/depth result: cheap leg rounds below zero at exchange quantity precision",
-    "ValueError: blocked: forecast gross profit does not cover cumulative net frictions; expected_gross_pnl_usdt=0.007592899284754514171936600308; net_frictions_usdt=0.1522901283549052197733668463; expected_net_pnl_usdt=-0.1446972290701507056014302460; minimum_net_profit_usdt=0.01"
+    "ValueError: blocked: forecast gross profit does not cover cumulative net frictions; expected_gross_pnl_usdt=0.01395064013653731430330001991; net_frictions_usdt=0.1650115211378922814096238717; expected_net_pnl_usdt=-0.1510608810013549671063238518; minimum_net_profit_usdt=0.01"
   ],
   "available_margin_by_venue_usdt": {
     "bitget": "5",
     "mexc": "5"
   },
+  "equity_curve": {
+    "csv_path": "paper-state/equity_curve.csv",
+    "jsonl_path": "paper-state/equity_curve.jsonl",
+    "latest_equity_usdt": 10.0,
+    "latest_mark_status": "realized_only_no_open_positions",
+    "point_count": 25,
+    "svg_path": "paper-state/equity_curve.svg",
+    "valid_mark_count": 25
+  },
   "equity_status": "realized_only_no_open_positions",
   "equity_usdt": 10.0,
   "initial_capital_usdt": 10.0,
-  "last_cycle_id": "46657615366:1",
+  "last_cycle_id": "46668316328:1",
   "last_decision": "NO_TRADE",
   "max_drawdown_pct": 0.0,
   "open_positions": [],
@@ -23,21 +30,21 @@
     "blockers": [
       "scheduled capture history: 22/24 successful cycles in 7 days",
       "scheduled capture history: 1/3 distinct UTC days",
-      "incremental protocol canary history: 6/12 runs in 7 days",
+      "incremental protocol canary history: 7/12 runs in 7 days",
       "incremental protocol canary history: 1/3 distinct UTC days",
-      "incremental protocol canary success rate: 5/6 below 95%"
+      "incremental protocol canary success rate: 5/7 below 95%"
     ],
     "canary_days": 1,
     "canary_history_path": "paper-state/incremental_depth_canary_history.jsonl",
-    "canary_runs": 6,
-    "canary_success_rate": 0.8333333333333334,
+    "canary_runs": 7,
+    "canary_success_rate": 0.7142857142857143,
     "canary_successes": 5,
     "capture_cycles": 22,
     "capture_days": 1,
-    "latest_persisted_cycle_id": "46657438406:1",
+    "latest_persisted_cycle_id": "46657615366:1",
     "max_capture_gap_hours": 4.970560833333334,
     "observed_mexc_gap_recovery_events": 4,
-    "portfolio_state_cycle_id": "46657438406:1",
+    "portfolio_state_cycle_id": "46657615366:1",
     "ready": false,
     "scope": "hourly full-universe capture, durable paper-state branch continuity, repeated single-symbol public incremental-protocol canary, and deterministic synthetic gap-recovery self-test; not a full-universe continuous-stream certification",
     "state_persistence_confirmed": true,
@@ -47,9 +54,9 @@
   "operational_warnings": [
     "scheduled capture history: 22/24 successful cycles in 7 days",
     "scheduled capture history: 1/3 distinct UTC days",
-    "incremental protocol canary history: 6/12 runs in 7 days",
+    "incremental protocol canary history: 7/12 runs in 7 days",
     "incremental protocol canary history: 1/3 distinct UTC days",
-    "incremental protocol canary success rate: 5/6 below 95%"
+    "incremental protocol canary success rate: 5/7 below 95%"
   ],
   "paper_entry_authorized": false,
   "peak_equity_usdt": 10.0,
@@ -62,7 +69,7 @@
   "schema_version": 2,
   "strategy_entries_enabled": false,
   "unrealized_pnl_usdt": 0.0,
-  "updated_at_utc": "2026-12-01T14:10:32.722276+00:00",
+  "updated_at_utc": "2026-12-01T14:54:18.529766+00:00",
   "venue_cash_balances_usdt": {
     "bitget": "5",
     "mexc": "5"
