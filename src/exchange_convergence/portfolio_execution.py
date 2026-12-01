@@ -6,6 +6,7 @@ It has no exchange order, account, transfer, or private-API capability.
 from __future__ import annotations
 
 import csv
+from dataclasses import dataclass
 import json
 import math
 import statistics
@@ -15,6 +16,7 @@ from typing import Any
 
 from .execution import BookFill, PairEntry, simulate_sequential_pair_entry
 from .models import BookLevel, Exchange, OrderBook, OrderSide
+from .paper import PaperPosition
 from .profitability import (
     AuthorizedPairEntry,
     ConvergenceForecast,
@@ -441,3 +443,227 @@ def build_candidate_authorization(
         },
     }
     return authorization, diagnostics
+
+
+@dataclass(frozen=True, slots=True)
+class ExitPlan:
+    should_exit: bool
+    reason: str
+    bitget_book: OrderBook
+    mexc_book: OrderBook
+    bitget_clock_offset_ms: int
+    mexc_clock_offset_ms: int
+    rich_exit: FillCostInput
+    cheap_exit: FillCostInput
+    funding_cash_flow_usdt: Decimal
+    additional_costs_usdt: Decimal
+    current_abs_spread_pct_points: Decimal
+    entry_abs_spread_pct_points: Decimal
+    mark_to_market_pnl_usdt: Decimal
+    switching_cost_usdt: Decimal
+
+
+def _realized_funding_since_entry(
+    rows: list[dict[str, Any]],
+    *,
+    asset: str,
+    bitget_symbol: str,
+    mexc_symbol: str,
+    position: PaperPosition,
+    now_ms: int,
+) -> tuple[Decimal, Decimal, dict[str, Any]]:
+    cash_by_venue: dict[str, Decimal] = {}
+    uncertainty_by_venue: dict[str, Decimal] = {}
+    detail: dict[str, Any] = {}
+    for venue, symbol, entry_fill in (
+        ("bitget", bitget_symbol, position.rich_entry_fill if position.rich_venue == "bitget" else position.cheap_entry_fill),
+        ("mexc", mexc_symbol, position.rich_entry_fill if position.rich_venue == "mexc" else position.cheap_entry_fill),
+    ):
+        relevant = [
+            row for row in rows
+            if str(row.get("venue", "")).lower() == venue
+            and str(row.get("symbol", "")) == symbol
+            and str(row.get("base_asset", "")).upper() == asset.upper()
+        ]
+        current = [row for row in relevant if row.get("record_type") == "current_estimate"]
+        historical = [
+            row for row in relevant
+            if row.get("source") == "public_historical_funding_endpoint"
+            and row.get("settlement_timestamp_ms") is not None
+        ]
+        if not current or len(historical) < MIN_FUNDING_HISTORY:
+            raise ValueError(f"cannot reconcile realized funding for {venue}:{symbol}")
+        current_row = max(current, key=lambda x: int(x.get("captured_at_ms", 0) or 0))
+        historical.sort(key=lambda x: int(x["settlement_timestamp_ms"]))
+        interval_raw = current_row.get("funding_interval_hours")
+        if interval_raw in (None, ""):
+            intervals = [
+                (int(right["settlement_timestamp_ms"]) - int(left["settlement_timestamp_ms"])) / 3_600_000
+                for left, right in zip(historical, historical[1:])
+                if int(right["settlement_timestamp_ms"]) > int(left["settlement_timestamp_ms"])
+            ]
+            interval_hours = statistics.median(intervals) if intervals else None
+        else:
+            interval_hours = float(interval_raw)
+        if interval_hours is None or interval_hours <= 0:
+            raise ValueError(f"funding interval is unknown for {venue}:{symbol}")
+        interval_ms = int(interval_hours * 3_600_000)
+        before = [
+            int(row["settlement_timestamp_ms"])
+            for row in historical
+            if int(row["settlement_timestamp_ms"]) <= position.entry_timestamp_ms
+        ]
+        if not before:
+            raise ValueError(f"no pre-entry funding anchor for {venue}:{symbol}")
+        expected = max(before) + interval_ms
+        settled = {
+            int(row["settlement_timestamp_ms"]): D(str(row["funding_rate"]))
+            for row in historical
+            if position.entry_timestamp_ms < int(row["settlement_timestamp_ms"]) <= now_ms
+        }
+        realized_rate_sum = D("0")
+        count = 0
+        while expected <= now_ms:
+            matches = [
+                (stamp, rate) for stamp, rate in settled.items()
+                if abs(stamp - expected) <= 5 * 60 * 1000
+            ]
+            if not matches:
+                raise ValueError(f"expected funding settlement missing for {venue}:{symbol} at {expected}")
+            stamp, rate = min(matches, key=lambda item: abs(item[0] - expected))
+            realized_rate_sum += rate
+            count += 1
+            expected = stamp + interval_ms
+        recent_rates = [D(str(row["funding_rate"])) for row in historical[-24:]]
+        median_rate = D(str(statistics.median(recent_rates)))
+        deviations = [abs(float(rate - median_rate)) for rate in recent_rates]
+        p95_deviation = D(str(_percentile(deviations, 0.95)))
+        notional = entry_fill.notional_usdt
+        cash_by_venue[venue] = notional * realized_rate_sum
+        uncertainty_by_venue[venue] = notional * p95_deviation * count
+        detail[venue] = {
+            "settlements_reconciled": count,
+            "realized_rate_sum": str(realized_rate_sum),
+            "funding_interval_hours": interval_hours,
+            "uncertainty_reserve_usdt": str(uncertainty_by_venue[venue]),
+        }
+
+    # The rich leg is short (receives positive funding); the cheap leg is long.
+    if position.rich_venue == "bitget":
+        cash_flow = cash_by_venue["bitget"] - cash_by_venue["mexc"]
+    else:
+        cash_flow = cash_by_venue["mexc"] - cash_by_venue["bitget"]
+    uncertainty = uncertainty_by_venue["bitget"] + uncertainty_by_venue["mexc"]
+    return cash_flow, uncertainty, detail
+
+
+def build_exit_plan(
+    *,
+    position: PaperPosition,
+    depth_dir: Path,
+    funding_observations_path: Path,
+    now_ms: int,
+    convergence_exit_fraction: Decimal = D("0.50"),
+    adverse_stop_fraction: Decimal = D("1.25"),
+    maximum_holding_hours: int = 24,
+) -> ExitPlan:
+    """Build a fresh, funding-reconciled exit plan for an existing paper spread."""
+    if position.rich_entry_fill is None or position.cheap_entry_fill is None:
+        raise ValueError("open position is missing persisted entry fills")
+    inventory = _load_inventory(depth_dir / "venue_contract_inventory.csv")
+    common = {}
+    with (depth_dir / "common_universe.csv").open(encoding="utf-8", newline="") as handle:
+        for row in csv.DictReader(handle):
+            if row["base_asset"].upper() == position.symbol.upper():
+                common = row
+                break
+    if not common:
+        raise ValueError("open position is not in the current common contract universe")
+    bitget_symbol, mexc_symbol = common["bitget_symbol"], common["mexc_symbol"]
+    books = _load_latest_books(depth_dir / "depth_snapshots.jsonl")
+    bitget_book, mexc_book = books.get(("bitget", bitget_symbol)), books.get(("mexc", mexc_symbol))
+    if bitget_book is None or mexc_book is None:
+        raise ValueError("fresh paired books unavailable for exit")
+    for book in (bitget_book, mexc_book):
+        book.validate(max_age_ms=MAX_BOOK_AGE_MS)
+        age = now_ms - book.received_timestamp_ms
+        if age < -1_000 or age > MAX_BOOK_AGE_MS:
+            raise ValueError("exit book receipt age outside freshness tolerance")
+    if abs(bitget_book.received_timestamp_ms - mexc_book.received_timestamp_ms) > MAX_PAIR_RECEIVE_SKEW_MS:
+        raise ValueError("exit books exceed paired receive-skew tolerance")
+
+    rich_book, cheap_book = (
+        (bitget_book, mexc_book) if position.rich_venue == "bitget" else (mexc_book, bitget_book)
+    )
+    rich_fill = _walk_quantity(rich_book, side=OrderSide.BUY, quantity_base=position.rich_entry_fill.quantity_base)
+    cheap_fill = _walk_quantity(cheap_book, side=OrderSide.SELL, quantity_base=position.cheap_entry_fill.quantity_base)
+    rich_symbol = bitget_symbol if position.rich_venue == "bitget" else mexc_symbol
+    cheap_venue = "mexc" if position.rich_venue == "bitget" else "bitget"
+    cheap_symbol = mexc_symbol if position.rich_venue == "bitget" else bitget_symbol
+    rich_fee = D(inventory[(position.rich_venue, rich_symbol)]["taker_fee_rate"])
+    cheap_fee = D(inventory[(cheap_venue, cheap_symbol)]["taker_fee_rate"])
+    rich_exit = FillCostInput(rich_fill, rich_book.mid_price, rich_fee)
+    cheap_exit = FillCostInput(cheap_fill, cheap_book.mid_price, cheap_fee)
+
+    entry_ratio = position.rich_entry_fill.average_price / position.cheap_entry_fill.average_price
+    current_ratio = rich_book.mid_price / cheap_book.mid_price
+    entry_abs = D(str(abs(math.log(float(entry_ratio)) * 100)))
+    current_abs = D(str(abs(math.log(float(current_ratio)) * 100)))
+    elapsed_ms = now_ms - position.entry_timestamp_ms
+    reasons = []
+    if entry_abs > 0 and current_abs <= entry_abs * convergence_exit_fraction:
+        reasons.append("50_percent_basis_convergence_target")
+    if entry_abs > 0 and current_abs >= entry_abs * adverse_stop_fraction:
+        reasons.append("25_percent_adverse_basis_expansion_stop")
+    if elapsed_ms >= maximum_holding_hours * 3_600_000:
+        reasons.append("maximum_holding_horizon_reached")
+
+    funding_rows = _read_jsonl(funding_observations_path)
+    bitget_symbol_for_funding = bitget_symbol
+    mexc_symbol_for_funding = mexc_symbol
+    funding_cash, funding_uncertainty, funding_detail = _realized_funding_since_entry(
+        funding_rows,
+        asset=position.symbol,
+        bitget_symbol=bitget_symbol_for_funding,
+        mexc_symbol=mexc_symbol_for_funding,
+        position=position,
+        now_ms=now_ms,
+    )
+    exit_slippage = sum(
+        (
+            max(D("0"), item.fill.quantity_base * (item.fill.average_price - item.reference_mid))
+            if item.fill.side is OrderSide.BUY
+            else max(D("0"), item.fill.quantity_base * (item.reference_mid - item.fill.average_price))
+        )
+        for item in (rich_exit, cheap_exit)
+    )
+    elapsed_hours = D(str(max(0, elapsed_ms) / 3_600_000))
+    capital_lockup = PAPER_CAPITAL_USDT * CAPITAL_APR_ASSUMPTION * elapsed_hours / D("8760")
+    emergency_reserve = exit_slippage * D("2")
+    additional_costs = capital_lockup + emergency_reserve + funding_uncertainty
+    mark_to_market = (
+        position.rich_entry_fill.notional_usdt - rich_fill.notional_usdt
+        + cheap_fill.notional_usdt - position.cheap_entry_fill.notional_usdt
+    )
+    summary = json.loads((depth_dir / "summary.json").read_text(encoding="utf-8"))
+    offsets = summary.get("clock_calibrations", {})
+    bitget_offset = int(offsets.get("bitget", {}).get("offset_ms", 0))
+    mexc_offset = int(offsets.get("mexc", {}).get("offset_ms", 0))
+    return ExitPlan(
+        should_exit=bool(reasons),
+        reason=";".join(reasons) if reasons else "hold_open_position",
+        bitget_book=bitget_book,
+        mexc_book=mexc_book,
+        bitget_clock_offset_ms=bitget_offset,
+        mexc_clock_offset_ms=mexc_offset,
+        rich_exit=rich_exit,
+        cheap_exit=cheap_exit,
+        funding_cash_flow_usdt=funding_cash,
+        additional_costs_usdt=additional_costs,
+        current_abs_spread_pct_points=current_abs,
+        entry_abs_spread_pct_points=entry_abs,
+        mark_to_market_pnl_usdt=mark_to_market,
+        switching_cost_usdt=rich_exit.fill.notional_usdt * rich_fee
+        + cheap_exit.fill.notional_usdt * cheap_fee
+        + additional_costs,
+    )
