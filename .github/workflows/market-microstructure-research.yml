@@ -54,7 +54,7 @@ jobs:
         run: |
           python -m exchange_convergence.depth_capture \
             --output-dir depth-capture-output \
-            --duration-seconds 120 \
+            --duration-seconds 60 \
             --max-symbols 0 \
             --observation-interval-seconds 60 \
             --max-quote-age-ms 120000 \
