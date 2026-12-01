@@ -366,6 +366,8 @@ jobs:
             shadow-observation-output/
             paper-simulation-output/
             depth-capture-output/
+            final-depth-capture-output/
+            candidate-book-refresh-output/
             funding-capture-output/
             incremental-depth-canary-output/
             convergence-research-output/
@@ -386,7 +388,7 @@ jobs:
             cp -a incremental-capture-output/. durable-evidence/capture/
             rm -f durable-evidence/capture/raw_websocket_frames.jsonl.gz
           fi
-          for pair in "compact:compact-capture-evidence" "shadow:shadow-observation-output" "paper:paper-simulation-output" "depth:depth-capture-output" "funding:funding-capture-output" "convergence:convergence-research-output" "microstructure:research-state"; do
+          for pair in "compact:compact-capture-evidence" "shadow:shadow-observation-output" "paper:paper-simulation-output" "depth:depth-capture-output" "final-depth:final-depth-capture-output" "candidate-refresh:candidate-book-refresh-output" "funding:funding-capture-output" "convergence:convergence-research-output" "microstructure:research-state"; do
             target="${pair%%:*}"
             source="${pair#*:}"
             if [[ -d "$source" ]]; then
@@ -410,7 +412,7 @@ jobs:
             gh release create "$tag" \
               --target "$GITHUB_SHA" \
               --title "Exchange Convergence live paper evidence — $(date -u +%F)" \
-              --notes "Daily evidence archive containing full paired market observations, protocol events, compact research evidence, shadow candidates, paper-cycle event ledger, portfolio heartbeat and SHA-256 manifest. Raw WebSocket frames are excluded."
+              --notes "Daily evidence archive containing full paired market observations, final candidate-scoped REST book refreshes, protocol events, compact research evidence, shadow candidates, paper-cycle event ledger, portfolio state and SHA-256 manifest. Raw WebSocket frames are excluded."
           fi
           gh release upload "$tag" "$bundle"
           echo "Published $bundle ($size_bytes bytes) to release $tag"
