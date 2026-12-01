@@ -72,7 +72,7 @@ jobs:
           fi
 
       - name: Capture the full shared Bitget–MEXC perpetual universe
-        timeout-minutes: 15
+        timeout-minutes: 45
         env:
           DURATION_SECONDS: "${{ github.event_name == 'push' && '180' || inputs['duration-seconds'] || '600' }}"
           RECOVERY_GRACE_SECONDS: "${{ github.event_name == 'workflow_dispatch' && inputs['recovery-grace-seconds'] || '120' }}"
@@ -89,7 +89,24 @@ jobs:
           if [[ "$RECORD_RAW_FRAMES" == "true" ]]; then
             args+=(--record-raw-frames)
           fi
-          python -m exchange_convergence.incremental_capture "${args[@]}"
+          capture_succeeded=false
+          for attempt in 1 2 3; do
+            echo "Full-universe capture attempt ${attempt}/3"
+            rm -rf incremental-capture-output
+            if python -m exchange_convergence.incremental_capture "${args[@]}"; then
+              capture_succeeded=true
+              break
+            fi
+            if [[ "$attempt" -lt 3 ]]; then
+              delay=$((attempt * 5))
+              echo "Capture attempt ${attempt} failed; retrying from a clean output directory in ${delay}s."
+              sleep "$delay"
+            fi
+          done
+          if [[ "$capture_succeeded" != "true" ]]; then
+            echo "Full-universe capture failed after three clean attempts; downstream steps remain fail-closed."
+            exit 1
+          fi
 
       - name: Verify paired-observation archive integrity
         if: always()
