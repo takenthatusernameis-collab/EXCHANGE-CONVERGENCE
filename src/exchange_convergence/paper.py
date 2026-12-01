@@ -63,6 +63,7 @@ class PaperLedger:
         *,
         initial_balance_per_venue_usdt: Decimal = Decimal("5"),
         margin_per_venue_usdt: Decimal = Decimal("5"),
+        leverage_per_leg: Decimal = Decimal("2"),
     ) -> None:
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
