@@ -2,6 +2,12 @@ name: "🧪 CONVERGENCE RESEARCH — BACKGROUND WORKER"
 run-name: "🧪 Background research • ${{ github.event_name }} • ${{ github.run_number }}"
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - "src/exchange_convergence/**"
+      - "pyproject.toml"
+      - ".github/workflows/convergence-background-research.yml"
   schedule:
     - cron: "17 * * * *"
   workflow_run:
