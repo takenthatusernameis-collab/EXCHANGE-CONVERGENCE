@@ -504,7 +504,7 @@ def build_candidate_authorization(
         raise ValueError("emergency partial-fill replay leaves residual unhedged notional")
     def round_fill_to_exchange_step(fill: BookFill, row: dict[str, str], label: str) -> BookFill:
         contract_size = D(row["contract_size_base"])
-        qty_step = D(row["qty_step"])
+        qty_step = D(row["qty_step_native"])
         if contract_size <= 0 or qty_step <= 0:
             raise ValueError(f"{label} contract size or quantity step is invalid")
         native_qty = fill.quantity_base / contract_size

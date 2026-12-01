@@ -24,12 +24,12 @@ def _write_common_inputs(tmp_path, now_ms):
     with (depth / "venue_contract_inventory.csv").open("w", newline="", encoding="utf-8") as handle:
         writer = csv.DictWriter(handle, fieldnames=[
             "exchange", "symbol", "min_order_qty_native", "contract_size_base",
-            "min_notional_usdt", "taker_fee_rate", "qty_step",
+            "min_notional_usdt", "taker_fee_rate", "qty_step_native",
         ])
         writer.writeheader()
         writer.writerow({
             "exchange": "bitget", "symbol": "BTCUSDT", "min_order_qty_native": "0.001",
-            "contract_size_base": "1", "min_notional_usdt": "1", "taker_fee_rate": "0.0001", "qty_step": "0.000001",
+            "contract_size_base": "1", "min_notional_usdt": "1", "taker_fee_rate": "0.0001", "qty_step_native": "0.000001",
         })
         writer.writerow({
             "exchange": "mexc", "symbol": "BTC_USDT", "min_order_qty_native": "0.001",
