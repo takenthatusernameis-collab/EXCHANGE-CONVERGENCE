@@ -42,7 +42,7 @@ def test_forecast_report_fails_closed_without_matured_holdout(tmp_path):
         _row("BTC", 1_700_000_000_000 + index * 60_000, 0.001 * (index % 2 or 1))
         for index in range(60)
     ]
-    source.write_text("".join(json.dumps(row) + "\\n" for row in rows), encoding="utf-8")
+    source.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
 
     report = build_report(source, output, now_ms=1_700_000_000_000 + 60 * 60_000)
 
