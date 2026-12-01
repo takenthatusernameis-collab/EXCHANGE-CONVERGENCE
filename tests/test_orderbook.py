@@ -225,8 +225,6 @@ def test_book_trims_only_when_level_cap_is_exceeded_and_keeps_best():
 def test_mexc_depth_merge_accepts_a_version_range_that_covers_next_missing_version():
     book = mexc_book()
     book.apply_delta(DepthDelta(
-        exchange=Exchange.MEXC,
-        symbol="BTC_USDT",
         bids=(("100", "4"),),
         asks=(),
         timestamp_ms=1100,
