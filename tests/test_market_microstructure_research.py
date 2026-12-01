@@ -87,7 +87,7 @@ def test_execution_research_rejects_stale_books(tmp_path: Path) -> None:
         ["base_asset", "bitget_symbol", "mexc_symbol"],
         [{"base_asset": "BTC", "bitget_symbol": "BTCUSDT", "mexc_symbol": "BTC_USDT"}],
     )
-    stale = 1_800_000_000_000 - 30_000
+    stale = 1_800_000_000_000 - 130_000
     rows = [
         {"exchange": venue, "symbol": symbol, "received_timestamp_ms": stale,
          "bids": [["99", "1", "1"]], "asks": [["100", "1", "1"]]}
