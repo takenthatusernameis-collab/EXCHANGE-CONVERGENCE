@@ -44,7 +44,7 @@ audit:
   max_ticker_skew_ms: 60000
   max_book_age_ms: 120000
   max_book_skew_ms: 60000
-  artifact_retention_days: 30
+  artifact_retention_days: 7 # Compact Actions artifact; full evidence is archived in daily Releases.
 
 signals:
   signed_spread: "100 * ln(bitget_mid / mexc_mid)"
