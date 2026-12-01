@@ -212,3 +212,8 @@ After the 10-minute observation window, healthy sequence-valid shards close clea
 The single prominent **🚦 LIVE PAPER SIMULATION — ACTION RUNNER** workflow runs every 15 minutes and can also be started manually from GitHub Actions. It combines full-universe public capture, shadow candidate diagnostics, a fail-closed paper-cycle heartbeat, persistent cycle/portfolio state on the `paper-state` branch, and artifact/daily Release reporting. See [the operating guide](docs/LIVE_PAPER_ACTION_RUNNER.md).
 
 **Activation status:** the scheduled/manual runner and durable heartbeat are deployed, but actual strategy entries remain blocked. The current runner books no fills until independent chronological forecast validation, executable paired-fill/friction modelling, funding and transfer-cost reconciliation, and the required authorization object are available. The $10 USDT paper equity therefore remains unchanged; a successful heartbeat is not a profitable strategy or an open position.
+
+
+## Independent background research
+
+The foreground paper runner no longer needs to wait for research horizons or multi-day validation. It appends quality-passing paired spread observations to the durable `paper-state` branch. A separate hourly and manually triggerable **🧪 CONVERGENCE RESEARCH — BACKGROUND WORKER** evaluates matured 1h, 4h, 12h, 24h, 3d and 7d forward outcomes and publishes an exploratory event-study artifact. It is explicitly descriptive, not a calibrated forecast or entry authorization. See [Background research and faster activation](docs/BACKGROUND_RESEARCH.md).
