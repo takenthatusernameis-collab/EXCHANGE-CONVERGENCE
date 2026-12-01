@@ -70,3 +70,18 @@ def test_decision_engine_missing_capture_is_no_trade(tmp_path):
     )
     assert decision["decision"] == "NO_TRADE"
     assert decision["reason"] == "current paired market capture is missing"
+
+
+def test_decision_engine_derives_funding_status_from_complete_summary(tmp_path):
+    funding = tmp_path / "funding_summary.json"
+    funding.write_text(json.dumps({
+        "complete_for_all_pairs": True,
+        "errors_count": 0,
+    }), encoding="utf-8")
+    decision = decide_cycle(
+        summary={"input_present": True},
+        state_dir=tmp_path / "state",
+        previous_portfolio={"open_positions_count": 0},
+        funding_summary_path=funding,
+    )
+    assert decision["evidence_inputs"]["funding_summary_status"] == "complete"
