@@ -68,7 +68,7 @@ def observe(input_path: Path, output_dir: Path, *, top_k: int = 20) -> dict[str,
                             raise ValueError("negative_timestamp_or_age")
                         if max(bage, mage) > 120_000 or skew > 60_000:
                             raise ValueError("screening_freshness_gate_failed")
-                    except (KeyError, TypeError, ValueError, InvalidOperation) as exc:
+                    except (KeyError, TypeError, ValueError, InvalidOperation):
                         counts["malformed_or_stale"] += 1
                         continue
                     spread = Decimal("100") * (bmid / mmid).ln()
