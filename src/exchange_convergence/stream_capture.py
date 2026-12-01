@@ -423,7 +423,11 @@ class CaptureState:
                         "connection_id": connection_id,
                         "received_timestamp_ms": received_timestamp_ms,
                         "error": parse_error,
-                        "raw_message": raw_text[:1000],
+                        **(
+                            {"raw_message_base64": base64.b64encode(raw_message[:1024]).decode("ascii")}
+                            if isinstance(raw_message, bytes)
+                            else {"raw_message": raw_message[:1000]}
+                        ),
                     }
                 )
         elif frame and frame.event_type in ("subscribe", "rs.sub.ticker", "rs.sub.tickers"):
