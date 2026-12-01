@@ -17,6 +17,7 @@ from exchange_convergence.incremental_capture import (
     run_capture,
     _snapshot_covers_mexc_update,
     _is_mexc_idle_channel_timeout,
+    _recover_mexc_symbol_from_snapshot,
 )
 from exchange_convergence.models import Exchange
 from exchange_convergence.orderbook import IncrementalOrderBook
@@ -158,3 +159,173 @@ def test_mexc_deltas_are_buffered_until_their_symbol_snapshot_is_ready():
     snapshots["BTC_USDT"] = 200
     assert _buffer_mexc_frame_until_snapshot(frame, snapshots, pending)
     assert pending == {"BTC_USDT": [frame]}
+
+
+def _mexc_snapshot_payload(version, bid="100", ask="101"):
+    return {
+        "success": True,
+        "code": 0,
+        "data": {
+            "symbol": "BTC_USDT",
+            "bids": [[bid, "2", 1]],
+            "asks": [[ask, "3", 1]],
+            "version": version,
+            "timestamp": 1_800_000_000_000 + version,
+        },
+    }
+
+
+def _mexc_update(version, bid="100"):
+    return BookFrame(
+        exchange=Exchange.MEXC,
+        symbol="BTC_USDT",
+        action="update",
+        bids=((bid, "4"),),
+        asks=(),
+        timestamp_ms=1_800_000_000_000 + version,
+        received_timestamp_ms=1_800_000_000_001 + version,
+        version=version,
+    )
+
+
+def test_symbol_resnapshot_covers_a_triggering_frame_already_in_snapshot():
+    async def scenario():
+        book = IncrementalOrderBook(Exchange.MEXC, "BTC_USDT")
+        book.apply_snapshot(
+            [["99", "2"]], [["102", "3"]],
+            timestamp_ms=1000, received_timestamp_ms=1010, version=10,
+        )
+        snapshot_versions = {"BTC_USDT": 10}
+        metrics = {"depth_commit_updates": 0, "depth_commit_recoveries": 0, "updates": 0}
+        records = []
+        async def fetch(path):
+            assert path == "/api/v1/contract/depth/BTC_USDT"
+            return _mexc_snapshot_payload(20, bid="100", ask="101")
+
+        recovered = await _recover_mexc_symbol_from_snapshot(
+            symbol="BTC_USDT", book=book, triggering_frame=_mexc_update(18),
+            snapshot_versions=snapshot_versions, fetch_json=fetch,
+            metrics=metrics, record=records.append, shard_id=0,
+        )
+        assert recovered
+        assert book.valid and book.last_version == 20
+        assert snapshot_versions["BTC_USDT"] == 20
+        assert book.to_order_book().best_bid == Decimal("100")
+        assert metrics["updates_covered_by_symbol_resnapshot"] == 1
+        assert metrics["symbol_resnapshot_successes"] == 1
+    asyncio.run(scenario())
+
+
+def test_symbol_resnapshot_applies_the_next_contiguous_websocket_frame():
+    async def scenario():
+        book = IncrementalOrderBook(Exchange.MEXC, "BTC_USDT")
+        book.apply_snapshot(
+            [["99", "2"]], [["102", "3"]],
+            timestamp_ms=1000, received_timestamp_ms=1010, version=10,
+        )
+        metrics = {"depth_commit_updates": 0, "depth_commit_recoveries": 0, "updates": 0}
+        records = []
+        async def fetch(path):
+            return _mexc_snapshot_payload(30)
+
+        recovered = await _recover_mexc_symbol_from_snapshot(
+            symbol="BTC_USDT", book=book, triggering_frame=_mexc_update(31, bid="100"),
+            snapshot_versions={"BTC_USDT": 10}, fetch_json=fetch,
+            metrics=metrics, record=records.append, shard_id=1,
+        )
+        assert recovered
+        assert book.last_version == 31
+        assert book.bids[Decimal("100")].quantity == Decimal("4")
+        assert metrics["updates"] == 1
+    asyncio.run(scenario())
+
+
+def test_symbol_resnapshot_uses_exact_depth_commit_bridge_before_trigger():
+    async def scenario():
+        book = IncrementalOrderBook(Exchange.MEXC, "BTC_USDT")
+        book.apply_snapshot(
+            [["99", "2"]], [["102", "3"]],
+            timestamp_ms=1000, received_timestamp_ms=1010, version=10,
+        )
+        metrics = {"depth_commit_updates": 0, "depth_commit_recoveries": 0, "updates": 0}
+        records = []
+        async def fetch(path):
+            if path == "/api/v1/contract/depth/BTC_USDT":
+                return _mexc_snapshot_payload(10)
+            assert path == "/api/v1/contract/depth_commits/BTC_USDT/1000"
+            return {
+                "success": True, "code": 0,
+                "data": [
+                    {"version": 11, "bids": [["99", "2"]], "asks": []},
+                    {"version": 12, "bids": [["100", "3"]], "asks": []},
+                ],
+            }
+
+        recovered = await _recover_mexc_symbol_from_snapshot(
+            symbol="BTC_USDT", book=book, triggering_frame=_mexc_update(13, bid="100"),
+            snapshot_versions={"BTC_USDT": 10}, fetch_json=fetch,
+            metrics=metrics, record=records.append, shard_id=2,
+        )
+        assert recovered
+        assert book.last_version == 13
+        assert metrics["depth_commit_updates"] == 2
+        assert metrics["depth_commit_recoveries"] == 1
+        assert metrics["updates"] == 1
+    asyncio.run(scenario())
+
+
+def test_symbol_resnapshot_retries_when_depth_commits_do_not_bridge():
+    async def scenario():
+        book = IncrementalOrderBook(Exchange.MEXC, "BTC_USDT")
+        book.apply_snapshot(
+            [["99", "2"]], [["102", "3"]],
+            timestamp_ms=1000, received_timestamp_ms=1010, version=10,
+        )
+        metrics = {"depth_commit_updates": 0, "depth_commit_recoveries": 0, "updates": 0}
+        records = []
+        snapshot_calls = 0
+        async def fetch(path):
+            nonlocal snapshot_calls
+            if path == "/api/v1/contract/depth/BTC_USDT":
+                snapshot_calls += 1
+                return _mexc_snapshot_payload(10 if snapshot_calls == 1 else 13)
+            return {"success": True, "code": 0, "data": []}
+
+        recovered = await _recover_mexc_symbol_from_snapshot(
+            symbol="BTC_USDT", book=book, triggering_frame=_mexc_update(13),
+            snapshot_versions={"BTC_USDT": 10}, fetch_json=fetch,
+            metrics=metrics, record=records.append, shard_id=3,
+        )
+        assert recovered
+        assert snapshot_calls == 2
+        assert book.last_version == 13
+        assert metrics["symbol_resnapshot_attempts"] == 2
+        assert metrics["symbol_resnapshot_successes"] == 1
+        assert metrics["symbol_resnapshot_failures"] == 0
+    asyncio.run(scenario())
+
+
+def test_symbol_resnapshot_failure_quarantines_only_the_book():
+    async def scenario():
+        book = IncrementalOrderBook(Exchange.MEXC, "BTC_USDT")
+        book.apply_snapshot(
+            [["99", "2"]], [["102", "3"]],
+            timestamp_ms=1000, received_timestamp_ms=1010, version=10,
+        )
+        metrics = {"depth_commit_updates": 0, "depth_commit_recoveries": 0, "updates": 0}
+        records = []
+        async def fetch(path):
+            if path == "/api/v1/contract/depth/BTC_USDT":
+                return _mexc_snapshot_payload(10)
+            return {"success": True, "code": 0, "data": []}
+
+        recovered = await _recover_mexc_symbol_from_snapshot(
+            symbol="BTC_USDT", book=book, triggering_frame=_mexc_update(13),
+            snapshot_versions={"BTC_USDT": 10}, fetch_json=fetch,
+            metrics=metrics, record=records.append, shard_id=4, max_attempts=2,
+        )
+        assert not recovered
+        assert not book.valid
+        assert metrics["symbol_resnapshot_failures"] == 1
+        assert any(row["event"] == "symbol_quarantined_after_resnapshot_failure" for row in records)
+    asyncio.run(scenario())
