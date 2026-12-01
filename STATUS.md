@@ -1,32 +1,43 @@
 # Project status
 
-**As of:** 2026-12-01 (two accepted full-universe captures; first daily Release archive published)
+**As of:** 2026-12-01. The unified hourly paper-simulation workflow, chronological forecast validation, full-universe funding capture, candidate refresh, portfolio lifecycle and durable paper-state persistence are implemented. The latest verified test suite passed on commit `4275baaf`; the current main branch contains subsequent fail-closed reliability and documentation fixes, with CI running.
 
-## Paper-simulation readiness — blocked
+## Current operating state — deployed, entries still fail closed
 
-**Configured paper capital:** 10 USDT total, split 5 USDT per venue; 2x leverage per leg; target 10 USDT notional per leg (20 USDT gross). This matches the user's most recent comparable live paper simulation baseline. Capital configuration is not entry authorization.
+**Paper capital configuration:** 10 USDT total, split 5 USDT per venue; 2× leverage per leg; target 10 USDT notional per leg, constrained by contract minimums, precision and available venue balances. This is paper accounting only. <MemoryCite />
 
-**No strategy-level live paper simulation is currently running.** The 15-minute GitHub Actions workflow is a public-data capture job, not a strategy runner; the `PaperLedger` is a library with no exchange connectivity. Two successful 600-second captures do not authorize strategy entries. No validated convergence forecast/event-study model or independent chronological holdout exists, so the existing fail-closed profitability gate cannot produce a production-quality authorization.
+- The recurring workflow is a single integrated hourly cycle: full-universe capture → matched historical basis and funding → matured event outcomes → chronological forecast → candidate-scoped fresh books → full-friction execution authorization → ENTER / HOLD / EXIT / SWITCH / NO_TRADE → persistent ledger and evidence archive.
+- Forecast validation is now real and independent rather than descriptive: the persisted report records **3,327 training events / 1,881 holdout events**, **51 training / 22 independent holdout blocks**, and four current candidate forecasts. The report is marked `validated_walk_forward_forecast`.
+- The 180-day daily-basis store contains **86,124 matched completed daily observations** across the 511-symbol common universe. These closes are a historical basis proxy, not historical executable order books.
+- The latest persisted funding summary reports complete common-universe coverage with zero errors.
+- The latest persisted portfolio remains **10.00 USDT equity**, **5.00 USDT cash per venue**, no open positions and no realized P&L. No candidate has yet passed every candidate-specific execution and operational gate.
+- The latest recorded candidate blockers included insufficient synchronized one-minute leg-risk samples (24 and 7 versus 30 required), exchange minimum/quantity-step incompatibility on two other candidates, and incomplete multi-day operational reliability evidence. These are explicit NO_TRADE outcomes, not successful trades.
+- The unified workflow now captures five minutes of synchronized full-universe depth per cycle to build the risk sample without weakening its 30-observation requirement. The portfolio cycle also records a ledger rejection as NO_TRADE instead of aborting the whole workflow.
+- Latest observed operational evidence at the last persisted portfolio snapshot: 16/24 successful scheduled cycles in the rolling seven-day window, one distinct UTC day; one protocol-canary run out of 12 required, also one distinct UTC day. The system must collect genuine repeated evidence; it does not fabricate elapsed days or canary passes.
 
-Before enabling strategy-level paper positions, complete and evidence: validated convergence probabilities on an untouched chronological holdout; empirical target-notional liquidity and fee calibration; paired executable entry/exit simulation with partial/sequential fills and legging-risk handling; independent funding ingestion/reconciliation; simulated cross-venue capital-transfer state; full net equity/drawdown/cost reporting; and multi-day scheduled-capture reliability plus gap monitoring. Keep entries blocked while any item is missing. Do not weaken the gate or substitute zero/optimistic assumptions for missing inputs.
+## Completed capabilities
 
-## Completed
-- Public unauthenticated Bitget and MEXC market-data adapters; no private trading endpoints.
-- Independent full contract inventories, per-venue qualification and canonical shared-universe intersection.
-- Separate MEXC country-aware availability overlay.
-- Full-universe BBO and multi-level depth capture workflows.
-- One-minute paired screening observations with 120-second book-age and 60-second source-skew tolerances; failed observations remain flagged.
-- MEXC contract-count to base-asset quantity normalization.
-- Strict Bitget UTA v3 and MEXC incremental depth-frame parsers plus a deterministic, fail-closed state engine using Bitget seq/pseq and MEXC version continuity; absolute quantity replacement; zero-quantity deletion; malformed/crossed/empty-book rejection; invalidation and snapshot recovery.
-- Sharded incremental full-universe capture service and scheduled workflow are implemented. They rebuild the common universe, reconstruct books on 40-symbol shards, use a dedicated MEXC event consumer, symbol-level MEXC resnapshot recovery, shard reconnects, one-minute paired observations, compressed journals, SHA-256 checkpoints, heartbeat/status artifacts and a 120-second post-observation recovery grace.
-- After the 600-second observation period, healthy shards retire cleanly only when their market-data and heartbeat/consumer tasks remain healthy; invalid shards alone stay active for the bounded recovery grace. The first full-universe validation passed once with 511/511 valid books on both venues.
-- Fail-closed cumulative round-trip profitability gate with explicit entry/exit fees, mid-relative VWAP shortfall, signed funding, transfer fees, capital opportunity cost, execution delay, capital lockup, cancel/replace costs, legging risk, emergency-exit reserve, model-uncertainty reserve and other costs.
-- The gate requires an out-of-sample-validated probability-weighted forecast with model/holdout IDs, a SHA-256 validation-report digest, a strictly chronological training/holdout split, holdout sample count, validated-at timestamp, probability-calibration error below a predeclared ceiling, profitable and adverse scenarios, and scenario probabilities summing to one. The validation evidence is persisted in every authorized paper-entry event. It enforces 15-second local book-receipt age and 10-second clock-corrected source-timestamp skew. Expected net profit must strictly exceed the configured hurdle.
-- Append-only paper ledger accepts only a validated `AuthorizedPairEntry` for entry and records matched `paper_exit` events for full two-leg closes. Exit requires fresh synchronized books, reversed order sides and exact matched base quantities; realized gross/net PnL, entry/exit fees, signed funding cash flow and additional costs are persisted. Open and closed positions are reconstructed from the event log after restart. It has no exchange connectivity.
-- Unit tests cover authorized entry, close/restart reconciliation, rejection of raw fills, wrong-side or mismatched-quantity exits, duplicate closes, and reopening after closure, alongside the existing forecast, fee, funding, timestamp and profitability-gate cases.
-- GitHub Actions workflows for tests, full-universe inventory audit, BBO capture, depth capture and the isolated one-symbol incremental-depth canary.
+- Public unauthenticated Bitget and MEXC adapters and a 511-contract common USDT-linear perpetual universe.
+- Full-universe paired market and depth capture, data-quality screening, MEXC/Bitget timestamp calibration, and candidate-scoped fresh public REST book refresh.
+- 180-day matched daily basis history with durable state and explicit source-quality checks.
+- Historical/current funding capture for the common universe, plus candidate-specific settlement-horizon forecasting and uncertainty reserves.
+- Chronological, non-overlapping 24-hour convergence model with independent holdout blocks, calibrated scenario probabilities, Brier baseline comparison and report-hash verification.
+- Candidate-specific execution authorization using exchange contract metadata, fee schedules, depth walking, precision/minimum-order constraints, sequential/partial-fill stress, emergency-unwind reserve, funding, capital lockup and empirical legging-risk observations.
+- Append-only paper ledger with separate venue cash, reserved margin, matched entry/exit fills, per-venue realized P&L, funding/cost reconciliation and restart reconstruction.
+- Unified portfolio state machine with ENTER, HOLD, EXIT, SWITCH and NO_TRADE decisions; switching requires a horizon-matched remaining-value forecast and complete switching-cost hurdle.
+- Durable `paper-state` and `research-state` branches, audit reports, compact artifacts and daily full-evidence Release publishing.
+- No real orders, private exchange endpoints, testnet orders, transfers or withdrawals.
 
-## Live shadow-observation stage — deployed, first run pending verification\n\n- Every scheduled full-universe capture now runs a fail-closed shadow observer over the one-minute paired-observation journal.\n- The observer records quality-passing signed spreads, freshness/skew metadata and the rich venue, and ranks the latest observations by absolute spread for diagnostics.\n- This is not a strategy-level paper simulator: it emits no forecast probabilities, simulates no fills, authorizes no entries and opens no paper positions. The profitability gate remains mandatory and blocked until independent forecast, execution, funding, transfer, capital and reliability evidence is complete.\n\n## Latest verified inventory audit
+## Current limitations
+
+1. **No end-to-end position lifecycle has yet been verified by a successful live GitHub Actions cycle.** The state machine and ledger are integrated and unit-tested, but the latest persisted portfolio still has no position. A real paper entry must be recorded before the deployed lifecycle can be called operational.
+2. **Candidate execution feasibility is contract-specific.** Current candidates have failed minimum order size, quantity-step matching or legging-risk sample gates. More observations and feasible candidate contracts are required; do not lower precision, imbalance or risk gates to force a fill.
+3. **Multi-day operational reliability is still accumulating.** The rolling capture and incremental-depth canary thresholds require genuine repeated cycles across multiple UTC days. A same-day burst is not equivalent to multi-day reliability.
+4. **Historical basis is a daily-close proxy.** It does not reconstruct historical bid/ask spreads, depth, fees, funding or fills. Execution and risk costs are therefore evaluated against current refreshed books and observed execution-risk data.
+5. **Venue capital is pre-funded in the paper model.** No real transfer or rebalancing occurs. Cross-venue transfer delays/costs are not part of this strategy policy because each venue is funded independently; this assumption must remain explicit.
+6. **No profitability claim is established.** A validated forecast is necessary but insufficient; net expected value must remain positive after all measured and reserved frictions.
+
+## Latest verified inventory audit
 - Bitget USDT-FUTURES inventory: **902**, all 902 qualified as USDT-linear perpetuals.
 - MEXC broad inventory: **1,179**; qualifying USDT-linear perpetuals: **1,097**.
 - MEXC country-aware overlay: **702**; 477 broad-catalog symbols were absent from this overlay. No cause is assumed.
@@ -57,18 +68,15 @@ Before enabling strategy-level paper positions, complete and evidence: validated
 - **Incremental-depth canary run 46522772436**, commit `504c17a`: 60-second BTC canary on both venues. Bitget UTA v3 initialized and applied **1,149** incremental updates; MEXC initialized from REST version `44038595219` and applied **39,808** incremental updates, including **one successful depth_commits bridge** applying one missing version. At the end, reconstructed BBO matched the independent REST ticker snapshot on both venues: **0 bps bid difference and 0 bps ask difference** on Bitget and MEXC. This is a single-symbol protocol canary only, not a 511-contract validation.
 
 ## Not yet completed
-- Independent funding-event ingestion/reconciliation, sequential-leg execution simulation, legging-risk model and cross-venue capital-transfer state transitions. `book_exit` accepts a caller-supplied signed funding cash flow; it does not yet reconstruct funding payments from exchange history.
-- Multi-run, multi-day reliability measurement, capture-gap monitoring and alerting. The first 600-second full-universe run passed once (run `46551284607`); repeated scheduled runs are required before sustained reliability can be claimed. GitHub Actions is periodic rather than a permanently resident process, and each run cold-starts from exchange-native snapshots.
+- A successful end-to-end GitHub Actions paper entry followed by subsequent HOLD, EXIT and restart-recovery cycles. Unit tests cover the lifecycle; the persisted live paper ledger currently has no open or closed positions.
+- Candidate-specific empirical execution feasibility for the current shortlist: the latest cycle rejected candidates for insufficient one-minute leg-risk samples, minimum order size and quantity-step imbalance.
+- Multi-day reliability, capture-gap monitoring and incremental-depth canary evidence. These are collecting automatically and remain a hard gate until the rolling thresholds pass.
 - Additional live fault-injection and naturally occurring incident evidence for MEXC symbol-local and whole-shard recovery. The recovery paths are implemented and covered by tests; run `46543970876` recovered 10 symbol-level incidents, while run `46551284607` required no resnapshots or reconnects.
-- Empirically calibrated liquidity, turnover, target-notional depth and fee assumptions.
-- Historical universe membership for expired/delisted instruments.
-- The actual convergence forecast/event-study model and evidence required to generate validated forecasts across 1h, 4h, 12h, 24h, 3d and 7d.
-- Historical backtest with an independent chronological holdout and event-driven portfolio equity/drawdown reports. The paper ledger supports authorized entry/close persistence, but no validated convergence forecast or historical performance result exists.
-- Multi-day reliability, capture-gap monitoring and alerting remain open. Two full-universe 600-second captures have passed (runs `46551284607` and `46552901378`), but repeated daily/scheduled runs are still needed before sustained reliability can be claimed.
-- The first daily GitHub Release archive has been published and verified as an uploaded 6,972,151-byte ZIP: [capture-2026-12-01](https://github.com/takenthatusernameis-collab/EXCHANGE-CONVERGENCE/releases/tag/capture-2026-12-01). The release asset for run `46552901378` contains the full capture output plus compact evidence; its workflow publication step passed. The duplicate compact Actions artifact is retained for seven days.
+- Historical universe membership for expired/delisted instruments and longer-horizon forecast evaluation beyond the current 24-hour model.
+- No profitability claim or live-trading readiness is established. The system remains strictly paper-only.
 
 ## Critical limitation
-The profitability gate is enforced at the paper-entry ledger boundary: raw modeled fills cannot be booked. The append-only ledger now supports authorized entries, fully matched two-leg exits, restart reconstruction and realized fee/funding reconciliation. Paper exits now require callers to supply signed funding cash flow and additional costs explicitly; omitted values cannot silently default to zero. Independent funding-history reconciliation and cross-venue capital-transfer accounting remain unbuilt. No validated convergence forecast currently exists, so no opportunity can yet be authorized through a production research workflow. No profitability claim is established. The incremental capture service has passed two complete 511-contract live acceptance runs, and the first daily full-evidence Release archive has been uploaded successfully. Multi-day reliability and capture-gap monitoring remain unproven. The gate requires every common symbol to have a successful snapshot on both venues, valid book state at completion, at least one quality-passing paired observation during the run, and no terminal shard errors. End-of-run freshness and final pair-quality failures are reported separately; quiet unchanged books are not discarded solely because their last delta is older than 120 seconds.
+The 24-hour convergence forecast and full-universe funding evidence now exist, and the unified paper state machine is connected to candidate-scoped execution authorization and the append-only ledger. This is not yet a verified operating strategy: no candidate has passed all current minimum-size, quantity-precision, legging-risk, funding, net-profit and multi-day reliability gates, and no paper position has been opened. Preserve NO_TRADE until a candidate genuinely clears every gate. The ledger and lifecycle are paper-only; the workflow has no real-order capability.
 
 ## Safety boundary
 Public unauthenticated market-data endpoints only. No trading credentials, private endpoints, real orders, deposits, withdrawals or external bot control are implemented.
