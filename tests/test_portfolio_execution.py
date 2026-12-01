@@ -230,3 +230,65 @@ def test_exit_plan_reconciles_funding_and_detects_convergence_target(tmp_path):
     assert plan.funding_cash_flow_usdt > 0
     assert plan.additional_costs_usdt > 0
     assert plan.mark_to_market_pnl_usdt is not None
+
+
+
+def test_exit_plan_triggers_per_venue_margin_guard_even_when_other_leg_offsets_loss(tmp_path):
+    now = 1_700_000_000_000
+    depth = _write_common_inputs(tmp_path, now)
+    snapshot_path = depth / "depth_snapshots.jsonl"
+    snapshots = [json.loads(line) for line in snapshot_path.read_text().splitlines()]
+    for snapshot in snapshots:
+        if snapshot["exchange"] == "bitget":
+            snapshot["bids"] = [["113.18", "2", "2"]]
+            snapshot["asks"] = [["113.2", "2", "2"]]
+        else:
+            snapshot["bids"] = [["112", "2", "2"]]
+            snapshot["asks"] = [["112.02", "2", "2"]]
+    snapshot_path.write_text(
+        "".join(json.dumps(row) + "\n" for row in snapshots), encoding="utf-8"
+    )
+    entry_time = now - 5 * 3_600_000
+    rows = []
+    for venue, symbol, rate in (
+        ("bitget", "BTCUSDT", "0.0001"),
+        ("mexc", "BTC_USDT", "0.00005"),
+    ):
+        for index in range(8):
+            rows.append({
+                "base_asset": "BTC", "venue": venue, "symbol": symbol,
+                "source": "public_historical_funding_endpoint",
+                "settlement_timestamp_ms": entry_time - 2 * 3_600_000 - index * 4 * 3_600_000,
+                "funding_rate": rate,
+            })
+        rows.append({
+            "base_asset": "BTC", "venue": venue, "symbol": symbol,
+            "source": "public_historical_funding_endpoint",
+            "settlement_timestamp_ms": entry_time + 2 * 3_600_000,
+            "funding_rate": rate,
+        })
+        rows.append({
+            "base_asset": "BTC", "venue": venue, "symbol": symbol,
+            "record_type": "current_estimate", "captured_at_ms": now,
+            "funding_interval_hours": "4", "funding_rate": rate,
+        })
+    funding_path = tmp_path / "funding.jsonl"
+    _write_funding(funding_path, rows)
+    rich_entry = BookFill(OrderSide.SELL, D("10") / D("102"), D("10"), D("102"), D("102"))
+    cheap_entry = BookFill(OrderSide.BUY, D("0.1"), D("10"), D("100"), D("100"))
+    position = PaperPosition(
+        position_id="paper-margin-guard", symbol="BTC", rich_venue="bitget",
+        entry_timestamp_ms=entry_time, authorization=None,
+        rich_entry_fill=rich_entry, cheap_entry_fill=cheap_entry,
+        entry_fees_usdt=D("0.002"),
+    )
+    plan = build_exit_plan(
+        position=position, depth_dir=depth,
+        funding_observations_path=funding_path, now_ms=now,
+    )
+    assert plan.rich_leg_mark_to_market_pnl_usdt < D("-1")
+    assert plan.cheap_leg_mark_to_market_pnl_usdt > D("1")
+    assert plan.mark_to_market_pnl_usdt > D("-1")
+    assert plan.per_venue_margin_loss_guard_usdt == D("-1.00")
+    assert plan.should_exit
+    assert "rich_venue_margin_loss_guard" in plan.reason
