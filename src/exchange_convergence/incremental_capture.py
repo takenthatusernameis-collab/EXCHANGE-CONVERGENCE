@@ -168,6 +168,8 @@ async def _recover_mexc_symbol_from_snapshot(
                 "snapshot_version": snapshot.version,
                 "snapshot_received_timestamp_ms": received,
                 "triggering_version": triggering_frame.version,
+                "trigger_begin_version": triggering_frame.begin_version,
+                "trigger_end_version": triggering_frame.version,
                 "raw_payload": payload,
             })
 
