@@ -182,9 +182,10 @@ A green workflow, a successful heartbeat, a large spread, or a shadow ranking is
 - The last fully documented full-universe incremental capture (run 46543970876) failed the final operational gate because of whole-shard MEXC disconnect recovery. The later recovery-grace/final-sample change still needs a fresh passing live artifact and repeated scheduled confirmation.
 - The latest repository status records 153 tests passing before final documentation changes. The current CI run must be used as the authoritative result for the current commit.
 - The current paper runner has a persistent heartbeat and candidate diagnostics, but its own operating guide explicitly says it does not yet execute strategy entries.
+- The 15-minute cron is a trigger cadence, not a guarantee of 15-minute completed cycles: the foreground job contains a 600-second capture, up to 120 seconds of recovery, a further 300-second depth capture and subsequent research/accounting steps. GitHub concurrency serializes runs; actual start gaps and skipped/replaced pending schedules must be measured and disclosed.
 - Historical daily closes are basis proxies, not historical executable books. Forward paired-book evidence is required for execution validation.
 - Forecast, current book, fee, funding, transfer/capital and sequential-leg gates must be verified from actual artifacts. Code presence and unit tests alone do not prove their live inputs are complete.
-- The configured minimum-profit hurdle and the execution module's effective minimum should be reconciled in a dedicated config/code consistency test before activation.
+- The minimum-profit hurdle has now been aligned to 0.01 USDT in configuration, matching the portfolio execution constant. Keep a regression check so these cannot drift again.
 
 ## 6. Completion rule
 
