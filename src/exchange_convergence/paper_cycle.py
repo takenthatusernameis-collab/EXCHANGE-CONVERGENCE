@@ -13,6 +13,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from .decision_engine import decide_cycle
+
 
 INITIAL_CAPITAL_USDT = 10.0
 
@@ -56,16 +58,7 @@ def run_cycle(
     if not input_present:
         blockers = [*blockers, "current paired capture input missing"]
 
-    # Do not infer authorization from a spread ranking or from data availability.
-    authorization_present = summary.get("strategy_entries_enabled") is True
-    paper_entries_authorized = False
-    if authorization_present:
-        # A future strategy runner must supply a separately validated,
-        # cryptographically identified authorization object. This observer
-        # summary does not contain one and therefore cannot authorize entries.
-        blockers = [*blockers, "validated entry authorization object not supplied"]
-
-    state_path = state_dir / "portfolio_state.json"
+     state_path = state_dir / "portfolio_state.json"
     ledger_path = state_dir / "paper_cycle_events.jsonl"
     previous = _read_json(state_path)
     initial_capital = float(previous.get("initial_capital_usdt", INITIAL_CAPITAL_USDT))
@@ -84,25 +77,30 @@ def run_cycle(
                 if isinstance(row, dict) and row.get("cycle_id"):
                     seen_cycle_ids.add(str(row["cycle_id"]))
 
+    decision = decide_cycle(
+        summary=summary,
+        state_dir=state_dir,
+        previous_portfolio=previous,
+    )
+    blockers = list(dict.fromkeys([*blockers, *decision["activation_blockers"]]))
     cycle = {
         "event": "paper_simulation_cycle",
         "cycle_id": cycle_id,
         "timestamp_utc": timestamp,
         "run_id": str(run_id),
         "run_attempt": str(run_attempt),
-        "mode": "live_observation_and_portfolio_heartbeat",
+        "mode": "unified_evidence_driven_portfolio_decision",
+        "portfolio_decision": decision,
         "capture_summary_present": bool(summary),
         "capture_input_present": input_present,
         "quality_pass_observations": int(counts.get("quality_pass_observations", 0) or 0),
         "unique_assets_observed": int(summary.get("unique_assets_with_quality_pass", 0) or 0),
         "diagnostic_candidate_count": len(candidates),
         "diagnostic_candidates": candidates[:20],
-        "paper_entry_authorized": paper_entries_authorized,
+        "paper_entry_authorized": decision["entry_authorized"],
         "paper_positions_opened_this_cycle": 0,
-        "reason": (
-            "no validated convergence forecast, executable paired-fill model, "
-            "and authorization object supplied to the action runner"
-        ),
+        "decision": decision["decision"],
+        "reason": decision["reason"],
         "activation_blockers": list(dict.fromkeys(str(item) for item in blockers)),
     }
     if cycle_id not in seen_cycle_ids:
@@ -120,8 +118,9 @@ def run_cycle(
         "max_drawdown_pct": max_drawdown,
         "open_positions_count": int(previous.get("open_positions_count", 0) or 0),
         "strategy_entries_enabled": False,
-        "paper_entry_authorized": False,
-        "accounting_status": "heartbeat_only_no_authorized_fills",
+        "paper_entry_authorized": decision["entry_authorized"],
+        "last_decision": decision["decision"],
+        "accounting_status": "decision_engine_active_entries_blocked_by_evidence_gates",
         "activation_blockers": cycle["activation_blockers"],
     }
     state_path.write_text(json.dumps(portfolio, indent=2, sort_keys=True) + "\n", encoding="utf-8")
