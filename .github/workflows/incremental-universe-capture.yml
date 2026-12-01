@@ -219,6 +219,7 @@ jobs:
           cp paper-state/walk_forward_forecast.json convergence-research-output/
 
       - name: Persist full-universe research evidence
+        id: research-persist
         if: always()
         env:
           GH_TOKEN: ${{ github.token }}
@@ -253,6 +254,28 @@ jobs:
             git commit -m "Persist unified market research cycle ${GITHUB_RUN_ID}"
             git push origin research-state
           fi
+
+      - name: Refresh candidate books and revalidate the final signal
+        timeout-minutes: 3
+        id: candidate-refresh
+        if: always() && steps.final-depth.outcome == 'success'
+        continue-on-error: true
+        run: |
+          python -m exchange_convergence.candidate_book_refresh \
+            --forecast-report paper-state/walk_forward_forecast.json \
+            --depth-dir final-depth-capture-output \
+            --output-dir candidate-book-refresh-output
+          python -m exchange_convergence.research_background \
+            --append-file candidate-book-refresh-output/research_observations.jsonl \
+            --state-dir paper-state
+          python -m exchange_convergence.forecast_validation \
+            --input paper-state/research_observations.jsonl \
+            --historical-input research-state/daily_basis_observations.jsonl \
+            --output paper-state/walk_forward_forecast.json \
+            --horizon-hours 24
+          python -m exchange_convergence.execution_research \
+            --capture-dir final-depth-capture-output \
+            --output execution-cost-report.json
 
       - name: Run the unified evidence-driven portfolio decision engine
         if: always()

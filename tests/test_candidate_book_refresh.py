@@ -1,0 +1,90 @@
+import csv
+import json
+from decimal import Decimal
+from pathlib import Path
+from types import SimpleNamespace
+
+from exchange_convergence.candidate_book_refresh import refresh_candidate_books
+from exchange_convergence.models import BookLevel, Exchange, OrderBook
+
+
+def _book(exchange, symbol, stamp, received, bid, ask):
+    return OrderBook(
+        exchange=exchange,
+        symbol=symbol,
+        exchange_timestamp_ms=stamp,
+        received_timestamp_ms=received,
+        bids=(BookLevel(Decimal(str(bid)), Decimal("10")),),
+        asks=(BookLevel(Decimal(str(ask)), Decimal("10")),),
+    )
+
+
+class _Adapter:
+    def __init__(self, symbol, book):
+        self.symbol = symbol
+        self.book = book
+
+    def contracts(self):
+        return (SimpleNamespace(symbol=self.symbol, base_asset="BTC"),)
+
+    def depth(self, spec):
+        assert spec.symbol == self.symbol
+        return self.book, {}
+
+
+def _fixtures(tmp_path, bitget_book, mexc_book):
+    depth_dir = tmp_path / "depth"
+    output_dir = tmp_path / "refresh"
+    depth_dir.mkdir()
+    with (depth_dir / "common_universe.csv").open("w", newline="", encoding="utf-8") as handle:
+        writer = csv.DictWriter(handle, fieldnames=["base_asset", "bitget_symbol", "mexc_symbol"])
+        writer.writeheader()
+        writer.writerow({"base_asset": "BTC", "bitget_symbol": "BTCUSDT", "mexc_symbol": "BTC_USDT"})
+    (depth_dir / "depth_snapshots.jsonl").write_text("", encoding="utf-8")
+    (depth_dir / "summary.json").write_text("{}", encoding="utf-8")
+    forecast = tmp_path / "forecast.json"
+    forecast.write_text(json.dumps({"candidate_forecasts": {"BTC": {}}}), encoding="utf-8")
+    now = 1_700_000_000_100
+    clocks = {
+        "bitget": SimpleNamespace(offset_ms=0, round_trip_ms=10, uncertainty_ms=5, to_local_time_ms=lambda x: x),
+        "mexc": SimpleNamespace(offset_ms=0, round_trip_ms=12, uncertainty_ms=6, to_local_time_ms=lambda x: x),
+    }
+    result = refresh_candidate_books(
+        forecast_report=forecast,
+        depth_dir=depth_dir,
+        output_dir=output_dir,
+        bitget_adapter=_Adapter("BTCUSDT", bitget_book),
+        mexc_adapter=_Adapter("BTC_USDT", mexc_book),
+        clock_calibrations=clocks,
+        now_ms=now,
+    )
+    return result, depth_dir, output_dir
+
+
+def test_candidate_refresh_appends_fresh_books_and_research_feature(tmp_path: Path):
+    now = 1_700_000_000_100
+    bitget_book = _book(Exchange.BITGET, "BTCUSDT", now - 50, now - 20, "101", "101.02")
+    mexc_book = _book(Exchange.MEXC, "BTC_USDT", now - 60, now - 10, "100", "100.02")
+    result, depth_dir, output_dir = _fixtures(tmp_path, bitget_book, mexc_book)
+
+    research = json.loads((output_dir / "research_observations.jsonl").read_text(encoding="utf-8"))
+    snapshots = [json.loads(line) for line in (depth_dir / "depth_snapshots.jsonl").read_text(encoding="utf-8").splitlines()]
+    summary = json.loads((depth_dir / "summary.json").read_text(encoding="utf-8"))
+    assert result["refreshed_count"] == 1
+    assert result["quality_pass_count"] == 1
+    assert research["quality_pass"] is True
+    assert research["observed_at_ms"] == now
+    assert len(snapshots) == 2
+    assert {row["exchange"] for row in snapshots} == {"bitget", "mexc"}
+    assert summary["clock_calibrations"]["bitget"]["offset_ms"] == 0
+
+
+def test_candidate_refresh_marks_excessive_source_skew_non_researchable(tmp_path: Path):
+    now = 1_700_000_000_100
+    bitget_book = _book(Exchange.BITGET, "BTCUSDT", now - 100, now - 20, "101", "101.02")
+    mexc_book = _book(Exchange.MEXC, "BTC_USDT", now - 20_000, now - 10, "100", "100.02")
+    result, _, output_dir = _fixtures(tmp_path, bitget_book, mexc_book)
+
+    research = json.loads((output_dir / "research_observations.jsonl").read_text(encoding="utf-8"))
+    assert result["quality_pass_count"] == 0
+    assert research["quality_pass"] is False

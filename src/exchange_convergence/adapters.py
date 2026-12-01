@@ -483,7 +483,6 @@ class BitgetPublicAdapter:
         return parse_bitget_tickers(payload, received, issues)
 
     def depth(self, contract: ContractSpec, *, limit: str = "50") -> tuple[OrderBook, dict[str, Any]]:
-        received = time.time_ns() // 1_000_000
         payload = self.client.get_json(
             "/api/v2/mix/market/merge-depth",
             {
@@ -493,6 +492,7 @@ class BitgetPublicAdapter:
                 "limit": limit,
             },
         )
+        received = time.time_ns() // 1_000_000
         return (
             parse_bitget_depth(payload, symbol=contract.symbol, received_timestamp_ms=received),
             payload,
@@ -566,9 +566,9 @@ class MexcPublicAdapter:
     def depth(
         self, contract: ContractSpec, *, limit: str = "20"
     ) -> tuple[OrderBook, dict[str, Any]]:
-        received = time.time_ns() // 1_000_000
         path = f"/api/v1/contract/depth/{quote(contract.symbol, safe='')}"
         payload = self.client.get_json(path, {"limit": limit})
+        received = time.time_ns() // 1_000_000
         return (
             parse_mexc_depth(
                 payload,

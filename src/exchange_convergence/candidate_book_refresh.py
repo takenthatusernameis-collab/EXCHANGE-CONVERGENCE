@@ -1,0 +1,198 @@
+"""Refresh forecast candidates with paired public REST executable books."""
+from __future__ import annotations
+
+import argparse
+import csv
+import json
+import time
+from concurrent.futures import ThreadPoolExecutor
+from decimal import Decimal
+from pathlib import Path
+from typing import Any
+
+from .adapters import BitgetPublicAdapter, MexcPublicAdapter
+from .models import Exchange, OrderBook
+from .stream_capture import measure_clock_calibration
+
+MAX_BOOK_AGE_MS = 15_000
+MAX_SOURCE_SKEW_MS = 10_000
+
+
+def _write_snapshot(handle, book: OrderBook) -> None:
+    handle.write(json.dumps({
+        "exchange": book.exchange.value,
+        "symbol": book.symbol,
+        "exchange_timestamp_ms": book.exchange_timestamp_ms,
+        "received_timestamp_ms": book.received_timestamp_ms,
+        "bids": [
+            [str(level.price), str(level.quantity_base), str(level.quantity_base)]
+            for level in book.bids
+        ],
+        "asks": [
+            [str(level.price), str(level.quantity_base), str(level.quantity_base)]
+            for level in book.asks
+        ],
+        "source": "candidate_scoped_public_rest_refresh",
+    }, sort_keys=True, separators=(",", ":")) + "\n")
+
+
+def refresh_candidate_books(
+    *,
+    forecast_report: Path,
+    depth_dir: Path,
+    output_dir: Path,
+    bitget_adapter: Any | None = None,
+    mexc_adapter: Any | None = None,
+    clock_calibrations: dict[str, Any] | None = None,
+    now_ms: int | None = None,
+) -> dict[str, Any]:
+    report = json.loads(forecast_report.read_text(encoding="utf-8"))
+    candidates = report.get("candidate_forecasts", {})
+    if not isinstance(candidates, dict):
+        raise ValueError("candidate forecast map is malformed")
+
+    common_by_asset: dict[str, dict[str, str]] = {}
+    with (depth_dir / "common_universe.csv").open(encoding="utf-8", newline="") as handle:
+        for row in csv.DictReader(handle):
+            common_by_asset[str(row["base_asset"]).upper()] = row
+
+    bitget = bitget_adapter or BitgetPublicAdapter()
+    mexc = mexc_adapter or MexcPublicAdapter()
+    bitget_specs = {item.symbol: item for item in bitget.contracts()}
+    mexc_specs = {item.symbol: item for item in mexc.contracts()}
+    clocks = clock_calibrations or {
+        "bitget": measure_clock_calibration(bitget, Exchange.BITGET, sample_count=3),
+        "mexc": measure_clock_calibration(mexc, Exchange.MEXC, sample_count=3),
+    }
+
+    output_dir.mkdir(parents=True, exist_ok=True)
+    research_path = output_dir / "research_observations.jsonl"
+    snapshot_path = depth_dir / "depth_snapshots.jsonl"
+    diagnostics: list[dict[str, Any]] = []
+    research_rows: list[dict[str, Any]] = []
+    refreshed = 0
+
+    with snapshot_path.open("a", encoding="utf-8") as snapshots:
+        for asset in sorted(str(key).upper() for key in candidates):
+            pair = common_by_asset.get(asset)
+            if pair is None:
+                diagnostics.append({"base_asset": asset, "status": "blocked", "reason": "candidate_missing_from_common_universe"})
+                continue
+            bitget_symbol = pair["bitget_symbol"]
+            mexc_symbol = pair["mexc_symbol"]
+            bitget_spec = bitget_specs.get(bitget_symbol)
+            mexc_spec = mexc_specs.get(mexc_symbol)
+            if bitget_spec is None or mexc_spec is None:
+                diagnostics.append({"base_asset": asset, "status": "blocked", "reason": "candidate_contract_metadata_missing"})
+                continue
+            try:
+                with ThreadPoolExecutor(max_workers=2) as pool:
+                    bitget_future = pool.submit(bitget.depth, bitget_spec)
+                    mexc_future = pool.submit(mexc.depth, mexc_spec)
+                    bitget_book, _ = bitget_future.result()
+                    mexc_book, _ = mexc_future.result()
+                observed_at_ms = now_ms or time.time_ns() // 1_000_000
+                bitget_event_ms = clocks["bitget"].to_local_time_ms(bitget_book.exchange_timestamp_ms)
+                mexc_event_ms = clocks["mexc"].to_local_time_ms(mexc_book.exchange_timestamp_ms)
+                bitget_age_ms = observed_at_ms - bitget_event_ms
+                mexc_age_ms = observed_at_ms - mexc_event_ms
+                source_skew_ms = abs(bitget_event_ms - mexc_event_ms)
+                receive_skew_ms = abs(bitget_book.received_timestamp_ms - mexc_book.received_timestamp_ms)
+                bitget_mid = bitget_book.mid_price
+                mexc_mid = mexc_book.mid_price
+                spread = Decimal("100") * (bitget_mid / mexc_mid).ln()
+                quality_pass = (
+                    0 <= bitget_age_ms <= MAX_BOOK_AGE_MS
+                    and 0 <= mexc_age_ms <= MAX_BOOK_AGE_MS
+                    and source_skew_ms <= MAX_SOURCE_SKEW_MS
+                    and receive_skew_ms <= MAX_SOURCE_SKEW_MS
+                )
+                _write_snapshot(snapshots, bitget_book)
+                _write_snapshot(snapshots, mexc_book)
+                research_rows.append({
+                    "source_type": "candidate_scoped_public_rest_refresh",
+                    "base_asset": asset,
+                    "observed_at_ms": observed_at_ms,
+                    "bitget_symbol": bitget_symbol,
+                    "mexc_symbol": mexc_symbol,
+                    "bitget_mid": str(bitget_mid),
+                    "mexc_mid": str(mexc_mid),
+                    "signed_spread_100_ln": str(spread),
+                    "bitget_book_age_ms": bitget_age_ms,
+                    "mexc_book_age_ms": mexc_age_ms,
+                    "source_timestamp_skew_ms": source_skew_ms,
+                    "quality_pass": quality_pass,
+                    "bitget_receive_timestamp_ms": bitget_book.received_timestamp_ms,
+                    "mexc_receive_timestamp_ms": mexc_book.received_timestamp_ms,
+                })
+                refreshed += 1
+                diagnostics.append({
+                    "base_asset": asset,
+                    "status": "refreshed" if quality_pass else "blocked",
+                    "bitget_book_age_ms": bitget_age_ms,
+                    "mexc_book_age_ms": mexc_age_ms,
+                    "source_timestamp_skew_ms": source_skew_ms,
+                    "receive_timestamp_skew_ms": receive_skew_ms,
+                    "quality_pass": quality_pass,
+                })
+            except Exception as exc:
+                diagnostics.append({
+                    "base_asset": asset,
+                    "status": "blocked",
+                    "reason": f"{type(exc).__name__}: {exc}",
+                })
+
+    with research_path.open("w", encoding="utf-8") as handle:
+        for row in research_rows:
+            handle.write(json.dumps(row, sort_keys=True, separators=(",", ":")) + "\n")
+
+    summary_path = depth_dir / "summary.json"
+    try:
+        summary = json.loads(summary_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        summary = {}
+    summary["clock_calibrations"] = {
+        venue: {
+            "offset_ms": int(clocks[venue].offset_ms),
+            "rtt_ms": int(clocks[venue].round_trip_ms),
+            "uncertainty_ms": int(clocks[venue].uncertainty_ms),
+        }
+        for venue in ("bitget", "mexc")
+    }
+    summary["candidate_scoped_rest_refresh"] = {
+        "candidate_count": len(candidates),
+        "refreshed_count": refreshed,
+        "quality_pass_count": sum(row["quality_pass"] for row in research_rows),
+        "diagnostics": diagnostics,
+        "public_read_only": True,
+    }
+    summary_path.write_text(json.dumps(summary, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+
+    result = {
+        "candidate_count": len(candidates),
+        "refreshed_count": refreshed,
+        "quality_pass_count": sum(row["quality_pass"] for row in research_rows),
+        "diagnostics": diagnostics,
+        "research_observations_path": str(research_path),
+        "paper_trading": False,
+    }
+    (output_dir / "summary.json").write_text(json.dumps(result, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    return result
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--forecast-report", type=Path, required=True)
+    parser.add_argument("--depth-dir", type=Path, required=True)
+    parser.add_argument("--output-dir", type=Path, required=True)
+    args = parser.parse_args(argv)
+    print(json.dumps(refresh_candidate_books(
+        forecast_report=args.forecast_report,
+        depth_dir=args.depth_dir,
+        output_dir=args.output_dir,
+    ), indent=2, sort_keys=True))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
