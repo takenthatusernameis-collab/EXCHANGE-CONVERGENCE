@@ -214,3 +214,31 @@ def test_switch_requires_a_validated_remaining_value_for_current_position(tmp_pa
     assert report["cycle"]["paper_positions_closed_this_cycle"] == 0
     assert report["cycle"]["paper_positions_opened_this_cycle"] == 0
     assert ledger.entries == 0
+
+
+
+def test_cycle_drops_shadow_stage_holdout_blocker_after_forecast_validation(tmp_path):
+    summary = tmp_path / "summary.json"
+    summary.write_text(json.dumps({
+        "input_present": True,
+        "counts": {},
+        "activation_blockers": [
+            "matured non-overlapping 24h training and independent holdout evidence",
+            "multi-day scheduled capture, state persistence and gap-recovery reliability evidence",
+        ],
+    }), encoding="utf-8")
+    forecast = tmp_path / "forecast.json"
+    forecast.write_text(json.dumps({
+        "holdout_validated": True,
+        "candidate_forecasts": {},
+    }), encoding="utf-8")
+
+    report = run_cycle(
+        observation_summary=summary,
+        state_dir=tmp_path / "state",
+        run_id="validated-forecast",
+        forecast_report=forecast,
+    )
+
+    assert "matured non-overlapping 24h training and independent holdout evidence" not in report["cycle"]["activation_blockers"]
+    assert "multi-day scheduled capture, state persistence and gap-recovery reliability evidence" in report["cycle"]["activation_blockers"]

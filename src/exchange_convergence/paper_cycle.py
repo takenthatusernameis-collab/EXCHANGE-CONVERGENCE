@@ -112,6 +112,26 @@ def run_cycle(
     )
 
     forecast_data = _read_json(forecast_report) if forecast_report else {}
+    # The shadow observer runs before the final model/cost/portfolio stages.
+    # Remove its provisional blockers once those later stages have supplied
+    # the corresponding evidence; retain concrete per-candidate failures.
+    if forecast_data.get("holdout_validated") is True:
+        blockers = [
+            item for item in blockers
+            if "matured non-overlapping 24h training and independent holdout evidence"
+            not in str(item)
+        ]
+    if (
+        forecast_data.get("holdout_validated") is True
+        and forecast_data.get("candidate_forecasts")
+        and depth_dir is not None
+        and funding_observations is not None
+    ):
+        blockers = [
+            item for item in blockers
+            if "candidate-specific fresh-book, fee, funding-settlement, paired-fill and emergency-unwind authorization"
+            not in str(item)
+        ]
     execution_diagnostics: list[dict[str, Any]] = []
     opened_this_cycle = 0
     closed_this_cycle = 0
