@@ -93,6 +93,14 @@ def decide_cycle(
     execution_report = _read_json(execution_cost_report_path)
     funding_report = _read_json(funding_summary_path)
     event_report = _read_json(event_study_report_path)
+    funding_complete = (
+        funding_report.get("complete_for_all_pairs") is True
+        and funding_report.get("errors_count", 0) == 0
+    )
+    funding_status = (
+        "complete" if funding_complete
+        else str(funding_report.get("status", "partial" if funding_report else "unknown"))
+    )
     forecast_report = _read_json(forecast_report_path)
     raw_forecasts = forecast_report.get("candidate_forecasts", {})
     forecasts_by_asset = raw_forecasts if isinstance(raw_forecasts, dict) else {}
@@ -161,7 +169,7 @@ def decide_cycle(
             "execution_cost_report_present": bool(execution_report),
             "execution_pairs_fully_evaluated": execution_report.get("fully_evaluated_pairs", 0),
             "funding_summary_present": bool(funding_report),
-            "funding_summary_status": funding_report.get("status", "unknown"),
+            "funding_summary_status": funding_status,
             "event_study_report_present": bool(event_report),
             "walk_forward_forecast_report_present": bool(forecast_report),
             "walk_forward_forecast_status": forecast_report.get("status", "unknown"),
