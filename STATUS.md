@@ -260,3 +260,14 @@ Current performance correction on main:
 - Latest observed CI run before this documentation/schedule commit: test run 46647603082 (run #612) completed successfully on commit 7c1e6ea6. Foreground push-triggered runs 46647461867 (#207) and 46647603016 (#208) were respectively in progress and pending at inspection; they are legacy runs already queued before the push trigger was removed and are not scheduled acceptance evidence.
 - A configuration/code consistency check remains required: `config/research.yaml` declares a zero minimum expected-profit hurdle, while the portfolio execution module declares a 0.01 USDT minimum. Reconcile this explicitly before strategy activation; the effective gate must be positive and identical across configuration, authorization and tests.
 - No strategy thresholds were relaxed, no simulated fills were fabricated, and no exchange account or live-trading capability was changed.
+
+## Clock-calibration and profitability-gate hardening — 2026-12-01
+
+- Fixed the candidate authorization path so missing or malformed Bitget/MEXC clock offsets and uncertainty values block entry instead of silently defaulting to zero.
+- Applied clock-calibration uncertainty conservatively to corrected paired timestamp skew for both entry authorization and paper exit booking. The same explicit calibration parser is used for entry and exit.
+- Added regression coverage for absent/malformed venue calibrations and uncertainty-adjusted timestamp skew.
+- Aligned `config/research.yaml` minimum expected net profit to **0.01 USDT**, matching `portfolio_execution.MINIMUM_NET_PROFIT_USDT`.
+- The first CI attempts after the change exposed three stale `SimpleNamespace` exit-plan fixtures that lacked the newly required uncertainty fields. Updated those fixtures; this was a test-fixture compatibility issue, not a reason to weaken the production gate.
+- Final CI on commit `ef07257`: lint passed and **226 tests passed**. Run [46649439355](https://github.com/takenthatusernameis-collab/EXCHANGE-CONVERGENCE/actions/runs/46649439355) succeeded.
+- The 15-minute cron is now configured, but the full foreground pipeline has at least 600 seconds of observation, up to 120 seconds of recovery and a further 300-second depth capture before research/accounting work. Treat 15 minutes as the scheduled trigger cadence, not a guaranteed completed-cycle cadence. Measure actual start gaps and keep the serialized state writer.
+- Strategy entries remain blocked pending fresh repeated full-universe acceptance and the independent forecast, execution, funding/capital and portfolio-state gates described in `docs/COMPLETION_PLAN.md`.
