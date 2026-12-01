@@ -32,12 +32,15 @@ permissions:
   contents: read
 
 concurrency:
-  group: exchange-convergence-live-paper-action-runner-v3
+  group: exchange-convergence-live-paper-action-runner-v4
   cancel-in-progress: false
 
 jobs:
   live-paper-action-runner:
     name: "🚦 Capture → Evaluate → Paper Ledger → Report"
+    concurrency:
+      group: exchange-convergence-state-writer-v4
+      cancel-in-progress: false
     permissions:
       contents: write
     runs-on: ubuntu-latest
@@ -61,13 +64,18 @@ jobs:
           mkdir -p paper-state research-state
           if git ls-remote --exit-code origin refs/heads/paper-state >/dev/null 2>&1; then
             git fetch origin paper-state:refs/remotes/origin/paper-state
+            git rev-parse refs/remotes/origin/paper-state > paper-state/.base_sha
             git archive origin/paper-state | tar -x -C paper-state
           else
+            printf 'NONE\n' > paper-state/.base_sha
             echo "No paper-state branch exists yet; initialize the 10.00 USDT paper account."
           fi
           if git ls-remote --exit-code origin refs/heads/research-state >/dev/null 2>&1; then
             git fetch origin research-state:refs/remotes/origin/research-state
+            git rev-parse refs/remotes/origin/research-state > research-state/.base_sha
             git archive origin/research-state | tar -x -C research-state
+          else
+            printf 'NONE\n' > research-state/.base_sha
           fi
 
       - name: Capture the full shared Bitget–MEXC perpetual universe
@@ -227,6 +235,17 @@ jobs:
             git checkout --orphan research-state
             git rm -rf . >/dev/null 2>&1 || true
           fi
+          base_sha="$(cat "${GITHUB_WORKSPACE}/research-state/.base_sha" 2>/dev/null || echo NONE)"
+          if git show-ref --verify --quiet refs/heads/research-state; then
+            current_sha="$(git rev-parse refs/heads/research-state)"
+            if [[ "$base_sha" != "$current_sha" ]]; then
+              echo "Concurrent research-state update detected (base=$base_sha current=$current_sha); refusing stale overwrite."
+              exit 1
+            fi
+          elif [[ "$base_sha" != "NONE" ]]; then
+            echo "research-state branch disappeared after restore (base=$base_sha); refusing stale overwrite."
+            exit 1
+          fi
           cp "${GITHUB_WORKSPACE}/research-state/funding_observations.jsonl" .
           for file in latest_execution_cost_report.json latest_depth_capture_summary.json latest_funding_summary.json latest_paired_depth_observations.jsonl latest_walk_forward_forecast.json daily_basis_observations.jsonl daily_basis_capture_state.json daily_basis_capture_summary.json; do
             if [[ -f "${GITHUB_WORKSPACE}/research-state/$file" ]]; then cp "${GITHUB_WORKSPACE}/research-state/$file" .; fi
@@ -301,6 +320,17 @@ jobs:
           else
             git checkout --orphan paper-state
             git rm -rf . >/dev/null 2>&1 || true
+          fi
+          base_sha="$(cat "${GITHUB_WORKSPACE}/paper-state/.base_sha" 2>/dev/null || echo NONE)"
+          if git show-ref --verify --quiet refs/heads/paper-state; then
+            current_sha="$(git rev-parse refs/heads/paper-state)"
+            if [[ "$base_sha" != "$current_sha" ]]; then
+              echo "Concurrent paper-state update detected (base=$base_sha current=$current_sha); refusing stale overwrite."
+              exit 1
+            fi
+          elif [[ "$base_sha" != "NONE" ]]; then
+            echo "paper-state branch disappeared after restore (base=$base_sha); refusing stale overwrite."
+            exit 1
           fi
           cp "${GITHUB_WORKSPACE}/paper-state/portfolio_state.json" .
           cp "${GITHUB_WORKSPACE}/paper-state/paper_cycle_events.jsonl" .
