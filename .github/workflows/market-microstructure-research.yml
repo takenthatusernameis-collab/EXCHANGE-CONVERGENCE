@@ -54,6 +54,15 @@ jobs:
             --max-quote-age-ms 120000 \
             --max-source-skew-ms 60000
 
+      - name: Validate incremental book sequencing and gap recovery on BTC canary
+        continue-on-error: true
+        run: |
+          python -m exchange_convergence.incremental_depth_canary \
+            --output-dir incremental-depth-canary-output \
+            --duration-seconds 60 \
+            --bitget-symbol BTCUSDT \
+            --mexc-symbol BTC_USDT
+
       - name: Capture public Bitget and MEXC funding history
         run: |
           python -m exchange_convergence.funding_capture \
@@ -109,6 +118,7 @@ jobs:
           path: |
             depth-capture-output/
             funding-capture-output/
+            incremental-depth-canary-output/
             execution-cost-report.json
             research-state/
           if-no-files-found: warn
