@@ -173,6 +173,10 @@ def test_candidate_authorization_joins_forecast_books_funding_and_all_costs(tmp_
     assert authorization.frictions.capital_lockup_cost_usdt > 0
     assert authorization.frictions.legging_risk_reserve_usdt > 0
     assert diagnostic["sequential_execution_stress"]["entry_replay_complete"] is True
+    assert diagnostic["requested_target_notional_per_leg_usdt"] == "10"
+    assert diagnostic["target_notional_per_leg_usdt"] <= "9.99"
+    assert diagnostic["balance_limited_sizing"] is True
+    assert diagnostic["venue_balances_usdt"] == {"bitget": "5", "mexc": "5"}
 
 
 def test_exit_plan_reconciles_funding_and_detects_convergence_target(tmp_path):
