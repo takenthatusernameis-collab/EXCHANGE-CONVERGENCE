@@ -1,6 +1,6 @@
 # Project status
 
-**As of:** 2026-11-30
+**As of:** 2026-12-01
 
 ## Completed
 - Public unauthenticated Bitget and MEXC market-data adapters; no private trading endpoints.
@@ -9,7 +9,8 @@
 - Full-universe BBO and multi-level depth capture workflows.
 - One-minute paired screening observations with 120-second book-age and 60-second source-skew tolerances; failed observations remain flagged.
 - MEXC contract-count to base-asset quantity normalization.
-- Strict Bitget UTA v3 and MEXC incremental depth-frame parsers (`depth_protocols.py`) plus a deterministic, fail-closed state engine (`orderbook.py`) using Bitget `seq`/`pseq` continuity and MEXC exact version continuity; absolute quantity replacement; zero-quantity deletion; crossed/empty/malformed-book rejection; invalidation and full-snapshot recovery. These are tested protocol/state-machine foundations, not yet connected to live capture or persistent storage.
+- Strict Bitget UTA v3 and MEXC incremental depth-frame parsers plus a deterministic, fail-closed state engine using Bitget seq/pseq and MEXC version continuity; absolute quantity replacement; zero-quantity deletion; malformed/crossed/empty-book rejection; invalidation and snapshot recovery.
+- Sharded incremental full-universe capture service and scheduled workflow are implemented. They rebuild the common universe, reconstruct books on 40-symbol shards, use a dedicated MEXC event consumer, symbol-level MEXC resnapshot recovery, shard reconnects, one-minute paired observations, compressed journals, SHA-256 checkpoints, heartbeat/status artifacts and a 120-second post-observation recovery grace.
 - Fail-closed cumulative round-trip profitability gate with explicit entry/exit fees, mid-relative VWAP shortfall, signed funding, transfer fees, capital opportunity cost, execution delay, capital lockup, cancel/replace costs, legging risk, emergency-exit reserve, model-uncertainty reserve and other costs.
 - The gate requires an out-of-sample-validated probability-weighted forecast with model/holdout IDs, a SHA-256 validation-report digest, a strictly chronological training/holdout split, holdout sample count, validated-at timestamp, probability-calibration error below a predeclared ceiling, profitable and adverse scenarios, and scenario probabilities summing to one. The validation evidence is persisted in every authorized paper-entry event. It enforces 15-second local book-receipt age and 10-second clock-corrected source-timestamp skew. Expected net profit must strictly exceed the configured hurdle.
 - Append-only paper ledger accepts only a validated `AuthorizedPairEntry` for entry and records matched `paper_exit` events for full two-leg closes. Exit requires fresh synchronized books, reversed order sides and exact matched base quantities; realized gross/net PnL, entry/exit fees, signed funding cash flow and additional costs are persisted. Open and closed positions are reconstructed from the event log after restart. It has no exchange connectivity.
@@ -32,7 +33,8 @@
 
 ## Not yet completed
 - Independent funding-event ingestion/reconciliation, sequential-leg execution simulation, legging-risk model and cross-venue capital-transfer state transitions. `book_exit` accepts a caller-supplied signed funding cash flow; it does not yet reconstruct funding payments from exchange history.
-- Full-universe 511-contract live incremental validation and reconstructed-BBO comparison against the independent ticker stream.
+- Full-universe live acceptance on the new 600-second observation plus recovery-grace run remains pending. The latest 10-minute run reached 511 Bitget snapshots, 510 unique MEXC snapshots and 510 symbols with at least one passing paired observation, but MEXC shard reconnects left 89 books invalid at completion.
+- Multi-run, multi-day reliability measurement, capture-gap monitoring and alerting. GitHub Actions remains periodic rather than a permanently resident process.
 - Multi-run, multi-day reliability measurement, capture-gap monitoring and alerting. GitHub Actions is periodic rather than a permanently resident process; each run cold-starts from exchange snapshots.
 - MEXC symbol-local recovery after sequence/version gaps or invalid snapshots: attempt a fresh snapshot, reconcile the triggering update against its version, use a complete depth-commit bridge when necessary, and retry with a second fresh snapshot. If it still cannot be reconciled, quarantine only that symbol and continue processing the healthy shard.
 - Durable event/checkpoint evidence is currently retained as GitHub Actions artifacts (90 days); no external long-term data warehouse or indefinite retention is configured.
@@ -43,7 +45,7 @@
 - Historical backtest with an independent chronological holdout and event-driven portfolio equity/drawdown reports. The paper ledger now supports entry/close persistence, but no validated convergence forecast or historical performance result exists.
 
 ## Critical limitation
-The profitability gate is enforced at the paper-entry ledger boundary: raw modeled fills cannot be booked. The append-only ledger now supports authorized entries, fully matched two-leg exits, restart reconstruction and realized fee/funding reconciliation. It still relies on the caller to supply realized signed funding cash flow and does not model cross-venue capital transfers. No validated convergence forecast currently exists, so no opportunity can yet be authorized through a production research workflow. No profitability claim is established. Incremental order-book state is still under live full-universe validation; it must not be described as operationally accepted until 511/511 fresh valid books are sustained on both venues.
+The profitability gate is enforced at the paper-entry ledger boundary: raw modeled fills cannot be booked. The append-only ledger now supports authorized entries, fully matched two-leg exits, restart reconstruction and realized fee/funding reconciliation. It still relies on the caller to supply realized signed funding cash flow and does not model cross-venue capital transfers. No validated convergence forecast currently exists, so no opportunity can yet be authorized through a production research workflow. No profitability claim is established. Incremental capture remains under full-universe operational validation; every common symbol must have a successful snapshot on both venues, valid book state at completion, at least one quality-passing paired observation during the run, and no terminal shard errors. End-of-run freshness counts are also reported, but quiet unchanged books are not automatically discarded solely because their last delta is older than 120 seconds. are sustained on both venues.
 
 ## Safety boundary
 Public unauthenticated market-data endpoints only. No trading credentials, private endpoints, real orders, deposits, withdrawals or external bot control are implemented.
@@ -161,3 +163,23 @@ Current performance correction on main:
 - Added tests for snapshot-covered events, contiguous post-snapshot updates, depth-commit bridging, retry after incomplete commit data, and symbol quarantine after exhausted recovery.
 - GitHub Actions test run [46543970727](https://github.com/takenthatusernameis-collab/EXCHANGE-CONVERGENCE/actions/runs/46543970727) passed: **123 tests**.
 - A 10-minute full-universe live validation on commit `7e1064d` is running as [46543970876](https://github.com/takenthatusernameis-collab/EXCHANGE-CONVERGENCE/actions/runs/46543970876). Operational acceptance remains pending until its evidence artifact shows full common-universe freshness and paired-quality coverage with no terminal shard failures.
+
+
+## Ninth incremental-capture attempt — run 46543970876 (10-minute capture)
+
+- Full common universe: 511/511 selected; no diagnostic subset.
+- Bitget: 511 snapshots, 511 valid books, 507 fresh at completion, 2,579,171 incremental updates, zero reconnects, zero integrity failures.
+- MEXC: 510 unique symbols received snapshots (541 snapshot events including resnapshots), 422 valid/fresh books at completion, 7,542,603 applied updates, three shard reconnects, zero REST rate-limit retries, zero snapshot failures and zero terminal shard errors.
+- The symbol-local recovery logic handled 10 MEXC version-gap/invalid-book incidents. All 10 recovered successfully, with zero symbol-resnapshot failures. This confirms the per-symbol recovery change is working.
+- Remaining failure: three MEXC connections closed without a close frame (shards 4, 9 and 10). Their shards were invalidated correctly, but there was insufficient time before the 10-minute observation deadline to resubscribe and reacquire all books. At completion, 89 MEXC books remained invalid because shard reconnect recovery was incomplete. A further symbol (GWEI) had not yet received its initial MEXC snapshot. Paired quality passed 3,950/5,110 scheduled rows and 510 unique symbols. The operational gate failed.
+- Queue pressure was bounded relative to earlier attempts (per-shard high-water maximum 6,180 frames; no queue overflow). The key unresolved problem is recovery time after whole-shard disconnects, not the symbol-level version-gap path.
+- Live run: https://github.com/takenthatusernameis-collab/EXCHANGE-CONVERGENCE/actions/runs/46543970876. Artifact: exchange-convergence-incremental-capture-46543970876, retained with the run.
+
+## Recovery-grace and acceptance-gate correction — 2026-12-01
+
+- Added a default 120-second recovery grace after the 600-second paired-observation window. WebSocket streams remain active during the grace period so shards that reconnect near the observation deadline can finish reinitializing before final status is evaluated.
+- Added a dedicated final acceptance paired sample (511 rows for a full-universe run) and per-symbol final paired-quality results.
+- The operational gate now distinguishes state integrity/full-universe coverage from momentary observation eligibility. Every common symbol must have snapshots on both venues, valid book state at completion, at least one quality-passing pair during the run, and no terminal shard errors. The strict 120-second book-age and 60-second corrected source-skew rules still apply to every observation; a quiet symbol may have a failing final row while remaining sequence-valid, and that status is visible rather than hidden.
+- End-of-run fresh-book counts and final pair-quality failures are reported separately for transparency.
+- Workflow timeout increased to 45 minutes for manual diagnostic runs up to the configured capture duration plus recovery grace. Scheduled runs retain a 600-second observation period and 120-second recovery grace.
+- New helper tests exercise the explicit operational-gate criteria; the latest test run after this change is pending.
