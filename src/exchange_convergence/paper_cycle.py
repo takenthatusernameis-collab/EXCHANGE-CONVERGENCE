@@ -16,7 +16,7 @@ from typing import Any
 
 from .decision_engine import decide_cycle
 from .paper import PaperLedger
-from .portfolio_execution import build_candidate_authorization
+from .portfolio_execution import build_candidate_authorization, build_exit_plan
 
 
 INITIAL_CAPITAL_USDT = 10.0
@@ -104,16 +104,19 @@ def run_cycle(
         event_study_report_path=event_study_report,
         forecast_report_path=forecast_report,
     )
+
     forecast_data = _read_json(forecast_report) if forecast_report else {}
     execution_diagnostics: list[dict[str, Any]] = []
     opened_this_cycle = 0
+    closed_this_cycle = 0
+    authorizations: list[tuple[str, Any, dict[str, Any]]] = []
+    cycle_already_processed = cycle_id in seen_cycle_ids
     if (
-        not open_positions
+        not cycle_already_processed
         and depth_dir is not None
         and funding_observations is not None
         and forecast_data.get("holdout_validated") is True
     ):
-        authorizations = []
         for asset, candidate_forecast in forecast_data.get("candidate_forecasts", {}).items():
             try:
                 authorization, diagnostic = build_candidate_authorization(
@@ -126,49 +129,175 @@ def run_cycle(
                     now_ms=int(now.timestamp() * 1000),
                 )
                 execution_diagnostics.append({**diagnostic, "authorization_status": "approved"})
-                authorizations.append((authorization, diagnostic))
+                authorizations.append((str(asset).upper(), authorization, diagnostic))
             except (OSError, ValueError, KeyError, TypeError, ArithmeticError) as exc:
                 execution_diagnostics.append({
                     "base_asset": str(asset).upper(),
                     "authorization_status": "blocked",
                     "reason": f"{type(exc).__name__}: {exc}",
                 })
-        authorizations.sort(
-            key=lambda item: item[0].decision.expected_net_pnl_usdt,
-            reverse=True,
-        )
-        if authorizations:
-            authorization, diagnostic = authorizations[0]
-            asset = str(diagnostic["base_asset"]).upper()
-            position_id = f"{cycle_id}:{asset}"
-            known_position_ids = {
-                position.position_id
-                for position in (*position_ledger.open_positions, *position_ledger.closed_positions)
-            }
-            if position_id not in known_position_ids:
-                position_ledger.book_entry(
-                    position_id=position_id,
-                    symbol=asset,
-                    entry_timestamp_ms=int(now.timestamp() * 1000),
-                    authorization=authorization,
-                )
-                opened_this_cycle = 1
+    authorizations.sort(
+        key=lambda item: item[1].decision.expected_net_pnl_usdt,
+        reverse=True,
+    )
+
+    if cycle_already_processed:
+        decision = {
+            **decision,
+            "decision": "NO_OP",
+            "reason": "cycle identifier already exists in the append-only cycle ledger; replay suppressed",
+            "entry_authorized": False,
+        }
+    elif open_positions:
+        position = open_positions[0]
+        if depth_dir is None or funding_observations is None:
             decision = {
                 **decision,
-                "decision": "ENTER" if opened_this_cycle else "HOLD",
-                "reason": (
-                    "highest expected-net candidate passed chronological forecast, "
-                    "fresh paired books, fee, funding, capital, legging and emergency-unwind gates"
-                    if opened_this_cycle else "this cycle's authorized paper entry was already recorded"
-                ),
-                "entry_authorized": bool(opened_this_cycle),
-                "selected_asset": asset,
-                "selected_expected_net_pnl_usdt": str(authorization.decision.expected_net_pnl_usdt),
-                "activation_blockers": [],
+                "decision": "HOLD",
+                "reason": "open paper position retained; fresh depth or funding evidence unavailable for a safe exit",
+                "activation_blockers": ["fresh paired exit books and reconciled funding evidence are required"],
             }
-            blockers = []
+        else:
+            try:
+                exit_plan = build_exit_plan(
+                    position=position,
+                    depth_dir=depth_dir,
+                    funding_observations_path=funding_observations,
+                    now_ms=int(now.timestamp() * 1000),
+                )
+                same_asset = next((item for item in authorizations if item[0] == position.symbol.upper()), None)
+                if same_asset:
+                    current_hold_value = (
+                        same_asset[1].decision.expected_net_pnl_usdt
+                        + same_asset[1].frictions.entry_fees_usdt
+                        + same_asset[1].frictions.entry_slippage_usdt
+                    )
+                else:
+                    current_hold_value = exit_plan.mark_to_market_pnl_usdt
+                alternatives = [item for item in authorizations if item[0] != position.symbol.upper()]
+                best_alternative = alternatives[0] if alternatives else None
+                should_switch = bool(
+                    best_alternative
+                    and best_alternative[1].decision.expected_net_pnl_usdt
+                    - exit_plan.switching_cost_usdt
+                    > current_hold_value + Decimal("0.01")
+                )
+                if exit_plan.should_exit or should_switch:
+                    position_ledger.book_exit(
+                        position_id=position.position_id,
+                        exit_timestamp_ms=int(now.timestamp() * 1000),
+                        bitget_book=exit_plan.bitget_book,
+                        mexc_book=exit_plan.mexc_book,
+                        bitget_clock_offset_ms=exit_plan.bitget_clock_offset_ms,
+                        mexc_clock_offset_ms=exit_plan.mexc_clock_offset_ms,
+                        rich_exit=exit_plan.rich_exit,
+                        cheap_exit=exit_plan.cheap_exit,
+                        now_ms=int(now.timestamp() * 1000),
+                        funding_cash_flow_usdt=exit_plan.funding_cash_flow_usdt,
+                        additional_costs_usdt=exit_plan.additional_costs_usdt,
+                    )
+                    closed_this_cycle = 1
+                    if best_alternative and (should_switch or exit_plan.should_exit):
+                        asset, authorization, diagnostic = best_alternative
+                        position_id = f"{cycle_id}:{asset}"
+                        known_ids = {
+                            p.position_id
+                            for p in (*position_ledger.open_positions, *position_ledger.closed_positions)
+                        }
+                        if position_id not in known_ids:
+                            position_ledger.book_entry(
+                                position_id=position_id,
+                                symbol=asset,
+                                entry_timestamp_ms=int(now.timestamp() * 1000),
+                                authorization=authorization,
+                            )
+                            opened_this_cycle = 1
+                        action = "SWITCH" if should_switch else "EXIT_AND_ROTATE"
+                    else:
+                        action = "EXIT"
+                    decision = {
+                        **decision,
+                        "decision": action,
+                        "reason": (
+                            f"closed {position.symbol}: {exit_plan.reason}; "
+                            f"mark-to-market before close={exit_plan.mark_to_market_pnl_usdt}"
+                        ),
+                        "entry_authorized": bool(opened_this_cycle),
+                        "selected_asset": best_alternative[0] if opened_this_cycle and best_alternative else None,
+                        "activation_blockers": [],
+                    }
+                    blockers = []
+                else:
+                    decision = {
+                        **decision,
+                        "decision": "HOLD",
+                        "reason": (
+                            f"retain {position.symbol}; no exit trigger and no alternative clears "
+                            f"the remaining-value plus switching-cost hurdle"
+                        ),
+                        "entry_authorized": False,
+                        "activation_blockers": [],
+                    }
+            except (OSError, ValueError, KeyError, TypeError, ArithmeticError) as exc:
+                decision = {
+                    **decision,
+                    "decision": "HOLD",
+                    "reason": f"exit management fail-closed: {type(exc).__name__}: {exc}",
+                    "entry_authorized": False,
+                    "activation_blockers": [f"exit management requires reconciled evidence: {exc}"],
+                }
+    elif authorizations:
+        asset, authorization, diagnostic = authorizations[0]
+        position_id = f"{cycle_id}:{asset}"
+        known_ids = {
+            p.position_id
+            for p in (*position_ledger.open_positions, *position_ledger.closed_positions)
+        }
+        if position_id not in known_ids:
+            position_ledger.book_entry(
+                position_id=position_id,
+                symbol=asset,
+                entry_timestamp_ms=int(now.timestamp() * 1000),
+                authorization=authorization,
+            )
+            opened_this_cycle = 1
+        decision = {
+            **decision,
+            "decision": "ENTER" if opened_this_cycle else "NO_OP",
+            "reason": (
+                "highest expected-net candidate passed chronological forecast, "
+                "fresh paired books, fee, funding, capital, sequential-fill and emergency-unwind gates"
+                if opened_this_cycle else "this cycle's deterministic paper position id already exists"
+            ),
+            "entry_authorized": bool(opened_this_cycle),
+            "selected_asset": asset,
+            "selected_expected_net_pnl_usdt": str(authorization.decision.expected_net_pnl_usdt),
+            "activation_blockers": [],
+        }
+        blockers = []
+    else:
+        if execution_diagnostics:
+            decision = {
+                **decision,
+                "reason": "no candidate cleared the complete forecast, funding, freshness, sequential-fill and net-profit gates",
+                "activation_blockers": list(dict.fromkeys(
+                    [*decision["activation_blockers"], *[
+                        item.get("reason", "candidate authorization blocked")
+                        for item in execution_diagnostics
+                        if item.get("authorization_status") == "blocked"
+                    ]]
+                )),
+            }
     blockers = list(dict.fromkeys([*blockers, *decision["activation_blockers"]]))
     open_positions = position_ledger.open_positions
+    realized_pnl = float(sum(
+        (closed.realized_net_pnl_usdt for closed in position_ledger.closed_positions),
+        start=Decimal("0"),
+    ))
+    realized_equity = initial_capital + realized_pnl
+    peak_equity = max(peak_equity, realized_equity)
+    drawdown_pct = max(0.0, (peak_equity - realized_equity) / peak_equity * 100) if peak_equity > 0 else 0.0
+    max_drawdown = max(max_drawdown, drawdown_pct)
     cycle = {
         "event": "paper_simulation_cycle",
         "cycle_id": cycle_id,
@@ -185,6 +314,7 @@ def run_cycle(
         "diagnostic_candidates": candidates[:20],
         "paper_entry_authorized": decision["entry_authorized"],
         "paper_positions_opened_this_cycle": opened_this_cycle,
+        "paper_positions_closed_this_cycle": closed_this_cycle,
         "candidate_execution_diagnostics": execution_diagnostics,
         "decision": decision["decision"],
         "reason": decision["reason"],
