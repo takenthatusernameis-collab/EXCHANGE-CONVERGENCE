@@ -19,13 +19,14 @@ class _FakeBitgetClient:
 class _FakeMexcClient:
     def get_json(self, path, params):
         start, end = int(params["start"]) * 1000, int(params["end"]) * 1000
-        times, closes = [], []
+        times, closes, volumes = [], [], []
         stamp = start - (start % 86_400_000)
         while stamp < end:
             times.append(stamp // 1000)
             closes.append(99)
+            volumes.append(1)
             stamp += 86_400_000
-        return {"success": True, "code": 0, "data": {"time": times, "close": closes}}
+        return {"success": True, "code": 0, "data": {"time": times, "close": closes, "vol": volumes}}
 
 
 class _FakeAdapter:
@@ -52,3 +53,33 @@ def test_daily_basis_capture_pairs_only_completed_matching_utc_bars(tmp_path: Pa
     rows = (tmp_path / "state" / "daily_basis_observations.jsonl").read_text().splitlines()
     assert rows
     assert all('"quality_pass":true' in row for row in rows)
+
+
+
+def test_daily_basis_capture_rejects_price_scale_mismatch(tmp_path: Path):
+    universe = tmp_path / "common.csv"
+    with universe.open("w", newline="", encoding="utf-8") as handle:
+        writer = csv.DictWriter(handle, fieldnames=["base_asset", "bitget_symbol", "mexc_symbol"])
+        writer.writeheader()
+        writer.writerow({"base_asset": "BTC", "bitget_symbol": "BTCUSDT", "mexc_symbol": "BTC_USDT"})
+        writer.writerow({"base_asset": "ETH", "bitget_symbol": "ETHUSDT", "mexc_symbol": "ETH_USDT"})
+
+    class ScaleMexcClient(_FakeMexcClient):
+        def get_json(self, path, params):
+            result = super().get_json(path, params)
+            if path.endswith("ETH_USDT"):
+                result["data"]["close"] = [1000 for _ in result["data"]["close"]]
+            return result
+
+    summary = capture_daily_basis(
+        universe_csv=universe,
+        state_dir=tmp_path / "state",
+        lookback_days=120,
+        now_ms=1_700_000_000_000,
+        bitget_adapter=_FakeAdapter(_FakeBitgetClient()),
+        mexc_adapter=_FakeAdapter(ScaleMexcClient()),
+    )
+    rows = (tmp_path / "state" / "daily_basis_observations.jsonl").read_text().splitlines()
+    assert rows
+    assert all('"base_asset":"BTC"' in row for row in rows)
+    assert summary["rejected_price_scale_pairs"] > 0
