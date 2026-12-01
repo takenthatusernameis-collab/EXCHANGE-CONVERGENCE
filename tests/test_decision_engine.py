@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import math
 
 from exchange_convergence.decision_engine import decide_cycle
 
@@ -10,16 +11,27 @@ def test_decision_engine_uses_only_trailing_history_and_never_promotes_descripti
     state.mkdir()
     rows = []
     for index in range(35):
+        spread = index / 10
         rows.append({
             "base_asset": "BTC",
             "observed_at_ms": 1_700_000_000_000 + index * 60_000,
-            "signed_spread_100_ln": str(index / 10),
+            "signed_spread_100_ln": str(spread),
+            "bitget_mid": str(math.exp(spread / 100)),
+            "mexc_mid": "1",
+            "bitget_book_age_ms": 1000,
+            "mexc_book_age_ms": 1200,
+            "source_timestamp_skew_ms": 500,
             "quality_pass": True,
         })
     rows.append({
         "base_asset": "BTC",
         "observed_at_ms": 1_700_000_000_000 + 35 * 60_000,
         "signed_spread_100_ln": "8",
+        "bitget_mid": str(math.exp(8 / 100)),
+        "mexc_mid": "1",
+        "bitget_book_age_ms": 1000,
+        "mexc_book_age_ms": 1200,
+        "source_timestamp_skew_ms": 500,
         "quality_pass": True,
     })
     (state / "research_observations.jsonl").write_text(

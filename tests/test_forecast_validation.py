@@ -1,4 +1,5 @@
 import json
+import math
 
 from exchange_convergence.forecast_validation import _event_samples, build_report
 
@@ -8,6 +9,11 @@ def _row(asset, stamp, spread):
         "base_asset": asset,
         "observed_at_ms": stamp,
         "signed_spread_100_ln": str(spread),
+        "bitget_mid": str(math.exp(float(spread) / 100)),
+        "mexc_mid": "1",
+        "bitget_book_age_ms": 1000,
+        "mexc_book_age_ms": 1200,
+        "source_timestamp_skew_ms": 500,
         "quality_pass": True,
     }
 

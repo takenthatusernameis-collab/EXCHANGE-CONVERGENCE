@@ -1,5 +1,6 @@
 import csv
 import json
+import math
 from decimal import Decimal as D
 
 from exchange_convergence.execution import BookFill
@@ -115,7 +116,11 @@ def test_candidate_authorization_joins_forecast_books_funding_and_all_costs(tmp_
     research_rows = [
         {
             "base_asset": "BTC", "observed_at_ms": now - (40 - index) * 60_000,
-            "signed_spread_100_ln": str(0.05 + index * 0.00001), "bitget_mid": "102", "mexc_mid": "100", "quality_pass": True,
+            "signed_spread_100_ln": str(0.05 + index * 0.00001),
+            "bitget_mid": str(100 * math.exp((0.05 + index * 0.00001) / 100)),
+            "mexc_mid": "100", "bitget_book_age_ms": 1000,
+            "mexc_book_age_ms": 1200, "source_timestamp_skew_ms": 500,
+            "quality_pass": True,
         }
         for index in range(40)
     ]
