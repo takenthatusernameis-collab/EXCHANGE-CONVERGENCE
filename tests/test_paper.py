@@ -382,11 +382,10 @@ def test_closed_pnl_is_reconciled_to_each_venue_balance(tmp_path):
         entry_timestamp_ms=100_000,
         authorization=auth,
     )
-    before = ledger.venue_balances_usdt
     closed = book_exit(ledger, "venue-pnl")
     after = ledger.venue_balances_usdt
     assert closed.venue_allocation_complete is True
     assert closed.bitget_realized_net_pnl_usdt + closed.mexc_realized_net_pnl_usdt == closed.realized_net_pnl_usdt
-    assert after["bitget"] - before["bitget"] == closed.bitget_realized_net_pnl_usdt
-    assert after["mexc"] - before["mexc"] == closed.mexc_realized_net_pnl_usdt
-    assert sum(after.values()) - sum(before.values()) == closed.realized_net_pnl_usdt
+    assert after["bitget"] == D("300") + closed.bitget_realized_net_pnl_usdt
+    assert after["mexc"] == D("300") + closed.mexc_realized_net_pnl_usdt
+    assert sum(after.values()) - D("600") == closed.realized_net_pnl_usdt
