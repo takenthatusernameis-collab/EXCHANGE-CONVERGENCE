@@ -260,20 +260,22 @@ def refresh_candidate_books(
         ),
         "funding_refresh_errors": funding_errors,
         "diagnostics": diagnostics,
-        "funding_refresh_count": len(funding_rows),
-        "funding_refresh_complete": (
-            funding_observations_path is None
-            or (len(funding_rows) == 2 * len(assets) and not funding_errors)
-        ),
-        "funding_refresh_errors": funding_errors,
         "public_read_only": True,
     }
     summary_path.write_text(json.dumps(summary, indent=2, sort_keys=True) + "\n", encoding="utf-8")
 
     result = {
         "candidate_count": len(candidates),
+        "open_position_assets": open_position_assets,
+        "requested_asset_count": len(assets),
         "refreshed_count": refreshed,
         "quality_pass_count": sum(row["quality_pass"] for row in research_rows),
+        "funding_refresh_count": len(funding_rows),
+        "funding_refresh_complete": (
+            funding_observations_path is None
+            or (len(funding_rows) == 2 * len(assets) and not funding_errors)
+        ),
+        "funding_refresh_errors": funding_errors,
         "diagnostics": diagnostics,
         "research_observations_path": str(research_path),
         "paper_trading": False,
