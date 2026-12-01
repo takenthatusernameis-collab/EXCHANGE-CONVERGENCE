@@ -92,7 +92,8 @@ def decide_cycle(
     funding_report = _read_json(funding_summary_path)
     event_report = _read_json(event_study_report_path)
     forecast_report = _read_json(forecast_report_path)
-    forecasts_by_asset = forecast_report.get("candidate_forecasts", {})
+    raw_forecasts = forecast_report.get("candidate_forecasts", {})
+    forecasts_by_asset = raw_forecasts if isinstance(raw_forecasts, dict) else {}
     execution_by_asset = {
         str(row.get("base_asset", "")).upper(): row
         for row in execution_report.get("diagnostic_pairs", [])
