@@ -1,5 +1,5 @@
 {
-  "captured_at_utc": "2026-12-01T04:01:15.429793+00:00",
+  "captured_at_utc": "2026-12-01T04:30:19.582795+00:00",
   "common_universe_count": 511,
   "complete_for_all_pairs": true,
   "counts": {
@@ -7,18 +7,21 @@
     "bitget_historical_records": 50880,
     "mexc_current_records": 511,
     "mexc_historical_records": 50752,
-    "pairs_attempted": 511
+    "pairs_attempted": 511,
+    "pairs_completed": 511
   },
   "current_funding_records_included": true,
   "errors_count": 0,
   "errors_sample": [],
   "funding_observations_path": "funding_observations.jsonl",
   "limitations": [
-    "Funding records are historical observations, not a forecast of future funding.",
-    "Venue sign conventions and settlement timestamps must be reconciled in adapter tests before PnL booking.",
+    "Funding records are historical observations, not certainty about future rates.",
+    "Current rates are applied only when exchange timestamp semantics prove they precede the next settlement.",
+    "Later forecast settlements use historical median rates and a 95th-percentile deviation reserve.",
     "Missing or failed venue-symbol records remain unknown and are never imputed as zero."
   ],
   "paper_entry_authorized": false,
-  "schema_version": 1,
+  "schema_version": 2,
+  "worker_count": 12,
   "zero_funding_assumed": false
 }
