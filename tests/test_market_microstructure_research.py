@@ -128,3 +128,13 @@ def test_execution_research_quarantines_extreme_price_scale_mismatch(tmp_path: P
     report = build_report(tmp_path, tmp_path / "execution.json", now_ms=now)
     assert report["fully_evaluated_pairs"] == 0
     assert report["rejection_reasons"]["contract_identity_or_price_scale_anomaly"] == 1
+
+
+def test_bitget_current_funding_response_schema() -> None:
+    rows = _records({
+        "code": "00000",
+        "data": [
+            {"symbol": "BTCUSDT", "fundingRate": "0.0002", "fundingRateInterval": "8", "nextUpdate": "2000"}
+        ],
+    }, "bitget")
+    assert rows[0]["nextUpdate"] == "2000"
