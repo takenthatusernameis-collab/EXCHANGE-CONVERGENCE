@@ -96,3 +96,38 @@ def test_operational_reliability_is_idempotent_and_fails_closed_without_state_pe
     assert first["ready"] is False
     assert second["ready"] is False
     assert "paper-state persistence" in " ".join(second["blockers"])
+
+
+
+def test_legacy_canary_without_synthetic_self_test_is_not_counted_as_failure(tmp_path):
+    now = datetime(2026, 12, 1, 12, tzinfo=timezone.utc)
+    legacy_stamp = int((now - timedelta(days=1)).timestamp() * 1000)
+    state = tmp_path / "state"
+    state.mkdir()
+    _write(state / "incremental_depth_canary_history.jsonl", [{
+        "cycle_id": "legacy:1",
+        "completed_at_ms": legacy_stamp,
+        "protocol_canary_pass": True,
+    }])
+    summary = tmp_path / "canary.json"
+    summary.write_text(json.dumps({
+        "completed_at_utc_ms": int(now.timestamp() * 1000),
+        "protocol_canary_pass": True,
+        "synthetic_gap_recovery_self_test": {"passed": True},
+        "mexc": {"depth_commit_recovery_events": 1, "updates": 30},
+        "bitget": {"updates": 30},
+    }), encoding="utf-8")
+
+    report = evaluate_operational_reliability(
+        state_dir=state,
+        previous_portfolio={},
+        canary_summary_path=summary,
+        run_id="current",
+        run_attempt="1",
+        now=now,
+    )
+
+    assert report["canary_runs"] == 1
+    assert report["canary_successes"] == 1
+    assert report["canary_success_rate"] == 1.0
+    assert report["canary_days"] == 1
