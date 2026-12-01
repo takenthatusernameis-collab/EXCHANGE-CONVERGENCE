@@ -16,6 +16,7 @@ from typing import Any
 
 from .decision_engine import decide_cycle
 from .paper import PaperLedger
+from .portfolio_execution import build_candidate_authorization
 
 
 INITIAL_CAPITAL_USDT = 10.0
@@ -39,6 +40,8 @@ def run_cycle(
     funding_summary: Path | None = None,
     event_study_report: Path | None = None,
     forecast_report: Path | None = None,
+    depth_dir: Path | None = None,
+    funding_observations: Path | None = None,
     now: datetime | None = None,
 ) -> dict[str, Any]:
     """Persist an idempotent cycle record and a conservative portfolio snapshot."""
@@ -101,7 +104,71 @@ def run_cycle(
         event_study_report_path=event_study_report,
         forecast_report_path=forecast_report,
     )
+    forecast_data = _read_json(forecast_report) if forecast_report else {}
+    execution_diagnostics: list[dict[str, Any]] = []
+    opened_this_cycle = 0
+    if (
+        not open_positions
+        and depth_dir is not None
+        and funding_observations is not None
+        and forecast_data.get("holdout_validated") is True
+    ):
+        authorizations = []
+        for asset, candidate_forecast in forecast_data.get("candidate_forecasts", {}).items():
+            try:
+                authorization, diagnostic = build_candidate_authorization(
+                    asset=str(asset),
+                    candidate_forecast=candidate_forecast,
+                    forecast_report=forecast_data,
+                    depth_dir=depth_dir,
+                    funding_observations_path=funding_observations,
+                    research_observations_path=state_dir / "research_observations.jsonl",
+                    now_ms=int(now.timestamp() * 1000),
+                )
+                execution_diagnostics.append({**diagnostic, "authorization_status": "approved"})
+                authorizations.append((authorization, diagnostic))
+            except (OSError, ValueError, KeyError, TypeError, ArithmeticError) as exc:
+                execution_diagnostics.append({
+                    "base_asset": str(asset).upper(),
+                    "authorization_status": "blocked",
+                    "reason": f"{type(exc).__name__}: {exc}",
+                })
+        authorizations.sort(
+            key=lambda item: item[0].decision.expected_net_pnl_usdt,
+            reverse=True,
+        )
+        if authorizations:
+            authorization, diagnostic = authorizations[0]
+            asset = str(diagnostic["base_asset"]).upper()
+            position_id = f"{cycle_id}:{asset}"
+            known_position_ids = {
+                position.position_id
+                for position in (*position_ledger.open_positions, *position_ledger.closed_positions)
+            }
+            if position_id not in known_position_ids:
+                position_ledger.book_entry(
+                    position_id=position_id,
+                    symbol=asset,
+                    entry_timestamp_ms=int(now.timestamp() * 1000),
+                    authorization=authorization,
+                )
+                opened_this_cycle = 1
+            decision = {
+                **decision,
+                "decision": "ENTER" if opened_this_cycle else "HOLD",
+                "reason": (
+                    "highest expected-net candidate passed chronological forecast, "
+                    "fresh paired books, fee, funding, capital, legging and emergency-unwind gates"
+                    if opened_this_cycle else "this cycle's authorized paper entry was already recorded"
+                ),
+                "entry_authorized": bool(opened_this_cycle),
+                "selected_asset": asset,
+                "selected_expected_net_pnl_usdt": str(authorization.decision.expected_net_pnl_usdt),
+                "activation_blockers": [],
+            }
+            blockers = []
     blockers = list(dict.fromkeys([*blockers, *decision["activation_blockers"]]))
+    open_positions = position_ledger.open_positions
     cycle = {
         "event": "paper_simulation_cycle",
         "cycle_id": cycle_id,
@@ -117,7 +184,8 @@ def run_cycle(
         "diagnostic_candidate_count": len(candidates),
         "diagnostic_candidates": candidates[:20],
         "paper_entry_authorized": decision["entry_authorized"],
-        "paper_positions_opened_this_cycle": 0,
+        "paper_positions_opened_this_cycle": opened_this_cycle,
+        "candidate_execution_diagnostics": execution_diagnostics,
         "decision": decision["decision"],
         "reason": decision["reason"],
         "activation_blockers": list(dict.fromkeys(str(item) for item in blockers)),
@@ -143,7 +211,7 @@ def run_cycle(
             {"position_id": p.position_id, "symbol": p.symbol, "rich_venue": p.rich_venue, "entry_timestamp_ms": p.entry_timestamp_ms}
             for p in open_positions
         ],
-        "strategy_entries_enabled": False,
+        "strategy_entries_enabled": bool(open_positions),
         "paper_entry_authorized": decision["entry_authorized"],
         "last_decision": decision["decision"],
         "accounting_status": "append_only_position_ledger_reconciled_entries_blocked_until_all_gates_pass",
@@ -167,6 +235,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--funding-summary", type=Path)
     parser.add_argument("--event-study-report", type=Path)
     parser.add_argument("--forecast-report", type=Path)
+    parser.add_argument("--depth-dir", type=Path)
+    parser.add_argument("--funding-observations", type=Path)
     args = parser.parse_args(argv)
     print(json.dumps(run_cycle(
         observation_summary=args.observation_summary,
@@ -177,6 +247,8 @@ def main(argv: list[str] | None = None) -> int:
         funding_summary=args.funding_summary,
         event_study_report=args.event_study_report,
         forecast_report=args.forecast_report,
+        depth_dir=args.depth_dir,
+        funding_observations=args.funding_observations,
     ), indent=2))
     return 0
 
