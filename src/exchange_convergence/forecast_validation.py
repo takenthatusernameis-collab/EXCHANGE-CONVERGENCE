@@ -154,6 +154,18 @@ def _block_bound(rates: list[float], upper: bool = False) -> float:
     return max(0.0, min(1.0, center + error if upper else center - error))
 
 
+def _block_delta(samples: list[dict[str, Any]], outcome: str) -> float | None:
+    means = [
+        statistics.mean(
+            row["spread_contraction_pct_points"]
+            for row in group if row["outcome"] == outcome
+        )
+        for group in _block_groups(samples).values()
+        if any(row["outcome"] == outcome for row in group)
+    ]
+    return statistics.mean(means) if means else None
+
+
 def build_report(
     source: Path,
     output: Path,
@@ -242,15 +254,9 @@ def build_report(
             "adverse_probability_conditional_on_failure": _block_bound(
                 adverse_conditional_rates, upper=True
             ) if adverse_conditional_rates else 1.0,
-            "mean_convergence_delta": statistics.mean(
-                x["spread_contraction_pct_points"] for x in group if x["outcome"] == "converged"
-            ) if any(x["outcome"] == "converged" for x in group) else None,
-            "mean_adverse_delta": statistics.mean(
-                x["spread_contraction_pct_points"] for x in group if x["outcome"] == "adverse"
-            ) if any(x["outcome"] == "adverse" for x in group) else None,
-            "mean_other_delta": statistics.mean(
-                x["spread_contraction_pct_points"] for x in group if x["outcome"] == "other"
-            ) if any(x["outcome"] == "other" for x in group) else None,
+            "mean_convergence_delta": _block_delta(group, "converged"),
+            "mean_adverse_delta": _block_delta(group, "adverse"),
+            "mean_other_delta": _block_delta(group, "other"),
             "training_count": len(group),
             "holdout_count": len(holdout_by[bucket]),
             "training_block_count": train_block_counts[bucket],
