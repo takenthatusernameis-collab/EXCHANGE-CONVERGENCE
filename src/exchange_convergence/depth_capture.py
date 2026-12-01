@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import base64
 import csv
 import json
 import statistics
@@ -15,12 +16,13 @@ from typing import Any
 from websockets.asyncio.client import connect
 
 from .adapters import BitgetPublicAdapter, MexcPublicAdapter, PublicApiError
+from .depth_protocols import parse_mexc_depth_full_protobuf
 from .models import Exchange, QuantityUnit, as_decimal
 from .stream_capture import ClockCalibration, measure_clock_calibration
 from .universe import CommonContract, UniverseBuild, build_common_universe
 
 BITGET_WS_URL = "wss://ws.bitget.com/v2/ws/public"
-MEXC_WS_URL = "wss://contract.mexc.com/edge"
+MEXC_WS_URL = "wss://contract.mexc.com/edge?Trans-Protocol=Protobuf"
 MEXC_MAX_SUBSCRIPTIONS_PER_CONNECTION = 100
 
 
@@ -118,6 +120,26 @@ def parse_mexc_depth_full(
     received_timestamp_ms: int,
     pair_by_symbol: dict[str, CommonContract],
 ) -> tuple[str, str, DepthSnapshot | None, dict[str, Any]]:
+    if isinstance(message, bytes) and not message.lstrip().startswith(b"{"):
+        frame = parse_mexc_depth_full_protobuf(
+            message,
+            expected_symbol=None,
+            received_timestamp_ms=received_timestamp_ms,
+        )
+        pair = pair_by_symbol.get(frame.symbol)
+        if pair is None:
+            return "unselected", frame.symbol, None, {"protobuf": True}
+        snapshot = DepthSnapshot(
+            Exchange.MEXC,
+            frame.symbol,
+            _levels([list(level) for level in frame.bids], pair, Exchange.MEXC),
+            _levels([list(level) for level in frame.asks], pair, Exchange.MEXC),
+            frame.timestamp_ms,
+            received_timestamp_ms,
+            frame.version,
+            "push.depth.full",
+        )
+        return "depth", frame.symbol, snapshot, {"protobuf": True, "channel": "push.depth.full"}
     text = message.decode("utf-8") if isinstance(message, bytes) else message
     payload = json.loads(text)
     if not isinstance(payload, dict):
@@ -446,10 +468,10 @@ class DepthState:
         book: DepthSnapshot | None,
         error: str | None = None,
     ) -> None:
-        raw_text = (
-            raw_message.decode("utf-8", errors="replace")
+        raw_fields = (
+            {"raw_message_base64": base64.b64encode(raw_message).decode("ascii")}
             if isinstance(raw_message, bytes)
-            else raw_message
+            else {"raw_message": raw_message}
         )
         self.raw.write({
             "exchange": exchange.value,
@@ -457,7 +479,7 @@ class DepthState:
             "symbol": symbol,
             "received_timestamp_ms": received,
             "parse_error": error,
-            "raw_message": raw_text,
+            **raw_fields,
         })
         key = f"{exchange.value}_{event}"
         self.stats[key] = self.stats.get(key, 0) + 1
