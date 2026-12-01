@@ -160,6 +160,7 @@ def run_cycle(
         and depth_dir is not None
         and funding_observations is not None
         and forecast_data.get("holdout_validated") is True
+        and operational_reliability["ready"] is True
     ):
         for asset, candidate_forecast in forecast_data.get("candidate_forecasts", {}).items():
             try:
@@ -354,6 +355,14 @@ def run_cycle(
                     "entry_authorized": False,
                     "activation_blockers": [f"exit management requires reconciled evidence: {exc}"],
                 }
+    elif not open_positions and not operational_reliability["ready"]:
+        decision = {
+            **decision,
+            "decision": "NO_TRADE",
+            "reason": "candidate entry deferred until the rolling multi-day capture, persistence and incremental-protocol reliability gate passes",
+            "entry_authorized": False,
+            "activation_blockers": list(operational_reliability["blockers"]),
+        }
     elif authorizations:
         asset, authorization, diagnostic = authorizations[0]
         position_id = f"{cycle_id}:{asset}"
