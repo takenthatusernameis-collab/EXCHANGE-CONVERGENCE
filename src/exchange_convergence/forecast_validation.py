@@ -166,70 +166,100 @@ def build_report(
     raw_rows = _load_rows(source)
     rows, quality_rejections = screen_research_observations(raw_rows)
     samples, latest_features = _event_samples(rows, horizon_hours * 3_600_000)
-    cutoff = None
-    train, holdout = [], []
-    if samples:
-        origin_times = sorted({item["origin_timestamp_ms"] for item in samples})
-        cutoff = origin_times[min(len(origin_times) - 1, int(len(origin_times) * 0.70))]
-        train = [
-            item for item in samples
-            if item["origin_timestamp_ms"] < cutoff
-            and item["outcome_timestamp_ms"] < cutoff
-        ]
-        holdout = [item for item in samples if item["origin_timestamp_ms"] >= cutoff]
+    horizon_ms = horizon_hours * 3_600_000
+    max_delay_ms = max(300_000, min(3_600_000, int(horizon_ms * 0.05)))
+    independent_samples = []
+    for sample in samples:
+        block_id = _independent_block_id(
+            int(sample["origin_timestamp_ms"]), horizon_ms, max_delay_ms
+        )
+        if block_id is not None:
+            independent_samples.append({**sample, "independent_block_id": block_id})
+    block_ids = sorted({int(x["independent_block_id"]) for x in independent_samples})
+    split_index = int(len(block_ids) * 0.70)
+    training_blocks, holdout_blocks = block_ids[:split_index], block_ids[split_index:]
+    train_set, holdout_set = set(training_blocks), set(holdout_blocks)
+    train = [x for x in independent_samples if x["independent_block_id"] in train_set]
+    holdout = [x for x in independent_samples if x["independent_block_id"] in holdout_set]
+    cutoff = min((x["origin_timestamp_ms"] for x in holdout), default=None)
 
     train_by = {bucket: [x for x in train if x["z_bucket"] == bucket] for bucket in BUCKETS}
     holdout_by = {bucket: [x for x in holdout if x["z_bucket"] == bucket] for bucket in BUCKETS}
     train_counts = {bucket: len(train_by[bucket]) for bucket in BUCKETS}
     holdout_counts = {bucket: len(holdout_by[bucket]) for bucket in BUCKETS}
-    bucket_coverage = all(train_counts[b] >= 15 and holdout_counts[b] >= 5 for b in BUCKETS)
-    global_rate = (sum(x["outcome"] == "converged" for x in train) + 1) / (len(train) + 2) if train else None
-    p_by_bucket = {
-        bucket: (
-            (sum(x["outcome"] == "converged" for x in train_by[bucket]) + 1)
-            / (len(train_by[bucket]) + 2)
-            if train_by[bucket] else None
-        )
-        for bucket in BUCKETS
-    }
+    train_block_counts = {b: len({x["independent_block_id"] for x in train_by[b]}) for b in BUCKETS}
+    holdout_block_counts = {b: len({x["independent_block_id"] for x in holdout_by[b]}) for b in BUCKETS}
+    bucket_coverage = all(
+        train_counts[b] >= 15 and holdout_counts[b] >= 5
+        and train_block_counts[b] >= 10 and holdout_block_counts[b] >= 5
+        for b in BUCKETS
+    )
+
+    global_rates = _block_rates(train, "converged")
+    global_rate = (sum(global_rates) + 1) / (len(global_rates) + 2) if global_rates else None
+    p_by_bucket = {}
+    for bucket in BUCKETS:
+        rates = _block_rates(train_by[bucket], "converged")
+        p_by_bucket[bucket] = (sum(rates) + 1) / (len(rates) + 2) if rates else None
+
     brier = baseline_brier = ece = None
     if holdout and global_rate is not None and bucket_coverage:
-        brier = sum(
-            (p_by_bucket[x["z_bucket"]] - (x["outcome"] == "converged")) ** 2
-            for x in holdout
-        ) / len(holdout)
-        baseline_brier = sum(
-            (global_rate - (x["outcome"] == "converged")) ** 2
-            for x in holdout
-        ) / len(holdout)
-        ece = sum(
-            len(holdout_by[b]) / len(holdout)
-            * abs(
-                p_by_bucket[b]
-                - sum(x["outcome"] == "converged" for x in holdout_by[b]) / len(holdout_by[b])
-            )
-            for b in BUCKETS
-        )
+        brier_blocks, baseline_blocks, calibration_blocks = [], [], []
+        for group in _block_groups(holdout).values():
+            brier_blocks.append(statistics.mean(
+                (p_by_bucket[x["z_bucket"]] - (x["outcome"] == "converged")) ** 2 for x in group
+            ))
+            baseline_blocks.append(statistics.mean(
+                (global_rate - (x["outcome"] == "converged")) ** 2 for x in group
+            ))
+            errors = []
+            for bucket in BUCKETS:
+                subset = [x for x in group if x["z_bucket"] == bucket]
+                if subset:
+                    observed = sum(x["outcome"] == "converged" for x in subset) / len(subset)
+                    errors.append(abs(p_by_bucket[bucket] - observed))
+            if errors:
+                calibration_blocks.append(statistics.mean(errors))
+        brier = statistics.mean(brier_blocks) if brier_blocks else None
+        baseline_brier = statistics.mean(baseline_blocks) if baseline_blocks else None
+        ece = statistics.mean(calibration_blocks) if calibration_blocks else None
+
     scenario_stats = {}
     for bucket in BUCKETS:
         group = train_by[bucket]
-        successes = [x for x in group if x["outcome"] == "converged"]
-        adverse = [x for x in group if x["outcome"] == "adverse"]
-        other = [x for x in group if x["outcome"] == "other"]
-        failures = [x for x in group if x["outcome"] != "converged"]
+        adverse_conditional_rates = []
+        for block_rows in _block_groups(group).values():
+            failures = [x for x in block_rows if x["outcome"] != "converged"]
+            if failures:
+                adverse_conditional_rates.append(
+                    sum(x["outcome"] == "adverse" for x in failures) / len(failures)
+                )
         scenario_stats[bucket] = {
             "convergence_probability": p_by_bucket[bucket],
-            "conservative_convergence_probability": _wilson_lower(len(successes), len(group)) if group else None,
-            "adverse_probability_conditional_on_failure": (len(adverse) + 1) / (len(failures) + 2) if failures else 0.5,
-            "mean_convergence_delta": statistics.mean(x["spread_contraction_pct_points"] for x in successes) if successes else None,
-            "mean_adverse_delta": statistics.mean(x["spread_contraction_pct_points"] for x in adverse) if adverse else None,
-            "mean_other_delta": statistics.mean(x["spread_contraction_pct_points"] for x in other) if other else None,
+            "conservative_convergence_probability": _block_bound(
+                _block_rates(group, "converged")
+            ) if group else None,
+            "adverse_probability_conditional_on_failure": _block_bound(
+                adverse_conditional_rates, upper=True
+            ) if adverse_conditional_rates else 1.0,
+            "mean_convergence_delta": statistics.mean(
+                x["spread_contraction_pct_points"] for x in group if x["outcome"] == "converged"
+            ) if any(x["outcome"] == "converged" for x in group) else None,
+            "mean_adverse_delta": statistics.mean(
+                x["spread_contraction_pct_points"] for x in group if x["outcome"] == "adverse"
+            ) if any(x["outcome"] == "adverse" for x in group) else None,
+            "mean_other_delta": statistics.mean(
+                x["spread_contraction_pct_points"] for x in group if x["outcome"] == "other"
+            ) if any(x["outcome"] == "other" for x in group) else None,
             "training_count": len(group),
             "holdout_count": len(holdout_by[bucket]),
+            "training_block_count": train_block_counts[bucket],
+            "holdout_block_count": holdout_block_counts[bucket],
         }
     validated = bool(
-        len(train) >= MIN_TRAIN_EVENTS
-        and len(holdout) >= MIN_HOLDOUT_EVENTS
+        len(train) >= MIN_TRAIN_EVENTS and len(holdout) >= MIN_HOLDOUT_EVENTS
+        and len(training_blocks) >= MIN_TRAIN_BLOCKS
+        and len(holdout_blocks) >= MIN_HOLDOUT_BLOCKS
         and bucket_coverage
         and ece is not None and ece <= MAX_CALIBRATION_ERROR
         and brier is not None and baseline_brier is not None and brier < baseline_brier
@@ -291,6 +321,10 @@ def build_report(
         blockers.append("insufficient matured chronological training events")
     if len(holdout) < MIN_HOLDOUT_EVENTS:
         blockers.append("insufficient matured independent holdout events")
+    if len(training_blocks) < MIN_TRAIN_BLOCKS:
+        blockers.append("insufficient non-overlapping training time blocks")
+    if len(holdout_blocks) < MIN_HOLDOUT_BLOCKS:
+        blockers.append("insufficient non-overlapping independent holdout time blocks")
     if not bucket_coverage:
         blockers.append("insufficient event coverage across predeclared z-score strata")
     if ece is None or ece > MAX_CALIBRATION_ERROR:
@@ -313,20 +347,26 @@ def build_report(
         "quality_screen_version": 1,
         "assets_with_latest_features": len(latest_features),
         "matured_non_overlapping_events": len(samples),
+        "matured_independent_events": len(independent_samples),
         "training_event_count": len(train),
         "holdout_event_count": len(holdout),
+        "training_independent_block_count": len(training_blocks),
+        "holdout_independent_block_count": len(holdout_blocks),
+        "independent_block_width_ms": 2 * horizon_ms + max_delay_ms,
         "training_cutoff_ms": cutoff,
         "holdout_start_ms": min((x["origin_timestamp_ms"] for x in holdout), default=None),
         "holdout_end_ms": max((x["outcome_timestamp_ms"] for x in holdout), default=None),
         "training_convergence_rate": global_rate,
         "holdout_convergence_rate": (
-            sum(x["outcome"] == "converged" for x in holdout) / len(holdout) if holdout else None
+            statistics.mean(_block_rates(holdout, "converged")) if holdout else None
         ),
         "holdout_brier_score": brier,
         "training_base_rate_brier_score": baseline_brier,
         "holdout_calibration_error": ece,
         "training_z_bucket_counts": train_counts,
         "holdout_z_bucket_counts": holdout_counts,
+        "training_z_bucket_block_counts": train_block_counts,
+        "holdout_z_bucket_block_counts": holdout_block_counts,
         "training_probability_by_z_bucket": p_by_bucket,
         "training_scenario_stats_by_z_bucket": scenario_stats,
         "holdout_validated": validated,
@@ -339,11 +379,14 @@ def build_report(
             "training_fraction": 0.70,
             "minimum_training_events": MIN_TRAIN_EVENTS,
             "minimum_holdout_events": MIN_HOLDOUT_EVENTS,
+            "minimum_training_independent_blocks": MIN_TRAIN_BLOCKS,
+            "minimum_holdout_independent_blocks": MIN_HOLDOUT_BLOCKS,
+            "independent_block_policy": "first horizon of each (2*horizon + max_delay) UTC epoch block; remaining block is an outcome embargo",
             "minimum_training_events_per_z_bucket": 15,
             "minimum_holdout_events_per_z_bucket": 5,
             "maximum_calibration_error": MAX_CALIBRATION_ERROR,
             "brier_must_beat_training_base_rate": True,
-            "authorization_probability": "95% Wilson lower bound",
+            "authorization_probability": "one-sided 95% independent-block normal lower bound",
         },
         "status": "validated_walk_forward_forecast" if validated else "collecting_matured_independent_holdout_evidence",
         "blockers": blockers,
