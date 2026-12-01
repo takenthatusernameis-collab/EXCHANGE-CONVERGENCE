@@ -28,11 +28,13 @@ Schema source, pinned for the current decoder: https://github.com/mexcdevelop/we
 
 The decoder uses the official `ContractWrapper` field layout:
 
-| Wrapper field | Protobuf message | Repository use |
+| Wrapper field | Protobuf message | Payload fields |
 |---:|---|---|
-| 2015 | `DepthInfo` | Full-depth snapshot |
-| 2016 | `DepthMerge` | Incremental `push.depth` update, including begin/end version range |
+| 2015 | `DepthInfo` | Asks, bids, version and matching-engine timestamp |
+| 2016 | `DepthMerge` | Asks, bids, begin/end versions and timestamps |
 | 2017 | `TickerDetail` | Per-symbol ticker |
+
+Both depth payload variants are decoded for depth streams. The order-book state machine uses the begin/end range when present; otherwise it applies the single-version sequence rule. The live MEXC incremental canary has already shown that `push.depth` may arrive as `DepthInfo`, so the decoder does not hard-code one depth message type to one channel.
 
 The wrapper also carries `symbol`, `channel` and `ts`. The decoder rejects a missing symbol/channel, wrong payload type, malformed wire data or a sequence range that does not bridge the local book version. It does not infer a symbol from connection order.
 
