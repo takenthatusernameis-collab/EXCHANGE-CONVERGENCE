@@ -11,7 +11,7 @@ from typing import Any
 
 from websockets.asyncio.client import connect
 
-from .adapters import BitgetPublicAdapter, MexcPublicAdapter
+from .adapters import BitgetPublicAdapter, MexcPublicAdapter, PublicRestClient
 from .depth_protocols import (
     BookFrame,
     parse_bitget_uta_books,
@@ -25,6 +25,28 @@ from .orderbook import IncrementalOrderBook
 
 BITGET_WS_URL = "wss://ws.bitget.com/v3/ws/public"
 MEXC_WS_URL = "wss://contract.mexc.com/edge?Trans-Protocol=Protobuf"
+
+
+def _canary_bitget_adapter() -> BitgetPublicAdapter:
+    return BitgetPublicAdapter(
+        PublicRestClient(
+            base_url="https://api.bitget.com",
+            timeout_seconds=5,
+            min_request_interval_seconds=0.1,
+            max_retries=0,
+        )
+    )
+
+
+def _canary_mexc_adapter() -> MexcPublicAdapter:
+    return MexcPublicAdapter(
+        PublicRestClient(
+            base_url="https://api.mexc.com",
+            timeout_seconds=5,
+            min_request_interval_seconds=0.1,
+            max_retries=0,
+        )
+    )
 
 
 class RawEventLog:
@@ -70,8 +92,8 @@ async def _run_bitget(
     deadline = loop.time() + duration_seconds
     async with connect(
         BITGET_WS_URL,
-        open_timeout=15,
-        close_timeout=3,
+        open_timeout=5,
+        close_timeout=2,
         ping_interval=None,
         max_size=2**23,
         compression=None,
@@ -131,7 +153,7 @@ async def _run_mexc(
     duration_seconds: int,
     raw: RawEventLog,
 ) -> tuple[IncrementalOrderBook, dict[str, Any]]:
-    adapter = MexcPublicAdapter()
+    adapter = _canary_mexc_adapter()
     contracts = await asyncio.to_thread(adapter.contracts)
     contract = next((item for item in contracts if item.symbol == symbol), None)
     if contract is None:
@@ -323,7 +345,7 @@ async def _ticker_crosscheck(
     result: dict[str, Any] = {}
     if bitget_book is not None and bitget_book.valid:
         try:
-            adapter = BitgetPublicAdapter()
+            adapter = _canary_bitget_adapter()
             ticker = await asyncio.to_thread(adapter.tickers)
             quote = ticker.get(bitget_book.symbol)
             local = bitget_book.to_order_book()
@@ -349,7 +371,7 @@ async def _ticker_crosscheck(
             result["bitget"] = {"error": f"{type(exc).__name__}: {exc}"}
     if mexc_book is not None and mexc_book.valid:
         try:
-            adapter = MexcPublicAdapter()
+            adapter = _canary_mexc_adapter()
             ticker = await asyncio.to_thread(adapter.tickers)
             quote = ticker.get(mexc_book.symbol)
             local = mexc_book.to_order_book()
