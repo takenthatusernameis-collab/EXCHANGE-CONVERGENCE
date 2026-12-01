@@ -36,6 +36,7 @@ def test_shadow_observer_records_spread_without_authorizing_entries(tmp_path):
     source = tmp_path / "paired_observations.jsonl.gz"
     write_rows(source, [row(), row("ETH", bmid="99", mmid="100")])
     summary = observe(source, tmp_path / "out")
+    assert summary["capture_input_status"] == "read_ok"
     assert summary["counts"]["quality_pass_observations"] == 2
     assert summary["unique_assets_with_quality_pass"] == 2
     assert summary["strategy_entries_enabled"] is False
@@ -89,3 +90,27 @@ def test_shadow_observer_missing_capture_is_explicit_and_fail_closed(tmp_path):
     assert summary["input_present"] is False
     assert summary["counts"]["capture_input_missing"] == 1
     assert summary["paper_positions_opened"] == 0
+
+
+
+def test_shadow_observer_corrupt_gzip_fails_closed_with_auditable_error(tmp_path):
+    source = tmp_path / "corrupt.jsonl.gz"
+    source.write_bytes(b"not-a-gzip-stream")
+    summary = observe(source, tmp_path / "out")
+    assert summary["capture_input_status"] == "read_error"
+    assert summary["capture_input_error"]
+    assert summary["counts"]["capture_input_error"] == 1
+    assert summary["unique_assets_with_quality_pass"] == 0
+    assert summary["paper_positions_opened"] == 0
+    rejected = read_jsonl(tmp_path / "out" / "quality_rejections.jsonl")
+    assert rejected[0]["reason"] == "capture_input_read_error"
+
+
+def test_shadow_observer_truncated_jsonl_fails_closed_without_partial_promotion(tmp_path):
+    source = tmp_path / "truncated.jsonl.gz"
+    source.write_bytes(gzip.compress(b'{"observation_type":"paired_market_observation"}\n{"broken":'))
+    summary = observe(source, tmp_path / "out")
+    assert summary["capture_input_status"] == "read_error"
+    assert summary["counts"]["capture_input_error"] == 1
+    assert summary["unique_assets_with_quality_pass"] == 0
+    assert read_jsonl(tmp_path / "out" / "shadow_observations.jsonl") == []
