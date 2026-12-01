@@ -595,6 +595,7 @@ class ExitPlan:
     current_abs_spread_pct_points: Decimal
     entry_abs_spread_pct_points: Decimal
     mark_to_market_pnl_usdt: Decimal
+    net_mark_to_market_pnl_usdt: Decimal
     switching_cost_usdt: Decimal
 
 
@@ -789,6 +790,11 @@ def build_exit_plan(
         position.rich_entry_fill.notional_usdt - rich_fill.notional_usdt
         + cheap_fill.notional_usdt - position.cheap_entry_fill.notional_usdt
     )
+    exit_fees = rich_fill.notional_usdt * rich_fee + cheap_fill.notional_usdt * cheap_fee
+    net_mark_to_market = (
+        mark_to_market - position.entry_fees_usdt - exit_fees
+        - additional_costs + funding_cash
+    )
     summary = json.loads((depth_dir / "summary.json").read_text(encoding="utf-8"))
     offsets = summary.get("clock_calibrations", {})
     bitget_offset = int(offsets.get("bitget", {}).get("offset_ms", 0))
@@ -807,6 +813,7 @@ def build_exit_plan(
         current_abs_spread_pct_points=current_abs,
         entry_abs_spread_pct_points=entry_abs,
         mark_to_market_pnl_usdt=mark_to_market,
+        net_mark_to_market_pnl_usdt=net_mark_to_market,
         switching_cost_usdt=rich_exit.fill.notional_usdt * rich_fee
         + cheap_exit.fill.notional_usdt * cheap_fee
         + additional_costs,

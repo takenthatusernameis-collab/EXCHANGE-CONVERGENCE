@@ -76,6 +76,8 @@ def run_cycle(
     if int(previous.get("open_positions_count", 0) or 0) > 0 and not position_ledger_path.exists():
         raise ValueError("persisted portfolio reports open positions but the append-only position ledger is missing")
     initial_capital = float(previous.get("initial_capital_usdt", INITIAL_CAPITAL_USDT))
+    unrealized_pnl: Decimal | None = Decimal("0")
+    equity_status = "realized_only_no_open_positions"
     realized_pnl = float(sum(
         (position.realized_net_pnl_usdt for position in position_ledger.closed_positions),
         start=Decimal("0"),
@@ -151,6 +153,8 @@ def run_cycle(
     elif open_positions:
         position = open_positions[0]
         if depth_dir is None or funding_observations is None:
+            unrealized_pnl = None
+            equity_status = "unrealized_pnl_unavailable_fresh_books_or_funding_missing"
             decision = {
                 **decision,
                 "decision": "HOLD",
@@ -165,6 +169,8 @@ def run_cycle(
                     funding_observations_path=funding_observations,
                     now_ms=int(now.timestamp() * 1000),
                 )
+                unrealized_pnl = exit_plan.net_mark_to_market_pnl_usdt
+                equity_status = "net_liquidation_marked_from_fresh_paired_books_and_reconciled_funding"
                 same_asset = next((item for item in authorizations if item[0] == position.symbol.upper()), None)
                 if same_asset:
                     current_hold_value = (
@@ -197,7 +203,7 @@ def run_cycle(
                         additional_costs_usdt=exit_plan.additional_costs_usdt,
                     )
                     closed_this_cycle = 1
-                    if best_alternative and (should_switch or exit_plan.should_exit):
+                    if best_alternative and should_switch:
                         asset, authorization, diagnostic = best_alternative
                         position_id = f"{cycle_id}:{asset}"
                         known_ids = {
@@ -212,7 +218,7 @@ def run_cycle(
                                 authorization=authorization,
                             )
                             opened_this_cycle = 1
-                        action = "SWITCH" if should_switch else "EXIT_AND_ROTATE"
+                        action = "SWITCH"
                     else:
                         action = "EXIT"
                     decision = {
@@ -239,6 +245,8 @@ def run_cycle(
                         "activation_blockers": [],
                     }
             except (OSError, ValueError, KeyError, TypeError, ArithmeticError) as exc:
+                unrealized_pnl = None
+                equity_status = "unrealized_pnl_unavailable_exit_mark_failed_closed"
                 decision = {
                     **decision,
                     "decision": "HOLD",
@@ -295,9 +303,17 @@ def run_cycle(
         start=Decimal("0"),
     ))
     realized_equity = initial_capital + realized_pnl
-    peak_equity = max(peak_equity, realized_equity)
-    drawdown_pct = max(0.0, (peak_equity - realized_equity) / peak_equity * 100) if peak_equity > 0 else 0.0
-    max_drawdown = max(max_drawdown, drawdown_pct)
+    if not open_positions:
+        unrealized_pnl = Decimal("0")
+        equity_status = "realized_only_no_open_positions"
+    marked_equity = (
+        realized_equity + float(unrealized_pnl)
+        if unrealized_pnl is not None else None
+    )
+    if marked_equity is not None:
+        peak_equity = max(peak_equity, marked_equity)
+        drawdown_pct = max(0.0, (peak_equity - marked_equity) / peak_equity * 100) if peak_equity > 0 else 0.0
+        max_drawdown = max(max_drawdown, drawdown_pct)
     cycle = {
         "event": "paper_simulation_cycle",
         "cycle_id": cycle_id,
@@ -330,10 +346,10 @@ def run_cycle(
         "last_cycle_id": cycle_id,
         "initial_capital_usdt": initial_capital,
         "realized_pnl_usdt": realized_pnl,
-        "equity_usdt": realized_equity if not open_positions else None,
+        "equity_usdt": marked_equity,
         "realized_equity_usdt": realized_equity,
-        "unrealized_pnl_usdt": None if open_positions else 0.0,
-        "equity_status": "realized_only_no_open_positions" if not open_positions else "unrealized_pnl_not_marked_fail_closed",
+        "unrealized_pnl_usdt": float(unrealized_pnl) if unrealized_pnl is not None else None,
+        "equity_status": equity_status,
         "peak_equity_usdt": peak_equity,
         "max_drawdown_pct": max_drawdown,
         "open_positions_count": len(open_positions),

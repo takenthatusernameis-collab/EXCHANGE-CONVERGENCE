@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import json
+from decimal import Decimal
+from types import SimpleNamespace
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -59,3 +61,115 @@ def test_missing_capture_fails_closed_and_preserves_equity(tmp_path: Path) -> No
     assert report["cycle"]["paper_entry_authorized"] is False
     assert report["portfolio"]["equity_usdt"] == 10.0
     assert "current paired capture input missing" in report["cycle"]["activation_blockers"]
+
+
+
+def _open_position():
+    return SimpleNamespace(
+        position_id="open-btc", symbol="BTC", rich_venue="bitget",
+        entry_timestamp_ms=1_700_000_000_000,
+    )
+
+
+class _FakeLedger:
+    def __init__(self, path, position):
+        self.open = [position]
+        self.closed = []
+        self.entries = 0
+
+    @property
+    def open_positions(self):
+        return tuple(self.open)
+
+    @property
+    def closed_positions(self):
+        return tuple(self.closed)
+
+    def book_exit(self, **kwargs):
+        self.open.clear()
+        self.closed.append(SimpleNamespace(realized_net_pnl_usdt=Decimal("0.1")))
+
+    def book_entry(self, **kwargs):
+        self.entries += 1
+        self.open.append(_open_position())
+
+
+def _exit_plan(*, should_exit, mtm=Decimal("-0.5"), switching=Decimal("0.5")):
+    return SimpleNamespace(
+        should_exit=should_exit,
+        reason="test exit trigger" if should_exit else "hold_open_position",
+        mark_to_market_pnl_usdt=mtm,
+        net_mark_to_market_pnl_usdt=mtm,
+        switching_cost_usdt=switching,
+        bitget_book=None,
+        mexc_book=None,
+        bitget_clock_offset_ms=0,
+        mexc_clock_offset_ms=0,
+        rich_exit=None,
+        cheap_exit=None,
+        funding_cash_flow_usdt=Decimal("0"),
+        additional_costs_usdt=Decimal("0"),
+    )
+
+
+def test_open_position_equity_is_marked_to_market_when_fresh_exit_evidence_exists(tmp_path, monkeypatch):
+    from exchange_convergence import paper_cycle as module
+
+    state = tmp_path / "state"
+    state.mkdir()
+    (state / "portfolio_state.json").write_text(json.dumps({
+        "initial_capital_usdt": 10.0, "open_positions_count": 1,
+        "peak_equity_usdt": 10.0, "max_drawdown_pct": 0.0,
+    }))
+    (state / "paper_positions.jsonl").write_text("")
+    summary = tmp_path / "summary.json"
+    summary.write_text(json.dumps({"input_present": True, "counts": {}}))
+    ledger = _FakeLedger(tmp_path / "paper_positions.jsonl", _open_position())
+    monkeypatch.setattr(module, "PaperLedger", lambda path: ledger)
+    monkeypatch.setattr(module, "build_exit_plan", lambda **kwargs: _exit_plan(should_exit=False))
+    report = module.run_cycle(
+        observation_summary=summary, state_dir=state, run_id="mtm",
+        depth_dir=tmp_path / "depth", funding_observations=tmp_path / "funding.jsonl",
+    )
+    assert report["portfolio"]["unrealized_pnl_usdt"] == -0.5
+    assert report["portfolio"]["equity_usdt"] == 9.5
+    assert report["portfolio"]["max_drawdown_pct"] == 5.0
+    assert report["portfolio"]["equity_status"].startswith("net_liquidation_marked")
+
+
+def test_exit_trigger_does_not_rotate_into_an_alternative_that_fails_switch_hurdle(tmp_path, monkeypatch):
+    from exchange_convergence import paper_cycle as module
+
+    state = tmp_path / "state"
+    state.mkdir()
+    (state / "portfolio_state.json").write_text(json.dumps({
+        "initial_capital_usdt": 10.0, "open_positions_count": 1,
+        "peak_equity_usdt": 10.0, "max_drawdown_pct": 0.0,
+    }))
+    (state / "paper_positions.jsonl").write_text("")
+    summary = tmp_path / "summary.json"
+    summary.write_text(json.dumps({"input_present": True, "counts": {}}))
+    forecast = tmp_path / "forecast.json"
+    forecast.write_text(json.dumps({
+        "holdout_validated": True, "candidate_forecasts": {"ALT": {"holdout_validated": True}},
+    }))
+    ledger = _FakeLedger(tmp_path / "paper_positions.jsonl", _open_position())
+    monkeypatch.setattr(module, "PaperLedger", lambda path: ledger)
+    monkeypatch.setattr(module, "build_exit_plan", lambda **kwargs: _exit_plan(
+        should_exit=True, mtm=Decimal("0"), switching=Decimal("0.5"),
+    ))
+    authorization = SimpleNamespace(
+        decision=SimpleNamespace(expected_net_pnl_usdt=Decimal("0.2")),
+        frictions=SimpleNamespace(entry_fees_usdt=Decimal("0.01"), entry_slippage_usdt=Decimal("0.01")),
+    )
+    monkeypatch.setattr(module, "build_candidate_authorization", lambda **kwargs: (authorization, {}))
+    report = module.run_cycle(
+        observation_summary=summary, state_dir=state, run_id="exit-only",
+        forecast_report=forecast, depth_dir=tmp_path / "depth",
+        funding_observations=tmp_path / "funding.jsonl",
+    )
+    assert report["cycle"]["decision"] == "EXIT"
+    assert report["cycle"]["paper_positions_closed_this_cycle"] == 1
+    assert report["cycle"]["paper_positions_opened_this_cycle"] == 0
+    assert ledger.entries == 0
+    assert report["portfolio"]["open_positions_count"] == 0
