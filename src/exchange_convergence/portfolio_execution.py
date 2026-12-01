@@ -13,7 +13,7 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
-from .execution import BookFill, PairEntry, build_marketable_pair_entry
+from .execution import BookFill, PairEntry, simulate_sequential_pair_entry
 from .models import BookLevel, Exchange, OrderBook, OrderSide
 from .profitability import (
     AuthorizedPairEntry,
@@ -259,12 +259,28 @@ def build_candidate_authorization(
         raise ValueError(f"paired executable book receive skew {receive_skew}ms exceeds tolerance")
 
     rich_venue = str(candidate_forecast.get("rich_venue", "")).lower()
-    pair_entry: PairEntry = build_marketable_pair_entry(
+    sequential = simulate_sequential_pair_entry(
         rich_venue=rich_venue,
         bitget_book=bitget_book,
         mexc_book=mexc_book,
         target_notional_per_leg_usdt=target_notional_usdt,
+        second_leg_depth_haircut=D("0.25"),
     )
+    if not sequential.complete or sequential.pair_entry is None:
+        raise ValueError(
+            f"sequential pair execution failed closed: {sequential.reason}; "
+            f"emergency unwind cost={sequential.emergency_unwind_cost_usdt}"
+        )
+    pair_entry: PairEntry = sequential.pair_entry
+    emergency_stress = simulate_sequential_pair_entry(
+        rich_venue=rich_venue,
+        bitget_book=bitget_book,
+        mexc_book=mexc_book,
+        target_notional_per_leg_usdt=target_notional_usdt,
+        second_leg_depth_haircut=D("0.75"),
+    )
+    if not emergency_stress.complete and emergency_stress.residual_unhedged_notional_usdt != 0:
+        raise ValueError("emergency partial-fill replay leaves residual unhedged notional")
     rich_symbol = bitget_symbol if rich_venue == "bitget" else mexc_symbol
     cheap_venue = "mexc" if rich_venue == "bitget" else "bitget"
     cheap_symbol = mexc_symbol if rich_venue == "bitget" else bitget_symbol
@@ -388,7 +404,7 @@ def build_candidate_authorization(
         capital_lockup_cost_usdt=capital_lockup,
         cancel_replace_costs_usdt=D("0"),  # marketable book-walk fills leave no resting orders
         legging_risk_reserve_usdt=legging_risk,
-        emergency_exit_reserve_usdt=exit_slippage * D("2"),
+        emergency_exit_reserve_usdt=max(exit_slippage * D("2"), emergency_stress.emergency_unwind_cost_usdt),
         model_uncertainty_reserve_usdt=model_uncertainty,
         other_costs_usdt=D("0"),
         now_ms=now_ms,
@@ -415,5 +431,13 @@ def build_candidate_authorization(
         "capital_lockup_cost_usdt": str(capital_lockup),
         "pre_funded_both_venues_assumption": True,
         "minimum_net_profit_usdt": str(MINIMUM_NET_PROFIT_USDT),
+        "sequential_execution_stress": {
+            "entry_second_leg_depth_haircut": "0.25",
+            "emergency_second_leg_depth_haircut": "0.75",
+            "entry_replay_complete": sequential.complete,
+            "emergency_replay_complete": emergency_stress.complete,
+            "emergency_unwind_cost_usdt": str(emergency_stress.emergency_unwind_cost_usdt),
+            "residual_unhedged_notional_usdt": str(emergency_stress.residual_unhedged_notional_usdt),
+        },
     }
     return authorization, diagnostics
