@@ -91,6 +91,10 @@ def build_report(capture_dir: Path, output: Path, *, now_ms: int | None = None) 
         try:
             bmid = (Decimal(b["bids"][0][0]) + Decimal(b["asks"][0][0])) / 2
             mmid = (Decimal(m["bids"][0][0]) + Decimal(m["asks"][0][0])) / 2
+            price_ratio = bmid / mmid
+            if price_ratio < Decimal("0.5") or price_ratio > Decimal("2"):
+                reasons["contract_identity_or_price_scale_anomaly"] = reasons.get("contract_identity_or_price_scale_anomaly", 0) + 1
+                continue
             rich, cheap = (("bitget", b, m) if bmid > mmid else ("mexc", m, b))
             rich_inv = inventory[(rich, bsym if rich == "bitget" else msym)]
             cheap_inv = inventory[("mexc" if rich == "bitget" else "bitget", msym if rich == "bitget" else bsym)]
@@ -149,6 +153,7 @@ def build_report(capture_dir: Path, output: Path, *, now_ms: int | None = None) 
             "Funding cash flows are captured separately and are not included in this report.",
             "Capital transfer and unavailable-capital opportunity costs are not estimated from public market data.",
             "Snapshots are sampled observations; sequential-leg latency and partial execution under changing books are not replayed.",
+            "Cross-venue mid-price ratios outside [0.5, 2.0] are quarantined as likely identity or price-scale anomalies.",
             "A complete validated forecast and authorization object remain required.",
         ],
     }
