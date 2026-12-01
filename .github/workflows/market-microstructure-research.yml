@@ -60,6 +60,12 @@ jobs:
             --max-quote-age-ms 120000 \
             --max-source-skew-ms 60000
 
+      - name: Calculate executable $10-per-leg immediate round-trip friction
+        run: |
+          python -m exchange_convergence.execution_research \
+            --capture-dir depth-capture-output \
+            --output execution-cost-report.json
+
       - name: Validate incremental book sequencing and gap recovery on BTC canary
         continue-on-error: true
         run: |
@@ -75,12 +81,6 @@ jobs:
             --output-dir funding-capture-output \
             --state-dir research-state \
             --limit 100
-
-      - name: Calculate executable $10-per-leg immediate round-trip friction
-        run: |
-          python -m exchange_convergence.execution_research \
-            --capture-dir depth-capture-output \
-            --output execution-cost-report.json
 
       - name: Persist research reports and funding history on dedicated branch
         env:
