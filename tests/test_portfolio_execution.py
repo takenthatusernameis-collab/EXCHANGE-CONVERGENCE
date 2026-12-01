@@ -296,3 +296,27 @@ def test_exit_plan_triggers_per_venue_margin_guard_even_when_other_leg_offsets_l
     assert plan.per_venue_margin_loss_guard_usdt == D("-1.00")
     assert plan.should_exit
     assert "rich_venue_margin_loss_guard" in plan.reason
+
+
+
+def test_latest_book_cache_invalidates_when_depth_file_changes(tmp_path):
+    from exchange_convergence.portfolio_execution import _load_latest_books
+
+    path = tmp_path / "depth_snapshots.jsonl"
+    row = {
+        "exchange": "bitget",
+        "symbol": "BTCUSDT",
+        "exchange_timestamp_ms": 1000,
+        "received_timestamp_ms": 1000,
+        "bids": [["100", "1", "1"]],
+        "asks": [["101", "1", "1"]],
+    }
+    path.write_text(json.dumps(row) + "\n", encoding="utf-8")
+    first = _load_latest_books(path)[("bitget", "BTCUSDT")]
+    row["received_timestamp_ms"] = 2000
+    row["exchange_timestamp_ms"] = 2000
+    path.write_text(json.dumps(row) + "\n", encoding="utf-8")
+    second = _load_latest_books(path)[("bitget", "BTCUSDT")]
+
+    assert first.received_timestamp_ms == 1000
+    assert second.received_timestamp_ms == 2000

@@ -11,6 +11,7 @@ from dataclasses import dataclass, replace
 import json
 import math
 import statistics
+from functools import lru_cache
 from decimal import ROUND_DOWN, Decimal
 from pathlib import Path
 from typing import Any
@@ -75,6 +76,22 @@ def _load_inventory(path: Path) -> dict[tuple[str, str], dict[str, str]]:
 
 
 def _load_latest_books(path: Path) -> dict[tuple[str, str], OrderBook]:
+    """Load a stable depth snapshot once per file version within a paper cycle."""
+    stat = path.stat()
+    return _load_latest_books_cached(str(path.resolve()), stat.st_mtime_ns, stat.st_size)
+
+
+@lru_cache(maxsize=8)
+def _load_latest_books_cached(
+    path_text: str, modified_ns: int, size_bytes: int
+) -> dict[tuple[str, str], OrderBook]:
+    # The mtime and size are part of the cache key so a later cycle or refresh
+    # cannot reuse a stale book set after the JSONL file changes.
+    del modified_ns, size_bytes
+    return _load_latest_books_uncached(Path(path_text))
+
+
+def _load_latest_books_uncached(path: Path) -> dict[tuple[str, str], OrderBook]:
     latest: dict[tuple[str, str], dict[str, Any]] = {}
     with path.open(encoding="utf-8") as handle:
         for line in handle:
