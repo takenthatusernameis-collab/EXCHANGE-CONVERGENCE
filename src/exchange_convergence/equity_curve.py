@@ -158,6 +158,7 @@ def update_equity_curve(
     state_dir.mkdir(parents=True, exist_ok=True)
     jsonl_path = state_dir / "equity_curve.jsonl"
     points = _read_jsonl(jsonl_path)
+    curve_already_persisted = jsonl_path.exists() and jsonl_path.stat().st_size > 0
     known_ids = {str(point.get("cycle_id")) for point in points if point.get("cycle_id")}
 
     if not points:
@@ -200,6 +201,7 @@ def update_equity_curve(
             known_ids = {"legacy-initial-capital"}
 
     cycle_id = str(cycle.get("cycle_id") or "")
+    new_point: dict[str, Any] | None = None
     if cycle_id and cycle_id not in known_ids:
         equity = _number(portfolio.get("equity_usdt"))
         peak = _number(portfolio.get("peak_equity_usdt"))
@@ -208,7 +210,7 @@ def update_equity_curve(
             if equity is not None and peak is not None and peak > 0
             else None
         )
-        points.append({
+        new_point = {
             "timestamp_utc": str(cycle.get("timestamp_utc") or ""),
             "cycle_id": cycle_id,
             "equity_usdt": equity,
@@ -220,12 +222,16 @@ def update_equity_curve(
             "open_positions_count": int(portfolio.get("open_positions_count", 0) or 0),
             "decision": str(cycle.get("decision") or "UNKNOWN"),
             "mark_status": str(portfolio.get("equity_status") or "unknown"),
-        })
-        points.sort(key=lambda point: (str(point.get("timestamp_utc") or ""), str(point.get("cycle_id") or "")))
+        }
+        points.append(new_point)
 
-    with jsonl_path.open("w", encoding="utf-8") as handle:
-        for point in points:
-            handle.write(json.dumps(point, sort_keys=True, separators=(",", ":")) + "\n")
+    if not curve_already_persisted:
+        with jsonl_path.open("w", encoding="utf-8") as handle:
+            for point in points:
+                handle.write(json.dumps(point, sort_keys=True, separators=(",", ":")) + "\n")
+    elif new_point is not None:
+        with jsonl_path.open("a", encoding="utf-8") as handle:
+            handle.write(json.dumps(new_point, sort_keys=True, separators=(",", ":")) + "\n")
     _write_csv(state_dir / "equity_curve.csv", points)
     _write_svg(state_dir / "equity_curve.svg", points)
     valid = [point for point in points if _number(point.get("equity_usdt")) is not None]
