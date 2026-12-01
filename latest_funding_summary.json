@@ -1,0 +1,21 @@
+{
+  "captured_at_utc": "2026-12-01T02:54:02.091722+00:00",
+  "common_universe_count": 511,
+  "complete_for_all_pairs": true,
+  "counts": {
+    "bitget_records": 50880,
+    "mexc_records": 50752,
+    "pairs_attempted": 511
+  },
+  "errors_count": 0,
+  "errors_sample": [],
+  "funding_observations_path": "funding_observations.jsonl",
+  "limitations": [
+    "Funding records are historical observations, not a forecast of future funding.",
+    "Venue sign conventions and settlement timestamps must be reconciled in adapter tests before PnL booking.",
+    "Missing or failed venue-symbol records remain unknown and are never imputed as zero."
+  ],
+  "paper_entry_authorized": false,
+  "schema_version": 1,
+  "zero_funding_assumed": false
+}
