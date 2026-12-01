@@ -88,7 +88,10 @@ class _FakeLedger:
 
     def book_exit(self, **kwargs):
         self.open.clear()
-        self.closed.append(SimpleNamespace(realized_net_pnl_usdt=Decimal("0.1")))
+        self.closed.append(SimpleNamespace(
+            position_id=kwargs.get("position_id", "closed-position"),
+            realized_net_pnl_usdt=Decimal("0.1"),
+        ))
 
     def book_entry(self, **kwargs):
         if self.fail_entry:
