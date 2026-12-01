@@ -17,7 +17,7 @@ def _book(exchange, bids, asks):
 
 def test_sequential_pair_replay_aborts_partial_second_leg_and_unwinds_every_fill():
     bitget = _book(Exchange.BITGET, [(101, 1)], [(102, 1)])
-    mexc = _book(Exchange.MEXC, [(99, 1)], [(100, 1)])
+    mexc = _book(Exchange.MEXC, [(99, 0.1)], [(100, 0.1)])
 
     result = simulate_sequential_pair_entry(
         rich_venue="bitget",
