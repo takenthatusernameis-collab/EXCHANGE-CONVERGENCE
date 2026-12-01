@@ -85,6 +85,7 @@ def test_full_universe_funding_capture_uses_bounded_workers_and_persists_all_rec
     assert summary["counts"]["mexc_current_records"] == 2
     assert summary["errors_count"] == 0
     assert summary["complete_for_all_pairs"] is True
+    assert summary["status"] == "complete"
     captured = [
         json.loads(line)
         for line in (output / "funding_observations.jsonl").read_text().splitlines()
