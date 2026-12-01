@@ -1,5 +1,5 @@
 {
-  "accounting_status": "decision_engine_active_entries_blocked_by_evidence_gates",
+  "accounting_status": "append_only_position_ledger_reconciled_entries_blocked_until_all_gates_pass",
   "activation_blockers": [
     "independently validated chronological convergence forecast",
     "target-notional liquidity and venue fee calibration",
@@ -14,16 +14,20 @@
     "venue-specific deployable balances, transfer delay and capital-lockup costs are not modeled",
     "paired partial-fill, sequential-leg and emergency-unwind outcomes are not connected to portfolio execution"
   ],
+  "equity_status": "realized_only_no_open_positions",
   "equity_usdt": 10.0,
   "initial_capital_usdt": 10.0,
-  "last_cycle_id": "46567385798:1",
+  "last_cycle_id": "46570895100:1",
   "last_decision": "NO_TRADE",
   "max_drawdown_pct": 0.0,
+  "open_positions": [],
   "open_positions_count": 0,
   "paper_entry_authorized": false,
   "peak_equity_usdt": 10.0,
+  "realized_equity_usdt": 10.0,
   "realized_pnl_usdt": 0.0,
   "schema_version": 1,
   "strategy_entries_enabled": false,
-  "updated_at_utc": "2026-12-01T03:41:18.868047+00:00"
+  "unrealized_pnl_usdt": 0.0,
+  "updated_at_utc": "2026-12-01T04:07:13.371549+00:00"
 }

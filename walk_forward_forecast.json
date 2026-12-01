@@ -1,0 +1,92 @@
+{
+  "assets_with_latest_features": 0,
+  "blockers": [
+    "insufficient matured chronological training events",
+    "insufficient matured independent holdout events",
+    "insufficient event coverage across predeclared z-score strata",
+    "holdout calibration error exceeds limit or is unavailable",
+    "holdout Brier score does not beat the training-base-rate benchmark"
+  ],
+  "candidate_forecasts": {},
+  "forecast_probabilities_emitted": false,
+  "generated_at_utc": "2026-12-01T04:07:07.344633+00:00",
+  "holdout_brier_score": null,
+  "holdout_calibration_error": null,
+  "holdout_convergence_rate": null,
+  "holdout_end_ms": null,
+  "holdout_event_count": 0,
+  "holdout_start_ms": null,
+  "holdout_validated": false,
+  "holdout_z_bucket_counts": {
+    "1.5_to_2": 0,
+    "2_to_3": 0,
+    "3_plus": 0
+  },
+  "horizon_hours": 24,
+  "matured_non_overlapping_events": 0,
+  "raw_quality_observations": 12552,
+  "report_sha256": "f5b98c4934011c0d37d4793aa67301265a1d8fe2405cc242a4dd6ad6237c3934",
+  "schema_version": 1,
+  "source_file": "research_observations.jsonl",
+  "status": "collecting_matured_independent_holdout_evidence",
+  "training_base_rate_brier_score": null,
+  "training_convergence_rate": null,
+  "training_cutoff_ms": null,
+  "training_event_count": 0,
+  "training_probability_by_z_bucket": {
+    "1.5_to_2": null,
+    "2_to_3": null,
+    "3_plus": null
+  },
+  "training_scenario_stats_by_z_bucket": {
+    "1.5_to_2": {
+      "adverse_probability_conditional_on_failure": 0.5,
+      "conservative_convergence_probability": null,
+      "convergence_probability": null,
+      "holdout_count": 0,
+      "mean_adverse_delta": null,
+      "mean_convergence_delta": null,
+      "mean_other_delta": null,
+      "training_count": 0
+    },
+    "2_to_3": {
+      "adverse_probability_conditional_on_failure": 0.5,
+      "conservative_convergence_probability": null,
+      "convergence_probability": null,
+      "holdout_count": 0,
+      "mean_adverse_delta": null,
+      "mean_convergence_delta": null,
+      "mean_other_delta": null,
+      "training_count": 0
+    },
+    "3_plus": {
+      "adverse_probability_conditional_on_failure": 0.5,
+      "conservative_convergence_probability": null,
+      "convergence_probability": null,
+      "holdout_count": 0,
+      "mean_adverse_delta": null,
+      "mean_convergence_delta": null,
+      "mean_other_delta": null,
+      "training_count": 0
+    }
+  },
+  "training_z_bucket_counts": {
+    "1.5_to_2": 0,
+    "2_to_3": 0,
+    "3_plus": 0
+  },
+  "validated_at_ms": 1796098027344,
+  "validation_rules": {
+    "authorization_probability": "95% Wilson lower bound",
+    "brier_must_beat_training_base_rate": true,
+    "entry_absolute_z_score": 1.5,
+    "lookback_observations": 30,
+    "maximum_calibration_error": 0.1,
+    "minimum_holdout_events": 50,
+    "minimum_holdout_events_per_z_bucket": 5,
+    "minimum_training_events": 100,
+    "minimum_training_events_per_z_bucket": 15,
+    "non_overlapping_per_asset": true,
+    "training_fraction": 0.7
+  }
+}
