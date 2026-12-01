@@ -200,7 +200,9 @@ jobs:
             --execution-cost-report execution-cost-report.json \
             --funding-summary funding-capture-output/funding_summary.json \
             --event-study-report paper-state/background_event_study.json \
-            --forecast-report paper-state/walk_forward_forecast.json
+            --forecast-report paper-state/walk_forward_forecast.json \
+            --depth-dir depth-capture-output \
+            --funding-observations funding-capture-output/funding_observations.jsonl
           mkdir -p paper-simulation-output
           cp -a paper-state/. paper-simulation-output/
           cp paper-state/walk_forward_forecast.json convergence-research-output/ 2>/dev/null || true
