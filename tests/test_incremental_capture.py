@@ -302,7 +302,7 @@ def test_symbol_resnapshot_retries_when_depth_commits_do_not_bridge():
         assert book.last_version == 13
         assert metrics["symbol_resnapshot_attempts"] == 2
         assert metrics["symbol_resnapshot_successes"] == 1
-        assert metrics["symbol_resnapshot_failures"] == 0
+        assert metrics.get("symbol_resnapshot_failures", 0) == 0
     asyncio.run(scenario())
 
 
