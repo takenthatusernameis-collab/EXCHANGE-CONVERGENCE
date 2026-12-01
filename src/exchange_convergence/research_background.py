@@ -17,6 +17,11 @@ from typing import Any
 
 from .observation_quality import screen_research_observations
 
+DAY_MS = 86_400_000
+HOUR_MS = 3_600_000
+LIVE_OBSERVATION_RETENTION_DAYS = 16
+
+
 HORIZONS_MS = {
     "1h": 60 * 60 * 1000,
     "4h": 4 * 60 * 60 * 1000,
@@ -42,27 +47,73 @@ def _rows(path: Path) -> list[dict[str, Any]]:
     return result
 
 
-def append_observations(source: Path, state_dir: Path) -> int:
-    """Merge observations idempotently by (asset, observed timestamp)."""
+def append_observations(
+    source: Path,
+    state_dir: Path,
+    *,
+    now_ms: int | None = None,
+    retention_days: int = LIVE_OBSERVATION_RETENTION_DAYS,
+) -> int:
+    """Keep the latest quality-passed sample per asset/hour for recent diagnostics.
+
+    Full per-run captures remain archived separately. The long 24-hour forecast
+    history is stored in the compact daily-basis ledger, so this live feature
+    cache can be bounded without shortening the independent forecast holdout.
+    """
+    if retention_days < 8:
+        raise ValueError("retention_days must be at least 8 for the 7-day event study")
+    now_ms = now_ms or int(datetime.now(timezone.utc).timestamp() * 1000)
+    cutoff_ms = now_ms - retention_days * DAY_MS
     state_dir.mkdir(parents=True, exist_ok=True)
     target = state_dir / "research_observations.jsonl"
-    existing = _rows(target)
-    seen = {
-        (str(row.get("base_asset", "")), int(row.get("observed_at_ms", 0)))
-        for row in existing
-    }
-    added = 0
-    screened_source, _ = screen_research_observations(_rows(source))
-    with target.open("a", encoding="utf-8") as output:
-        for row in screened_source:
-            asset = str(row.get("base_asset", ""))
-            stamp = int(row.get("observed_at_ms", 0) or 0)
-            if not asset or stamp <= 0 or (asset, stamp) in seen:
-                continue
-            output.write(json.dumps(row, sort_keys=True, separators=(",", ":")) + "\n")
-            seen.add((asset, stamp))
-            added += 1
-    return added
+
+    existing = screen_research_observations(_rows(target))[0]
+    incoming = screen_research_observations(_rows(source))[0]
+    selected: dict[tuple[str, int], dict[str, Any]] = {}
+    original: dict[tuple[str, int], dict[str, Any]] = {}
+    for row in existing:
+        try:
+            asset = str(row["base_asset"]).upper()
+            stamp = int(row["observed_at_ms"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        if not asset or stamp < cutoff_ms or stamp > now_ms:
+            continue
+        key = (asset, stamp // HOUR_MS)
+        if key not in selected or stamp > int(selected[key]["observed_at_ms"]):
+            selected[key] = row
+            original[key] = row
+
+    changed = 0
+    for row in incoming:
+        try:
+            asset = str(row["base_asset"]).upper()
+            stamp = int(row["observed_at_ms"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        if not asset or stamp < cutoff_ms or stamp > now_ms:
+            continue
+        key = (asset, stamp // HOUR_MS)
+        previous = selected.get(key)
+        if previous is None:
+            selected[key] = row
+            changed += 1
+        elif stamp > int(previous["observed_at_ms"]):
+            selected[key] = row
+            if key not in original or row != original[key]:
+                changed += 1
+
+    ordered = sorted(
+        selected.values(),
+        key=lambda row: (int(row["observed_at_ms"]), str(row["base_asset"]).upper()),
+    )
+    temporary = target.with_suffix(".jsonl.tmp")
+    temporary.write_text(
+        "".join(json.dumps(row, sort_keys=True, separators=(",", ":")) + "\\n" for row in ordered),
+        encoding="utf-8",
+    )
+    temporary.replace(target)
+    return changed
 
 
 def build_report(source: Path, output: Path, *, now_ms: int | None = None) -> dict[str, Any]:
@@ -142,6 +193,12 @@ def build_report(source: Path, output: Path, *, now_ms: int | None = None) -> di
             "Only strictly matured forward observations are included at each horizon.",
             "The untouched chronological holdout and probability calibration gates remain separate.",
         ],
+        "observation_storage_policy": {
+            "frequency": "latest quality-passed observation per asset per UTC hour",
+            "retention_days": LIVE_OBSERVATION_RETENTION_DAYS,
+            "full_capture_archives": "per-run GitHub Actions artifacts and daily release bundles",
+            "long_horizon_forecast_history": "separate 120-day matched daily-basis ledger",
+        },
         "next_background_tasks": [
             "accumulate enough matured non-overlapping 24h events for the predefined training and holdout minimums",
             "test forecast calibration and adverse-expansion stability across independent time periods",
