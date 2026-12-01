@@ -10,7 +10,13 @@ portfolio:
   equal_usdt_notional_legs: true
   no_averaging: true
   no_pyramiding: true
-  initial_capital_usdt: null # Set only after the user specifies the desired research capital.
+  max_concurrent_spreads: 1
+  rebalance_policy: one_spread_at_a_time_no_averaging_or_pyramiding
+  initial_capital_usdt: 10.0 # Match the most recent comparable live paper simulation baseline.
+  initial_margin_allocation_per_venue_usdt: 5.0
+  target_notional_per_leg_usdt: 10.0 # 2x leverage on each venue allocation.
+  max_gross_notional_usdt: 20.0
+  max_net_notional_usdt: 0.0
 
 universe:
   source_inventory: complete_per_venue_usdt_futures_catalog
