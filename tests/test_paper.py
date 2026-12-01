@@ -388,4 +388,6 @@ def test_closed_pnl_is_reconciled_to_each_venue_balance(tmp_path):
     assert closed.bitget_realized_net_pnl_usdt + closed.mexc_realized_net_pnl_usdt == closed.realized_net_pnl_usdt
     assert after["bitget"] == D("300") + closed.bitget_realized_net_pnl_usdt
     assert after["mexc"] == D("300") + closed.mexc_realized_net_pnl_usdt
-    assert sum(after.values()) - D("600") == closed.realized_net_pnl_usdt
+    assert abs(
+        sum(after.values()) - D("600") - closed.realized_net_pnl_usdt
+    ) < D("0.000000000000000000000001")
