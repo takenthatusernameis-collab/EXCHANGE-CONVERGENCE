@@ -142,8 +142,13 @@ jobs:
           python -m exchange_convergence.research_background \
             --state-dir paper-state \
             --evaluate
+          python -m exchange_convergence.forecast_validation \
+            --input paper-state/research_observations.jsonl \
+            --output paper-state/walk_forward_forecast.json \
+            --horizon-hours 24
           mkdir -p convergence-research-output
           cp paper-state/background_event_study.json convergence-research-output/
+          cp paper-state/walk_forward_forecast.json convergence-research-output/
 
       - name: Persist full-universe research evidence
         if: always()
@@ -155,6 +160,7 @@ jobs:
           [[ -f execution-cost-report.json ]] && cp execution-cost-report.json research-state/latest_execution_cost_report.json
           [[ -f depth-capture-output/summary.json ]] && cp depth-capture-output/summary.json research-state/latest_depth_capture_summary.json
           [[ -f funding-capture-output/funding_summary.json ]] && cp funding-capture-output/funding_summary.json research-state/latest_funding_summary.json
+          [[ -f paper-state/walk_forward_forecast.json ]] && cp paper-state/walk_forward_forecast.json research-state/latest_walk_forward_forecast.json
           [[ -f depth-capture-output/paired_depth_observations.jsonl ]] && cp depth-capture-output/paired_depth_observations.jsonl research-state/latest_paired_depth_observations.jsonl
           rm -rf /tmp/exchange-convergence-research-state
           git clone --quiet "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" /tmp/exchange-convergence-research-state
@@ -169,7 +175,7 @@ jobs:
             git rm -rf . >/dev/null 2>&1 || true
           fi
           cp "${GITHUB_WORKSPACE}/research-state/funding_observations.jsonl" .
-          for file in latest_execution_cost_report.json latest_depth_capture_summary.json latest_funding_summary.json latest_paired_depth_observations.jsonl; do
+          for file in latest_execution_cost_report.json latest_depth_capture_summary.json latest_funding_summary.json latest_paired_depth_observations.jsonl latest_walk_forward_forecast.json; do
             if [[ -f "${GITHUB_WORKSPACE}/research-state/$file" ]]; then cp "${GITHUB_WORKSPACE}/research-state/$file" .; fi
           done
           git add .
@@ -190,9 +196,11 @@ jobs:
             --run-attempt "$GITHUB_RUN_ATTEMPT" \
             --execution-cost-report execution-cost-report.json \
             --funding-summary funding-capture-output/funding_summary.json \
-            --event-study-report paper-state/background_event_study.json
+            --event-study-report paper-state/background_event_study.json \\
+            --forecast-report paper-state/walk_forward_forecast.json
           mkdir -p paper-simulation-output
           cp -a paper-state/. paper-simulation-output/
+          cp paper-state/walk_forward_forecast.json convergence-research-output/ 2>/dev/null || true
 
       - name: Persist append-only paper ledger and portfolio state
         if: always()
