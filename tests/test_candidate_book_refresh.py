@@ -165,7 +165,7 @@ def test_candidate_refresh_includes_open_position_and_appends_fresh_funding(tmp_
         "position_id": "open-btc",
         "symbol": "BTC",
         "rich_venue": "bitget",
-        "entry_timestamp_ms": now - 60_000,
+        "timestamp_ms": now - 60_000,
         "entry_fills": {
             "rich_leg": {
                 "side": "sell", "quantity_base": "0.1", "average_price": "100",
