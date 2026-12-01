@@ -66,7 +66,7 @@ The MEXC integration uses the current Futures REST host and the Protobuf WebSock
 
 - REST: `https://api.mexc.com`
 - WebSocket: `wss://contract.mexc.com/edge?Trans-Protocol=Protobuf`
-- Protobuf wrapper fields decoded: `ContractWrapper.depthInfo`, `depthMerge` and `tickerDetail`.
+- Protobuf wrapper fields decoded: `ContractWrapper.depthInfo`, `depthMerge` and `tickerDetail`; both depth payload variants are accepted, with range-aware sequencing when begin/end versions are present.
 - Raw binary frames are retained as Base64 in audit records.
 - Effective API fee floors: 0.06% maker and 0.08% taker, based on the published API-only Futures fee schedule. Contract metadata can increase these floors; it cannot reduce them.
 
