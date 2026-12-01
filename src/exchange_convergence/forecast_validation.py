@@ -24,6 +24,8 @@ ENTRY_Z = 1.5
 DEFAULT_HORIZON_HOURS = 24
 MIN_TRAIN_EVENTS = 100
 MIN_HOLDOUT_EVENTS = 50
+MIN_TRAIN_BLOCKS = 30
+MIN_HOLDOUT_BLOCKS = 15
 MAX_CALIBRATION_ERROR = 0.10
 TARGET_NOTIONAL_USDT = 10.0
 BUCKETS = ("1.5_to_2", "2_to_3", "3_plus")
@@ -121,6 +123,35 @@ def _wilson_lower(successes: int, total: int) -> float:
     center = p + z * z / (2 * total)
     margin = z * math.sqrt((p * (1 - p) + z * z / (4 * total)) / total)
     return max(0.0, (center - margin) / denom)
+
+
+def _independent_block_id(stamp: int, horizon_ms: int, max_delay_ms: int) -> int | None:
+    width = 2 * horizon_ms + max_delay_ms
+    if stamp % width >= horizon_ms:
+        return None
+    return stamp // width
+
+
+def _block_groups(samples: list[dict[str, Any]]) -> dict[int, list[dict[str, Any]]]:
+    grouped: dict[int, list[dict[str, Any]]] = defaultdict(list)
+    for sample in samples:
+        grouped[int(sample["independent_block_id"])].append(sample)
+    return grouped
+
+
+def _block_rates(samples: list[dict[str, Any]], outcome: str) -> list[float]:
+    return [
+        sum(item["outcome"] == outcome for item in group) / len(group)
+        for group in _block_groups(samples).values() if group
+    ]
+
+
+def _block_bound(rates: list[float], upper: bool = False) -> float:
+    if len(rates) < 2:
+        return 1.0 if upper else 0.0
+    center = statistics.mean(rates)
+    error = 1.96 * statistics.stdev(rates) / math.sqrt(len(rates))
+    return max(0.0, min(1.0, center + error if upper else center - error))
 
 
 def build_report(
