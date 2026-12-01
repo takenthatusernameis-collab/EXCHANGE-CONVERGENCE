@@ -148,3 +148,34 @@ def test_historical_daily_event_samples_do_not_require_live_book_fields():
 
     assert samples
     assert samples[0]["outcome_timestamp_ms"] - samples[0]["origin_timestamp_ms"] == day
+
+
+
+def test_forecast_validation_requires_cross_sectional_asset_coverage(tmp_path):
+    day = 86_400_000
+    historical = tmp_path / "daily.jsonl"
+    live = tmp_path / "live.jsonl"
+    output = tmp_path / "forecast.json"
+    rows = []
+    for index in range(120):
+        spread = 0.20 if index % 8 == 0 else (0.01 if index % 2 else -0.01)
+        rows.append({
+            "source_type": "historical_daily_candle_close",
+            "base_asset": "BTC",
+            "observed_at_ms": 1_700_000_000_000 + index * day,
+            "signed_spread_100_ln": str(spread),
+            "quality_pass": True,
+        })
+    historical.write_text(
+        "".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8"
+    )
+    live.write_text("", encoding="utf-8")
+
+    report = build_report(
+        live, output, historical_source=historical,
+        now_ms=1_700_000_000_000 + 121 * day,
+    )
+
+    assert report["holdout_validated"] is False
+    assert report["training_asset_count"] <= 1
+    assert "insufficient distinct-asset coverage across training and holdout" in report["blockers"]
