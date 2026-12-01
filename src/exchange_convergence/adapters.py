@@ -499,6 +499,8 @@ class BitgetPublicAdapter:
         )
 
 
+# MEXC API Futures schedule effective 2026-06-01: maker 0.06%, taker 0.08%.
+# The API schedule supersedes web/app promotions and is not account-tier data.
 MEXC_API_MAKER_FEE_RATE = Decimal("0.0006")
 MEXC_API_TAKER_FEE_RATE = Decimal("0.0008")
 
