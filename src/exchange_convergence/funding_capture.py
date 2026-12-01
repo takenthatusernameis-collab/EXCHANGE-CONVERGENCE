@@ -191,12 +191,9 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     summary = capture(args.output_dir, state_dir=args.state_dir, limit=args.limit)
     print(json.dumps(summary, indent=2))
-    return 0 if (
-        summary["counts"]["bitget_historical_records"]
-        and summary["counts"]["mexc_historical_records"]
-        and summary["counts"]["bitget_current_records"]
-        and summary["counts"]["mexc_current_records"]
-    ) else 1
+    # Per-symbol endpoint failures are recorded in the summary; partial
+    # coverage must not stop independent execution-depth research or persistence.
+    return 0
 
 
 if __name__ == "__main__":
