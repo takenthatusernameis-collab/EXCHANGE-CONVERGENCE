@@ -1,0 +1,419 @@
+"""Candidate-specific paired paper-entry authorization from current public evidence.
+
+This module only builds an authorization object for the local paper ledger.
+It has no exchange order, account, transfer, or private-API capability.
+"""
+from __future__ import annotations
+
+import csv
+import json
+import math
+import statistics
+from decimal import Decimal
+from pathlib import Path
+from typing import Any
+
+from .execution import BookFill, PairEntry, build_marketable_pair_entry
+from .models import BookLevel, Exchange, OrderBook, OrderSide
+from .profitability import (
+    AuthorizedPairEntry,
+    ConvergenceForecast,
+    ForecastScenario,
+    ForecastValidationEvidence,
+    FillCostInput,
+    authorize_pair_entry,
+)
+
+D = Decimal
+TARGET_NOTIONAL_USDT = D("10")
+MAX_BOOK_AGE_MS = 15_000
+MAX_PAIR_RECEIVE_SKEW_MS = 10_000
+MIN_FUNDING_HISTORY = 8
+MIN_SPREAD_CHANGES = 30
+CAPITAL_APR_ASSUMPTION = D("0.25")
+PAPER_CAPITAL_USDT = D("10")
+MINIMUM_NET_PROFIT_USDT = D("0.01")
+
+
+def _read_jsonl(path: Path) -> list[dict[str, Any]]:
+    rows = []
+    if not path.exists():
+        return rows
+    with path.open(encoding="utf-8") as handle:
+        for line in handle:
+            try:
+                value = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if isinstance(value, dict):
+                rows.append(value)
+    return rows
+
+
+def _percentile(values: list[float], percentile: float) -> float:
+    if not values:
+        raise ValueError("percentile requires observations")
+    ordered = sorted(values)
+    index = max(0, min(len(ordered) - 1, math.ceil(percentile * len(ordered)) - 1))
+    return ordered[index]
+
+
+def _load_inventory(path: Path) -> dict[tuple[str, str], dict[str, str]]:
+    result = {}
+    with path.open(encoding="utf-8", newline="") as handle:
+        for row in csv.DictReader(handle):
+            result[(row["exchange"].lower(), row["symbol"])] = row
+    return result
+
+
+def _load_latest_books(path: Path) -> dict[tuple[str, str], OrderBook]:
+    latest: dict[tuple[str, str], dict[str, Any]] = {}
+    with path.open(encoding="utf-8") as handle:
+        for line in handle:
+            try:
+                row = json.loads(line)
+                key = (str(row["exchange"]).lower(), str(row["symbol"]))
+                if key not in latest or int(row["received_timestamp_ms"]) > int(latest[key]["received_timestamp_ms"]):
+                    latest[key] = row
+            except (KeyError, TypeError, ValueError, json.JSONDecodeError):
+                continue
+    books = {}
+    for key, row in latest.items():
+        try:
+            books[key] = OrderBook(
+                exchange=Exchange(key[0]),
+                symbol=key[1],
+                exchange_timestamp_ms=int(row["exchange_timestamp_ms"]),
+                received_timestamp_ms=int(row["received_timestamp_ms"]),
+                bids=tuple(BookLevel(D(str(x[0])), D(str(x[2]))) for x in row["bids"]),
+                asks=tuple(BookLevel(D(str(x[0])), D(str(x[2]))) for x in row["asks"]),
+            )
+        except (ValueError, KeyError, TypeError, ArithmeticError):
+            continue
+    return books
+
+
+def _walk_quantity(book: OrderBook, *, side: OrderSide, quantity_base: Decimal) -> BookFill:
+    if quantity_base <= 0:
+        raise ValueError("exit quantity must be positive")
+    levels = book.asks if side is OrderSide.BUY else book.bids
+    remaining = quantity_base
+    notional = D("0")
+    for level in levels:
+        take = min(remaining, level.quantity_base)
+        notional += take * level.price
+        remaining -= take
+        if remaining <= D("0.000000000001"):
+            break
+    if remaining > D("0.000000000001"):
+        raise ValueError(f"insufficient executable depth to close {remaining} base units")
+    return BookFill(
+        side=side,
+        quantity_base=quantity_base,
+        notional_usdt=notional,
+        average_price=notional / quantity_base,
+        top_of_book_price=levels[0].price,
+    )
+
+
+def _funding_forecast(
+    rows: list[dict[str, Any]],
+    *,
+    asset: str,
+    bitget_symbol: str,
+    mexc_symbol: str,
+    rich_venue: str,
+    horizon_hours: int,
+    notional_usdt: Decimal,
+) -> tuple[Decimal, Decimal, dict[str, Any]]:
+    estimates: dict[str, dict[str, Any]] = {}
+    for venue, symbol in (("bitget", bitget_symbol), ("mexc", mexc_symbol)):
+        relevant = [
+            row for row in rows
+            if str(row.get("venue", "")).lower() == venue
+            and str(row.get("symbol", "")) == symbol
+            and str(row.get("base_asset", "")).upper() == asset.upper()
+        ]
+        current = [row for row in relevant if row.get("record_type") == "current_estimate"]
+        historical = [
+            row for row in relevant
+            if row.get("source") == "public_historical_funding_endpoint"
+            and row.get("settlement_timestamp_ms") is not None
+        ]
+        if not current or len(historical) < MIN_FUNDING_HISTORY:
+            raise ValueError(f"funding history/current estimate incomplete for {venue}:{symbol}")
+        current_row = max(current, key=lambda x: int(x.get("captured_at_ms", 0) or 0))
+        historical.sort(key=lambda x: int(x["settlement_timestamp_ms"]))
+        rates = [D(str(row["funding_rate"])) for row in historical[-24:]]
+        if any(not rate.is_finite() for rate in rates):
+            raise ValueError(f"non-finite funding rate in {venue}:{symbol}")
+        interval_raw = current_row.get("funding_interval_hours")
+        if interval_raw in (None, ""):
+            intervals = []
+            for left, right in zip(historical, historical[1:]):
+                delta = int(right["settlement_timestamp_ms"]) - int(left["settlement_timestamp_ms"])
+                if delta > 0:
+                    intervals.append(delta / 3_600_000)
+            interval = D(str(statistics.median(intervals))) if intervals else None
+        else:
+            interval = D(str(interval_raw))
+        if interval is None or interval <= 0:
+            raise ValueError(f"funding interval is unknown for {venue}:{symbol}")
+        median_rate = D(str(statistics.median(rates)))
+        current_rate = D(str(current_row["funding_rate"]))
+        settlements = max(1, math.ceil(horizon_hours / float(interval)))
+        expected_rate_sum = current_rate + median_rate * (settlements - 1)
+        deviations = [abs(float(rate - median_rate)) for rate in rates]
+        rate_uncertainty = D(str(_percentile(deviations, 0.95)))
+        estimates[venue] = {
+            "interval_hours": str(interval),
+            "settlements": settlements,
+            "current_rate": str(current_rate),
+            "historical_median_rate": str(median_rate),
+            "expected_rate_sum": str(expected_rate_sum),
+            "rate_uncertainty_p95": str(rate_uncertainty),
+        }
+
+    bitget_sum = D(estimates["bitget"]["expected_rate_sum"])
+    mexc_sum = D(estimates["mexc"]["expected_rate_sum"])
+    # Positive funding is received by shorts and paid by longs.
+    if rich_venue == "bitget":
+        cash_flow = notional_usdt * (bitget_sum - mexc_sum)
+    else:
+        cash_flow = notional_usdt * (mexc_sum - bitget_sum)
+    uncertainty = notional_usdt * (
+        D(estimates["bitget"]["rate_uncertainty_p95"]) * int(estimates["bitget"]["settlements"])
+        + D(estimates["mexc"]["rate_uncertainty_p95"]) * int(estimates["mexc"]["settlements"])
+    )
+    return cash_flow, uncertainty, estimates
+
+
+def _legging_risk(
+    rows: list[dict[str, Any]], *, asset: str, notional_usdt: Decimal
+) -> tuple[Decimal, Decimal, dict[str, Any]]:
+    selected = []
+    for row in rows:
+        if str(row.get("base_asset", "")).upper() != asset.upper() or row.get("quality_pass") is not True:
+            continue
+        try:
+            selected.append((int(row["observed_at_ms"]), float(row["signed_spread_100_ln"])))
+        except (KeyError, TypeError, ValueError):
+            continue
+    selected.sort()
+    changes = [
+        abs(right[1] - left[1])
+        for left, right in zip(selected, selected[1:])
+        if right[0] > left[0]
+    ]
+    if len(changes) < MIN_SPREAD_CHANGES:
+        raise ValueError(
+            f"only {len(changes)} valid one-minute spread changes; {MIN_SPREAD_CHANGES} required for legging-risk calibration"
+        )
+    p95, p99 = _percentile(changes, 0.95), _percentile(changes, 0.99)
+    return (
+        notional_usdt * D(str(p95)) / D("100"),
+        notional_usdt * D(str(p99)) / D("100"),
+        {"observations": len(changes), "p95_abs_spread_change_pct_points": p95, "p99_abs_spread_change_pct_points": p99},
+    )
+
+
+def build_candidate_authorization(
+    *,
+    asset: str,
+    candidate_forecast: dict[str, Any],
+    forecast_report: dict[str, Any],
+    depth_dir: Path,
+    funding_observations_path: Path,
+    research_observations_path: Path,
+    now_ms: int,
+    target_notional_usdt: Decimal = TARGET_NOTIONAL_USDT,
+) -> tuple[AuthorizedPairEntry, dict[str, Any]]:
+    """Build a complete, auditable authorization or raise with a specific blocker."""
+    if forecast_report.get("holdout_validated") is not True or candidate_forecast.get("holdout_validated") is not True:
+        raise ValueError("independent walk-forward forecast is not validated")
+    if target_notional_usdt != TARGET_NOTIONAL_USDT:
+        raise ValueError("the deployed paper sizing policy is fixed at $10 per leg")
+
+    inventory = _load_inventory(depth_dir / "venue_contract_inventory.csv")
+    common = {}
+    with (depth_dir / "common_universe.csv").open(encoding="utf-8", newline="") as handle:
+        for row in csv.DictReader(handle):
+            if row["base_asset"].upper() == asset.upper():
+                common = row
+                break
+    if not common:
+        raise ValueError("candidate is not in the current common USDT-perpetual universe")
+    bitget_symbol, mexc_symbol = common["bitget_symbol"], common["mexc_symbol"]
+    books = _load_latest_books(depth_dir / "depth_snapshots.jsonl")
+    bitget_book = books.get(("bitget", bitget_symbol))
+    mexc_book = books.get(("mexc", mexc_symbol))
+    if bitget_book is None or mexc_book is None:
+        raise ValueError("fresh paired executable depth is missing")
+    for label, book in (("Bitget", bitget_book), ("MEXC", mexc_book)):
+        book.validate(max_age_ms=MAX_BOOK_AGE_MS)
+        age = now_ms - book.received_timestamp_ms
+        if age < -1_000 or age > MAX_BOOK_AGE_MS:
+            raise ValueError(f"{label} executable book receipt age {age}ms is outside tolerance")
+    receive_skew = abs(bitget_book.received_timestamp_ms - mexc_book.received_timestamp_ms)
+    if receive_skew > MAX_PAIR_RECEIVE_SKEW_MS:
+        raise ValueError(f"paired executable book receive skew {receive_skew}ms exceeds tolerance")
+
+    rich_venue = str(candidate_forecast.get("rich_venue", "")).lower()
+    pair_entry: PairEntry = build_marketable_pair_entry(
+        rich_venue=rich_venue,
+        bitget_book=bitget_book,
+        mexc_book=mexc_book,
+        target_notional_per_leg_usdt=target_notional_usdt,
+    )
+    rich_symbol = bitget_symbol if rich_venue == "bitget" else mexc_symbol
+    cheap_venue = "mexc" if rich_venue == "bitget" else "bitget"
+    cheap_symbol = mexc_symbol if rich_venue == "bitget" else bitget_symbol
+    rich_inventory = inventory[(rich_venue, rich_symbol)]
+    cheap_inventory = inventory[(cheap_venue, cheap_symbol)]
+    for label, row, fill in (
+        ("rich", rich_inventory, pair_entry.rich_fill),
+        ("cheap", cheap_inventory, pair_entry.cheap_fill),
+    ):
+        minimum_base = D(row["min_order_qty_native"]) * D(row["contract_size_base"])
+        if fill.quantity_base < minimum_base:
+            raise ValueError(f"{label} leg is below exchange minimum base quantity")
+        minimum_notional = row.get("min_notional_usdt", "")
+        if minimum_notional and fill.notional_usdt < D(minimum_notional):
+            raise ValueError(f"{label} leg is below exchange minimum notional")
+
+    rich_book, cheap_book = (
+        (bitget_book, mexc_book) if rich_venue == "bitget" else (mexc_book, bitget_book)
+    )
+    rich_exit = _walk_quantity(rich_book, side=OrderSide.BUY, quantity_base=pair_entry.rich_fill.quantity_base)
+    cheap_exit = _walk_quantity(cheap_book, side=OrderSide.SELL, quantity_base=pair_entry.cheap_fill.quantity_base)
+    rich_fee, cheap_fee = D(rich_inventory["taker_fee_rate"]), D(cheap_inventory["taker_fee_rate"])
+    entry_fills = (
+        FillCostInput(pair_entry.rich_fill, rich_book.mid_price, rich_fee),
+        FillCostInput(pair_entry.cheap_fill, cheap_book.mid_price, cheap_fee),
+    )
+    exit_fills = (
+        FillCostInput(rich_exit, rich_book.mid_price, rich_fee),
+        FillCostInput(cheap_exit, cheap_book.mid_price, cheap_fee),
+    )
+
+    horizon_hours = int(candidate_forecast["horizon_hours"])
+    funding_rows = _read_jsonl(funding_observations_path)
+    funding_cash, funding_uncertainty, funding_details = _funding_forecast(
+        funding_rows,
+        asset=asset,
+        bitget_symbol=bitget_symbol,
+        mexc_symbol=mexc_symbol,
+        rich_venue=rich_venue,
+        horizon_hours=horizon_hours,
+        notional_usdt=target_notional_usdt,
+    )
+    spread_rows = _read_jsonl(research_observations_path)
+    execution_delay, legging_risk, delay_details = _legging_risk(
+        spread_rows, asset=asset, notional_usdt=target_notional_usdt
+    )
+
+    scenario_values = candidate_forecast.get("scenarios")
+    if not isinstance(scenario_values, list):
+        raise ValueError("candidate forecast scenarios are missing")
+    scenarios = tuple(
+        ForecastScenario(
+            name=str(row["name"]),
+            probability=D(str(row["probability"])),
+            gross_pnl_usdt=D(str(row["gross_pnl_per_10_usdt_leg"])),
+        )
+        for row in scenario_values
+    )
+    cutoff = int(forecast_report["training_cutoff_ms"])
+    holdout_start = int(forecast_report["holdout_start_ms"])
+    holdout_end = int(forecast_report["holdout_end_ms"])
+    validated_at = int(forecast_report["validated_at_ms"])
+    holdout_count = int(forecast_report["holdout_event_count"])
+    calibration_error = D(str(forecast_report["holdout_calibration_error"]))
+    evidence = ForecastValidationEvidence(
+        holdout_id=f"{horizon_hours}h:{holdout_start}:{holdout_end}",
+        report_sha256=str(forecast_report["report_sha256"]),
+        training_data_end_ms=cutoff - 1,
+        holdout_start_ms=holdout_start,
+        holdout_end_ms=holdout_end,
+        validated_at_ms=validated_at,
+        holdout_observation_count=holdout_count,
+        probability_calibration_error=calibration_error,
+        maximum_calibration_error=D("0.10"),
+    )
+    forecast = ConvergenceForecast(
+        horizon=f"{horizon_hours}h" if horizon_hours in (1, 4, 12, 24) else "24h",
+        model_id=str(candidate_forecast["model_id"]),
+        holdout_id=evidence.holdout_id,
+        out_of_sample_validated=True,
+        calibration_observation_count=holdout_count,
+        validation_evidence=evidence,
+        scenarios=scenarios,
+    )
+
+    exit_slippage = sum(
+        (
+            max(D("0"), item.fill.quantity_base * (item.fill.average_price - item.reference_mid))
+            if item.fill.side is OrderSide.BUY
+            else max(D("0"), item.fill.quantity_base * (item.reference_mid - item.fill.average_price))
+        )
+        for item in exit_fills
+    )
+    point_probability = D(str(candidate_forecast["holdout_probability_calibrated"]))
+    conservative_probability = D(str(candidate_forecast["conservative_convergence_probability"]))
+    scenario_spread = max(
+        abs(scenarios[i].gross_pnl_usdt - scenarios[j].gross_pnl_usdt)
+        for i in range(len(scenarios))
+        for j in range(i + 1, len(scenarios))
+    )
+    model_uncertainty = max(D("0"), point_probability - conservative_probability) * scenario_spread
+    model_uncertainty += funding_uncertainty
+    capital_lockup = (
+        PAPER_CAPITAL_USDT * CAPITAL_APR_ASSUMPTION * D(horizon_hours) / D("8760")
+    )
+
+    summary = json.loads((depth_dir / "summary.json").read_text(encoding="utf-8"))
+    offsets = summary.get("clock_calibrations", {})
+    bitget_offset = int(offsets.get("bitget", {}).get("offset_ms", 0))
+    mexc_offset = int(offsets.get("mexc", {}).get("offset_ms", 0))
+    authorization = authorize_pair_entry(
+        pair_entry=pair_entry,
+        bitget_book=bitget_book,
+        mexc_book=mexc_book,
+        entry_fills=entry_fills,
+        exit_fills=exit_fills,
+        funding_cash_flow_usdt=funding_cash,
+        transfer_fees_usdt=D("0"),  # both venue balances are pre-funded in this paper policy
+        capital_opportunity_cost_usdt=D("0"),  # included once in the capital-lockup charge below
+        execution_delay_cost_usdt=execution_delay,
+        capital_lockup_cost_usdt=capital_lockup,
+        cancel_replace_costs_usdt=D("0"),  # marketable book-walk fills leave no resting orders
+        legging_risk_reserve_usdt=legging_risk,
+        emergency_exit_reserve_usdt=exit_slippage * D("2"),
+        model_uncertainty_reserve_usdt=model_uncertainty,
+        other_costs_usdt=D("0"),
+        now_ms=now_ms,
+        bitget_clock_offset_ms=bitget_offset,
+        mexc_clock_offset_ms=mexc_offset,
+        forecast=forecast,
+        minimum_net_profit_usdt=MINIMUM_NET_PROFIT_USDT,
+    )
+    diagnostics = {
+        "base_asset": asset.upper(),
+        "rich_venue": rich_venue,
+        "target_notional_per_leg_usdt": str(target_notional_usdt),
+        "expected_gross_pnl_usdt": str(authorization.decision.expected_gross_pnl_usdt),
+        "net_frictions_usdt": str(authorization.decision.net_frictions_usdt),
+        "expected_net_pnl_usdt": str(authorization.decision.expected_net_pnl_usdt),
+        "approved": authorization.decision.approved,
+        "funding_forecast": funding_details,
+        "funding_cash_flow_usdt": str(funding_cash),
+        "funding_uncertainty_reserve_usdt": str(funding_uncertainty),
+        "legging_risk": delay_details,
+        "execution_delay_cost_usdt": str(execution_delay),
+        "legging_risk_reserve_usdt": str(legging_risk),
+        "capital_lockup_apr_assumption": str(CAPITAL_APR_ASSUMPTION),
+        "capital_lockup_cost_usdt": str(capital_lockup),
+        "pre_funded_both_venues_assumption": True,
+        "minimum_net_profit_usdt": str(MINIMUM_NET_PROFIT_USDT),
+    }
+    return authorization, diagnostics
