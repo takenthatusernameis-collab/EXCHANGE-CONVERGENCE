@@ -132,48 +132,78 @@ def observe(input_path: Path, output_dir: Path, *, top_k: int = 20) -> dict[str,
     candidates: list[dict[str, Any]] = []
     rejected: list[dict[str, Any]] = []
 
-    if input_path.exists():
-        with gzip.open(input_path, "rt", encoding="utf-8") as source:
-            for line_number, line in enumerate(source, start=1):
-                if not line.strip():
-                    continue
-                counts["rows_seen"] += 1
-                try:
-                    row = json.loads(line)
-                except json.JSONDecodeError as exc:
-                    raise ValueError(f"invalid JSON at input line {line_number}") from exc
-                if not isinstance(row, dict):
-                    counts["invalid_row"] += 1
-                    continue
-                if row.get("observation_type") == "run_final_acceptance":
-                    counts["final_acceptance_rows"] += 1
-                    continue
-                if row.get("quality_pass") is not True:
-                    counts["upstream_quality_rejected"] += 1
-                    rejected.append({
-                        "line_number": line_number,
-                        "base_asset": row.get("base_asset"),
-                        "observed_at_ms": row.get("observed_at_ms"),
-                        "reason": "upstream_quality_gate_failed",
-                        "upstream_reasons": row.get("quality_failures") or [],
-                    })
-                    continue
-                candidate, reason = _parse_candidate(row)
-                if reason:
-                    counts[reason.split(":", 1)[0]] += 1
-                    rejected.append({
-                        "line_number": line_number,
-                        "base_asset": row.get("base_asset"),
-                        "observed_at_ms": row.get("observed_at_ms"),
-                        "reason": reason,
-                    })
-                    continue
-                assert candidate is not None
-                candidates.append(candidate)
-    else:
+    capture_input_status = "read_ok" if input_path.exists() else "missing"
+    capture_input_error: str | None = None
+    if capture_input_status == "missing":
         counts["capture_input_missing"] += 1
+    else:
+        try:
+            with gzip.open(input_path, "rt", encoding="utf-8") as source:
+                for line_number, line in enumerate(source, start=1):
+                    if not line.strip():
+                        continue
+                    counts["rows_seen"] += 1
+                    try:
+                        row = json.loads(line)
+                    except json.JSONDecodeError as exc:
+                        raise ValueError(
+                            f"invalid JSON at input line {line_number}"
+                        ) from exc
+                    if not isinstance(row, dict):
+                        counts["invalid_row"] += 1
+                        continue
+                    if row.get("observation_type") == "run_final_acceptance":
+                        counts["final_acceptance_rows"] += 1
+                        continue
+                    if row.get("quality_pass") is not True:
+                        counts["upstream_quality_rejected"] += 1
+                        rejected.append({
+                            "line_number": line_number,
+                            "base_asset": row.get("base_asset"),
+                            "observed_at_ms": row.get("observed_at_ms"),
+                            "reason": "upstream_quality_gate_failed",
+                            "upstream_reasons": row.get("quality_failures") or [],
+                        })
+                        continue
+                    candidate, reason = _parse_candidate(row)
+                    if reason:
+                        counts[reason.split(":", 1)[0]] += 1
+                        rejected.append({
+                            "line_number": line_number,
+                            "base_asset": row.get("base_asset"),
+                            "observed_at_ms": row.get("observed_at_ms"),
+                            "reason": reason,
+                        })
+                        continue
+                    assert candidate is not None
+                    candidates.append(candidate)
+        except (OSError, EOFError, UnicodeDecodeError, ValueError) as exc:
+            # Never promote a partial/corrupt capture into research state.
+            # Emit an empty ledger and a machine-readable failure reason instead.
+            capture_input_status = "read_error"
+            capture_input_error = f"{type(exc).__name__}: {exc}"
+            counts.clear()
+            counts["capture_input_error"] += 1
+            candidates.clear()
+            rejected.clear()
+            rejected.append({
+                "reason": "capture_input_read_error",
+                "detail": capture_input_error,
+            })
 
-    cutoffs = _cross_sectional_outlier_cutoffs(candidates)
+    try:
+        cutoffs = _cross_sectional_outlier_cutoffs(candidates)
+    except (InvalidOperation, ArithmeticError, TypeError, ValueError) as exc:
+        capture_input_status = "screen_error"
+        capture_input_error = f"{type(exc).__name__}: {exc}"
+        counts["cross_sectional_screen_error"] += 1
+        candidates.clear()
+        rejected.clear()
+        rejected.append({
+            "reason": "cross_sectional_screen_error",
+            "detail": capture_input_error,
+        })
+        cutoffs = {}
     accepted: list[dict[str, Any]] = []
     for item in candidates:
         cutoff = cutoffs.get(item["observed_at_ms"] // 60_000)
@@ -219,6 +249,8 @@ def observe(input_path: Path, output_dir: Path, *, top_k: int = 20) -> dict[str,
         "mode": "live_shadow_observation_only",
         "input_file": input_path.name,
         "input_present": input_path.exists(),
+        "capture_input_status": capture_input_status,
+        "capture_input_error": capture_input_error,
         "counts": dict(sorted(counts.items())),
         "unique_assets_with_quality_pass": len(latest_by_asset),
         "diagnostic_ranked_candidates": ranked,
