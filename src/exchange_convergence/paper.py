@@ -219,6 +219,8 @@ class PaperLedger:
         additional_costs_usdt: Decimal,
         funding_cash_flow_by_venue_usdt: dict[str, Decimal],
         additional_costs_by_venue_usdt: dict[str, Decimal],
+        bitget_clock_uncertainty_ms: int = 0,
+        mexc_clock_uncertainty_ms: int = 0,
         max_book_age_ms: int = 15_000,
         max_pair_timestamp_skew_ms: int = 10_000,
     ) -> PaperClosedPosition:
@@ -253,6 +255,8 @@ class PaperLedger:
             now_ms=now_ms,
             bitget_clock_offset_ms=bitget_clock_offset_ms,
             mexc_clock_offset_ms=mexc_clock_offset_ms,
+            bitget_clock_uncertainty_ms=bitget_clock_uncertainty_ms,
+            mexc_clock_uncertainty_ms=mexc_clock_uncertainty_ms,
             max_book_age_ms=max_book_age_ms,
             max_pair_timestamp_skew_ms=max_pair_timestamp_skew_ms,
         )
@@ -288,11 +292,19 @@ class PaperLedger:
         now_ms: int,
         bitget_clock_offset_ms: int,
         mexc_clock_offset_ms: int,
-        max_book_age_ms: int,
-        max_pair_timestamp_skew_ms: int,
+        bitget_clock_uncertainty_ms: int = 0,
+        mexc_clock_uncertainty_ms: int = 0,
+        max_book_age_ms: int = 15_000,
+        max_pair_timestamp_skew_ms: int = 10_000,
     ) -> None:
-        if now_ms <= 0 or max_book_age_ms < 0 or max_pair_timestamp_skew_ms < 0:
-            raise ValueError("execution clock and freshness limits must be valid")
+        if (
+            now_ms <= 0
+            or max_book_age_ms < 0
+            or max_pair_timestamp_skew_ms < 0
+            or bitget_clock_uncertainty_ms < 0
+            or mexc_clock_uncertainty_ms < 0
+        ):
+            raise ValueError("execution clock, calibration uncertainty and freshness limits must be valid")
         if bitget_book.exchange is not Exchange.BITGET:
             raise ValueError("bitget_book must contain a Bitget order book")
         if mexc_book.exchange is not Exchange.MEXC:
@@ -306,8 +318,16 @@ class PaperLedger:
                 raise ValueError(f"blocked: {label} book receipt timestamp is in the future")
         bitget_ts = bitget_book.exchange_timestamp_ms + bitget_clock_offset_ms
         mexc_ts = mexc_book.exchange_timestamp_ms + mexc_clock_offset_ms
-        if abs(bitget_ts - mexc_ts) > max_pair_timestamp_skew_ms:
-            raise ValueError("blocked: corrected pair timestamp skew exceeds the configured limit")
+        conservative_skew_ms = (
+            abs(bitget_ts - mexc_ts)
+            + bitget_clock_uncertainty_ms
+            + mexc_clock_uncertainty_ms
+        )
+        if conservative_skew_ms > max_pair_timestamp_skew_ms:
+            raise ValueError(
+                "blocked: corrected pair timestamp skew plus calibration uncertainty "
+                "exceeds the configured limit"
+            )
 
     @staticmethod
     def _validate_exit_fill(
