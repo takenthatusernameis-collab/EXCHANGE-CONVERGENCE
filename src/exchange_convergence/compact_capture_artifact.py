@@ -170,13 +170,44 @@ def compact_capture_artifact(input_dir: Path, output_dir: Path) -> dict[str, Any
         json.dump(archived_summary, handle, separators=(",", ":"), sort_keys=True)
         handle.write("\n")
 
+    final_quality_pass_assets = sum(
+        final_by_asset.get(asset, {}).get("quality_pass") is True
+        and status_by_asset.get(asset, {}).get("final_pair_quality_pass") is True
+        for asset in assets
+    )
+    final_quality_rejections: dict[str, int] = {}
+    for asset in assets:
+        status = status_by_asset.get(asset, {})
+        reasons = status.get("final_pair_quality_failures") or []
+        for reason in reasons:
+            key = str(reason)
+            final_quality_rejections[key] = final_quality_rejections.get(key, 0) + 1
+    final_quality_denominator = expected or len(assets)
+    final_quality_rate = (
+        final_quality_pass_assets / final_quality_denominator
+        if final_quality_denominator
+        else 0.0
+    )
+
     manifest = {
-        "schema_version": 1,
+        "schema_version": 2,
         "run_id": run_id,
         "source_sha": source_sha,
         "expected_symbols": expected,
         "rows_written": len(assets),
         "rows_with_final_acceptance_sample": len(final_by_asset),
+        "rows_with_final_acceptance_quality_pass": final_quality_pass_assets,
+        "final_sample_quality_pass_rate": round(final_quality_rate, 6),
+        "final_sample_data_quality_pass": (
+            final_quality_denominator > 0
+            and final_quality_pass_assets == final_quality_denominator
+            and len(final_by_asset) == final_quality_denominator
+        ),
+        "final_sample_quality_rejection_reasons": dict(sorted(final_quality_rejections.items())),
+        "operational_pass_semantics": (
+            "Capture coverage and operational gate only; it does not assert that "
+            "the final per-symbol sample passed the paired-data quality gate."
+        ),
         "rows_with_fallback_sample": sum(
             asset not in final_by_asset and asset in last_by_asset for asset in assets
         ),
