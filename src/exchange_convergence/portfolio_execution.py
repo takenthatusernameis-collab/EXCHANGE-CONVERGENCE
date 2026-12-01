@@ -375,6 +375,7 @@ def build_candidate_authorization(
     research_observations_path: Path,
     now_ms: int,
     execution_risk_observations_path: Path | None = None,
+    venue_balances_usdt: dict[str, Decimal] | None = None,
     target_notional_usdt: Decimal = TARGET_NOTIONAL_USDT,
 ) -> tuple[AuthorizedPairEntry, dict[str, Any]]:
     """Build a complete, auditable authorization or raise with a specific blocker."""
@@ -387,6 +388,12 @@ def build_candidate_authorization(
         raise ValueError("target notional exceeds the $5-per-venue, 2x paper margin allocation")
 
     inventory = _load_inventory(depth_dir / "venue_contract_inventory.csv")
+    balances = {
+        venue: D(str((venue_balances_usdt or {}).get(
+            venue, PAPER_CAPITAL_USDT / D("2")
+        )))
+        for venue in ("bitget", "mexc")
+    }
     common = {}
     with (depth_dir / "common_universe.csv").open(encoding="utf-8", newline="") as handle:
         for row in csv.DictReader(handle):
@@ -434,11 +441,33 @@ def build_candidate_authorization(
     spread_scale_ratio = abs(current_spread / candidate_spread)
     if spread_scale_ratio < D("0.5") or spread_scale_ratio > D("2"):
         raise ValueError("current executable spread magnitude is outside the forecast feature tolerance")
+    rich_symbol = bitget_symbol if rich_venue == "bitget" else mexc_symbol
+    cheap_venue = "mexc" if rich_venue == "bitget" else "bitget"
+    cheap_symbol = mexc_symbol if rich_venue == "bitget" else bitget_symbol
+    rich_inventory = inventory[(rich_venue, rich_symbol)]
+    cheap_inventory = inventory[(cheap_venue, cheap_symbol)]
+    rich_fee = D(rich_inventory["taker_fee_rate"])
+    cheap_fee = D(cheap_inventory["taker_fee_rate"])
+    max_notional_by_venue = {
+        rich_venue: min(
+            PAPER_MARGIN_PER_VENUE_USDT * PAPER_LEVERAGE,
+            balances[rich_venue] / (D("1") / PAPER_LEVERAGE + rich_fee),
+        ),
+        cheap_venue: min(
+            PAPER_MARGIN_PER_VENUE_USDT * PAPER_LEVERAGE,
+            balances[cheap_venue] / (D("1") / PAPER_LEVERAGE + cheap_fee),
+        ),
+    }
+    effective_target_notional = min(
+        target_notional_usdt, *max_notional_by_venue.values()
+    ).quantize(D("0.01"), rounding=ROUND_DOWN)
+    if effective_target_notional <= 0:
+        raise ValueError("venue balances cannot cover paired margin and entry fees")
     sequential = simulate_sequential_pair_entry(
         rich_venue=rich_venue,
         bitget_book=bitget_book,
         mexc_book=mexc_book,
-        target_notional_per_leg_usdt=target_notional_usdt,
+        target_notional_per_leg_usdt=effective_target_notional,
         second_leg_depth_haircut=D("0.25"),
     )
     if not sequential.complete or sequential.pair_entry is None:
@@ -456,11 +485,6 @@ def build_candidate_authorization(
     )
     if not emergency_stress.complete and emergency_stress.residual_unhedged_notional_usdt != 0:
         raise ValueError("emergency partial-fill replay leaves residual unhedged notional")
-    rich_symbol = bitget_symbol if rich_venue == "bitget" else mexc_symbol
-    cheap_venue = "mexc" if rich_venue == "bitget" else "bitget"
-    cheap_symbol = mexc_symbol if rich_venue == "bitget" else bitget_symbol
-    rich_inventory = inventory[(rich_venue, rich_symbol)]
-    cheap_inventory = inventory[(cheap_venue, cheap_symbol)]
     def round_fill_to_exchange_step(fill: BookFill, row: dict[str, str], label: str) -> BookFill:
         contract_size = D(row["contract_size_base"])
         qty_step = D(row["qty_step"])
@@ -490,7 +514,7 @@ def build_candidate_authorization(
     rounded_rich = round_fill_to_exchange_step(pair_entry.rich_fill, rich_inventory, "rich")
     rounded_cheap = round_fill_to_exchange_step(pair_entry.cheap_fill, cheap_inventory, "cheap")
     notional_gap = abs(rounded_rich.notional_usdt - rounded_cheap.notional_usdt)
-    if notional_gap > target_notional_usdt * D("0.01"):
+    if notional_gap > effective_target_notional * D("0.01"):
         raise ValueError("exchange quantity-step rounding creates more than 1% paired notional imbalance")
     pair_entry = replace(pair_entry, rich_fill=rounded_rich, cheap_fill=rounded_cheap)
 
@@ -499,7 +523,6 @@ def build_candidate_authorization(
     )
     rich_exit = _walk_quantity(rich_book, side=OrderSide.BUY, quantity_base=pair_entry.rich_fill.quantity_base)
     cheap_exit = _walk_quantity(cheap_book, side=OrderSide.SELL, quantity_base=pair_entry.cheap_fill.quantity_base)
-    rich_fee, cheap_fee = D(rich_inventory["taker_fee_rate"]), D(cheap_inventory["taker_fee_rate"])
     entry_fills = (
         FillCostInput(pair_entry.rich_fill, rich_book.mid_price, rich_fee),
         FillCostInput(pair_entry.cheap_fill, cheap_book.mid_price, cheap_fee),
@@ -518,7 +541,7 @@ def build_candidate_authorization(
         mexc_symbol=mexc_symbol,
         rich_venue=rich_venue,
         horizon_hours=horizon_hours,
-        notional_usdt=target_notional_usdt,
+        notional_usdt=effective_target_notional,
         now_ms=now_ms,
     )
     risk_rows = (
@@ -539,7 +562,10 @@ def build_candidate_authorization(
         ForecastScenario(
             name=str(row["name"]),
             probability=D(str(row["probability"])),
-            gross_pnl_usdt=D(str(row["gross_pnl_per_10_usdt_leg"])),
+            gross_pnl_usdt=(
+                D(str(row["gross_pnl_per_10_usdt_leg"]))
+                * effective_target_notional / target_notional_usdt
+            ),
         )
         for row in scenario_values
     )
@@ -620,7 +646,14 @@ def build_candidate_authorization(
     diagnostics = {
         "base_asset": asset.upper(),
         "rich_venue": rich_venue,
-        "target_notional_per_leg_usdt": str(target_notional_usdt),
+        "requested_target_notional_per_leg_usdt": str(target_notional_usdt),
+        "target_notional_per_leg_usdt": str(effective_target_notional),
+        "venue_balances_usdt": {venue: str(value) for venue, value in balances.items()},
+        "venue_fee_rates": {rich_venue: str(rich_fee), cheap_venue: str(cheap_fee)},
+        "maximum_fee_and_margin_funded_notional_by_venue_usdt": {
+            venue: str(value) for venue, value in max_notional_by_venue.items()
+        },
+        "balance_limited_sizing": effective_target_notional < target_notional_usdt,
         "expected_gross_pnl_usdt": str(authorization.decision.expected_gross_pnl_usdt),
         "net_frictions_usdt": str(authorization.decision.net_frictions_usdt),
         "expected_net_pnl_usdt": str(authorization.decision.expected_net_pnl_usdt),
