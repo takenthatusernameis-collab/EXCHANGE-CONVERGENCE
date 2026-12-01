@@ -85,11 +85,14 @@ def decide_cycle(
     execution_cost_report_path: Path | None = None,
     funding_summary_path: Path | None = None,
     event_study_report_path: Path | None = None,
+    forecast_report_path: Path | None = None,
 ) -> dict[str, Any]:
     """Produce one auditable decision per cycle without optimistic imputations."""
     execution_report = _read_json(execution_cost_report_path)
     funding_report = _read_json(funding_summary_path)
     event_report = _read_json(event_study_report_path)
+    forecast_report = _read_json(forecast_report_path)
+    forecasts_by_asset = forecast_report.get("candidate_forecasts", {})
     execution_by_asset = {
         str(row.get("base_asset", "")).upper(): row
         for row in execution_report.get("diagnostic_pairs", [])
@@ -110,6 +113,7 @@ def decide_cycle(
         candidates.append({
             "base_asset": asset,
             **metrics,
+            "validated_forecast": forecasts_by_asset.get(asset),
             "execution_cost_evidence": {
                 "available": bool(execution),
                 "immediate_round_trip_after_known_fees_usdt": execution.get(
@@ -128,8 +132,10 @@ def decide_cycle(
 
     blockers = [
         "chronological independent holdout validation and calibrated forecast are absent"
-        if event_report.get("holdout_validated") is not True
-        else "event-study report is not a calibrated candidate-level probability forecast",
+        if forecast_report.get("holdout_validated") is not True
+        else "validated forecast has no candidate-specific scenario output for the current opportunity"
+        if not forecasts_by_asset
+        else "",
         "complete candidate-specific round-trip friction is not available in the decision input"
         if execution_report.get("paper_entry_authorized") is not True
         else "execution report does not supply the complete profitability authorization object",
@@ -139,6 +145,7 @@ def decide_cycle(
         "venue-specific deployable balances, transfer delay and capital-lockup costs are not modeled",
         "paired partial-fill, sequential-leg and emergency-unwind outcomes are not connected to portfolio execution",
     ]
+    blockers = [item for item in blockers if item]
     open_count = int(previous_portfolio.get("open_positions_count", 0) or 0)
     if open_count:
         action = "HOLD"
@@ -164,7 +171,10 @@ def decide_cycle(
             "funding_summary_present": bool(funding_report),
             "funding_summary_status": funding_report.get("status", "unknown"),
             "event_study_report_present": bool(event_report),
-            "event_study_holdout_validated": event_report.get("holdout_validated") is True,
+            "walk_forward_forecast_report_present": bool(forecast_report),
+            "walk_forward_forecast_status": forecast_report.get("status", "unknown"),
+            "walk_forward_holdout_validated": forecast_report.get("holdout_validated") is True,
+            "walk_forward_candidate_forecast_count": len(forecasts_by_asset) if isinstance(forecasts_by_asset, dict) else 0,
         },
         "candidates": candidates[:50],
         "minimum_history_observations": MIN_HISTORY,
