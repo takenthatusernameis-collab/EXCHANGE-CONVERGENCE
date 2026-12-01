@@ -408,3 +408,14 @@ def test_public_rest_client_paces_concurrent_request_starts(monkeypatch):
         later - earlier >= 0.035
         for earlier, later in zip(starts, starts[1:])
     )
+
+
+
+def test_mexc_api_adapter_uses_current_host_and_api_fee_floors():
+    adapter = MexcPublicAdapter()
+    assert adapter.client.base_url == "https://api.mexc.com"
+
+    client = FakePublicClient(mexc_contract_payload())
+    contracts = MexcPublicAdapter(client=client).contracts()
+    assert contracts[0].maker_fee_rate == D("0.0006")
+    assert contracts[0].taker_fee_rate == D("0.0008")
