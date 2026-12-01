@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import base64
 import gzip
 import hashlib
 import json
@@ -34,7 +35,7 @@ from .stream_capture import ClockCalibration, measure_clock_calibration
 from .universe import CommonContract, build_common_universe
 
 BITGET_WS_URL = "wss://ws.bitget.com/v3/ws/public"
-MEXC_WS_URL = "wss://contract.mexc.com/edge"
+MEXC_WS_URL = "wss://contract.mexc.com/edge?Trans-Protocol=Protobuf"
 SHARD_SIZE = 40
 SCREEN_MAX_AGE_MS = 120_000
 SCREEN_MAX_SOURCE_SKEW_MS = 60_000
@@ -590,7 +591,11 @@ async def _mexc_shard(
                             "exchange": "mexc",
                             "shard": shard_id,
                             "received_timestamp_ms": received,
-                            "raw_message": text,
+                            **(
+                                {"raw_message_base64": base64.b64encode(message).decode("ascii")}
+                                if isinstance(message, bytes)
+                                else {"raw_message": text}
+                            ),
                         })
                         try:
                             envelope = json.loads(text)
@@ -1134,7 +1139,7 @@ async def run_capture(
     })
     bitget_adapter = BitgetPublicAdapter()
     mexc_adapter = MexcPublicAdapter(PublicRestClient(
-        base_url="https://contract.mexc.com",
+        base_url="https://api.mexc.com",
         timeout_seconds=10.0,
         min_request_interval_seconds=0.25,
         max_retries=1,
