@@ -37,6 +37,7 @@ from .universe import CommonContract, build_common_universe
 BITGET_WS_URL = "wss://ws.bitget.com/v3/ws/public"
 MEXC_WS_URL = "wss://contract.mexc.com/edge?Trans-Protocol=Protobuf"
 SHARD_SIZE = 40
+MIN_OPERATIONAL_QUALITY_PAIRS = 20
 SCREEN_MAX_AGE_MS = 120_000
 SCREEN_MAX_SOURCE_SKEW_MS = 60_000
 OBSERVATION_INTERVAL_SECONDS = 60
@@ -1078,23 +1079,22 @@ def _operational_gate(
 ) -> dict[str, bool]:
     """Evaluate full-universe capture integrity independently of momentary eligibility.
 
-    Per-observation freshness and timestamp skew remain strict. A quiet contract
-    can have an older last-delta receipt time while its sequence-valid book is
-    still correctly maintained by a healthy stream; that state is reported
-    separately in fresh_books_at_end and final pair-quality diagnostics.
+    Per-observation freshness and timestamp skew remain strict. Contracts with
+    missing, stale, shallow or otherwise invalid books are excluded individually;
+    they do not invalidate the entire cross-sectional capture. The cycle requires
+    at least MIN_OPERATIONAL_QUALITY_PAIRS usable pairs on both venues. Shard
+    failures remain visible in diagnostics and reduce the eligible set. A quiet
+    contract can retain a sequence-valid book without a recent delta; that state
+    is reported separately in fresh_books_at_end and pair-quality diagnostics.
     """
     return {
         "complete_common_universe_selected": full_count > 0 and selected_count == full_count,
-        "bitget_snapshot_coverage_complete": bitget_snapshots == full_count,
-        "mexc_snapshot_coverage_complete": mexc_snapshots == full_count,
-        "bitget_books_valid_at_completion": bitget_valid == full_count,
-        "mexc_books_valid_at_completion": mexc_valid == full_count,
-        "every_symbol_quality_passed_at_least_once": (
-            quality_pass_unique_symbols == full_count
-        ),
-        "no_terminal_shard_errors": (
-            not terminal_shard_errors.get("bitget")
-            and not terminal_shard_errors.get("mexc")
+        "minimum_bitget_depth_coverage_met": bitget_snapshots >= MIN_OPERATIONAL_QUALITY_PAIRS,
+        "minimum_mexc_depth_coverage_met": mexc_snapshots >= MIN_OPERATIONAL_QUALITY_PAIRS,
+        "minimum_bitget_valid_books_met": bitget_valid >= MIN_OPERATIONAL_QUALITY_PAIRS,
+        "minimum_mexc_valid_books_met": mexc_valid >= MIN_OPERATIONAL_QUALITY_PAIRS,
+        "minimum_quality_passing_pair_count_met": (
+            quality_pass_unique_symbols >= MIN_OPERATIONAL_QUALITY_PAIRS
         ),
     }
 
