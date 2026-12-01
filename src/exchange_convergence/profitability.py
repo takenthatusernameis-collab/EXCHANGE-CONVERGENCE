@@ -381,6 +381,8 @@ def require_profitable_pair_trade(
     minimum_net_profit_usdt: Decimal,
     bitget_clock_offset_ms: int,
     mexc_clock_offset_ms: int,
+    bitget_clock_uncertainty_ms: int = 0,
+    mexc_clock_uncertainty_ms: int = 0,
     max_book_age_ms: int = 15_000,
     max_pair_timestamp_skew_ms: int = 10_000,
 ) -> ProfitabilityDecision:
@@ -390,8 +392,14 @@ def require_profitable_pair_trade(
     calibration. The helper is intended to be called immediately before a
     simulated entry/exit is booked.
     """
-    if now_ms <= 0 or max_book_age_ms < 0 or max_pair_timestamp_skew_ms < 0:
-        raise ValueError("execution clock and freshness limits must be valid")
+    if (
+        now_ms <= 0
+        or max_book_age_ms < 0
+        or max_pair_timestamp_skew_ms < 0
+        or bitget_clock_uncertainty_ms < 0
+        or mexc_clock_uncertainty_ms < 0
+    ):
+        raise ValueError("execution clock, calibration uncertainty and freshness limits must be valid")
     if bitget_book.exchange is not Exchange.BITGET:
         raise ValueError("bitget_book must contain a Bitget order book")
     if mexc_book.exchange is not Exchange.MEXC:
@@ -409,10 +417,18 @@ def require_profitable_pair_trade(
 
     bitget_corrected_ts = bitget_book.exchange_timestamp_ms + bitget_clock_offset_ms
     mexc_corrected_ts = mexc_book.exchange_timestamp_ms + mexc_clock_offset_ms
-    pair_skew_ms = abs(bitget_corrected_ts - mexc_corrected_ts)
+    measured_pair_skew_ms = abs(bitget_corrected_ts - mexc_corrected_ts)
+    pair_skew_ms = (
+        measured_pair_skew_ms
+        + bitget_clock_uncertainty_ms
+        + mexc_clock_uncertainty_ms
+    )
     if pair_skew_ms > max_pair_timestamp_skew_ms:
         raise ValueError(
-            f"blocked: corrected pair timestamp skew {pair_skew_ms}ms "
+            f"blocked: corrected pair timestamp skew plus calibration uncertainty "
+            f"{pair_skew_ms}ms (measured={measured_pair_skew_ms}ms, "
+            f"Bitget uncertainty={bitget_clock_uncertainty_ms}ms, "
+            f"MEXC uncertainty={mexc_clock_uncertainty_ms}ms) "
             f"exceeds {max_pair_timestamp_skew_ms}ms"
         )
     return require_profitable_trade(
@@ -457,6 +473,8 @@ def authorize_pair_entry(
     mexc_clock_offset_ms: int,
     forecast: ConvergenceForecast,
     minimum_net_profit_usdt: Decimal,
+    bitget_clock_uncertainty_ms: int = 0,
+    mexc_clock_uncertainty_ms: int = 0,
 ) -> AuthorizedPairEntry:
     """Authorize a modeled entry only after a complete two-leg round-trip check.
 
@@ -509,6 +527,8 @@ def authorize_pair_entry(
         now_ms=now_ms,
         bitget_clock_offset_ms=bitget_clock_offset_ms,
         mexc_clock_offset_ms=mexc_clock_offset_ms,
+        bitget_clock_uncertainty_ms=bitget_clock_uncertainty_ms,
+        mexc_clock_uncertainty_ms=mexc_clock_uncertainty_ms,
         expected_gross_pnl_usdt=forecast.expected_gross_pnl_usdt,
         frictions=frictions,
         minimum_net_profit_usdt=minimum_net_profit_usdt,
