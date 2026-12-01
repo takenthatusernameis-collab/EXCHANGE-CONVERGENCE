@@ -1,12 +1,6 @@
 name: bbo-stream-capture
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - "src/exchange_convergence/stream_capture.py"
-      - "tests/test_stream_capture.py"
-      - ".github/workflows/bbo-stream-capture.yml"
   workflow_dispatch:
     inputs:
       duration-seconds:
