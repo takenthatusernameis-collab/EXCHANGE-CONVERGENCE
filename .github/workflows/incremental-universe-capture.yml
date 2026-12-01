@@ -2,15 +2,8 @@ name: "🚦 LIVE PAPER SIMULATION — ACTION RUNNER"
 run-name: "🚦 Paper simulation • ${{ github.event_name }} • ${{ github.run_number }}"
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - ".github/workflows/incremental-universe-capture.yml"
-      - "src/exchange_convergence/**"
-      - "config/research.yaml"
-      - "pyproject.toml"
   schedule:
-    - cron: "0 * * * *"
+    - cron: "*/15 * * * *"
   workflow_dispatch:
     inputs:
       duration-seconds:
