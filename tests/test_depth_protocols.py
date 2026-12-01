@@ -368,10 +368,13 @@ def test_mexc_protobuf_full_depth_wrapper_decodes_snapshot():
 
 def test_mexc_protobuf_wrapper_rejects_missing_symbol_or_wrong_payload():
     timestamp = 1_700_000_000_000
-    depth_info = _pb_uint(3, 501) + _pb_uint(4, timestamp)
+    depth_merge = (
+        _pb_uint(3, 500) + _pb_uint(4, 501)
+        + _pb_uint(5, timestamp) + _pb_uint(6, timestamp)
+    )
     with pytest.raises(BookProtocolError, match="missing_identity_or_payload"):
         parse_mexc_depth_update(
-            _pb_wrapper("", "push.depth", timestamp, 2015, depth_info),
+            _pb_wrapper("", "push.depth", timestamp, 2016, depth_merge),
             expected_symbol=None,
             received_timestamp_ms=timestamp + 1,
         )
