@@ -17,6 +17,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from .observation_quality import screen_research_observations
+
 LOOKBACK = 30
 ENTRY_Z = 1.5
 DEFAULT_HORIZON_HOURS = 24
@@ -37,7 +39,7 @@ def _load_rows(path: Path) -> list[dict[str, Any]]:
                 row = json.loads(line)
             except json.JSONDecodeError:
                 continue
-            if isinstance(row, dict) and row.get("quality_pass") is True:
+            if isinstance(row, dict):
                 result.append(row)
     return result
 
@@ -130,7 +132,8 @@ def build_report(
 ) -> dict[str, Any]:
     if horizon_hours <= 0:
         raise ValueError("horizon_hours must be positive")
-    rows = _load_rows(source)
+    raw_rows = _load_rows(source)
+    rows, quality_rejections = screen_research_observations(raw_rows)
     samples, latest_features = _event_samples(rows, horizon_hours * 3_600_000)
     cutoff = None
     train, holdout = [], []
@@ -272,7 +275,11 @@ def build_report(
         "generated_at_utc": datetime.now(timezone.utc).isoformat(),
         "source_file": source.name,
         "horizon_hours": horizon_hours,
+        "raw_observation_rows": len(raw_rows),
         "raw_quality_observations": len(rows),
+        "quality_rejected_observations": sum(quality_rejections.values()),
+        "quality_rejection_reasons": quality_rejections,
+        "quality_screen_version": 1,
         "assets_with_latest_features": len(latest_features),
         "matured_non_overlapping_events": len(samples),
         "training_event_count": len(train),

@@ -17,6 +17,7 @@ from typing import Any
 from .execution import BookFill, PairEntry, simulate_sequential_pair_entry
 from .models import BookLevel, Exchange, OrderBook, OrderSide
 from .paper import PaperPosition
+from .observation_quality import screen_research_observations
 from .profitability import (
     AuthorizedPairEntry,
     ConvergenceForecast,
@@ -195,9 +196,10 @@ def _funding_forecast(
 def _legging_risk(
     rows: list[dict[str, Any]], *, asset: str, notional_usdt: Decimal
 ) -> tuple[Decimal, Decimal, dict[str, Any]]:
+    rows, _ = screen_research_observations(rows)
     selected = []
     for row in rows:
-        if str(row.get("base_asset", "")).upper() != asset.upper() or row.get("quality_pass") is not True:
+        if str(row.get("base_asset", "")).upper() != asset.upper():
             continue
         try:
             selected.append((int(row["observed_at_ms"]), float(row["signed_spread_100_ln"])))

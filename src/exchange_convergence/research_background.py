@@ -15,6 +15,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from .observation_quality import screen_research_observations
+
 HORIZONS_MS = {
     "1h": 60 * 60 * 1000,
     "4h": 4 * 60 * 60 * 1000,
@@ -50,8 +52,9 @@ def append_observations(source: Path, state_dir: Path) -> int:
         for row in existing
     }
     added = 0
+    screened_source, _ = screen_research_observations(_rows(source))
     with target.open("a", encoding="utf-8") as output:
-        for row in _rows(source):
+        for row in screened_source:
             asset = str(row.get("base_asset", ""))
             stamp = int(row.get("observed_at_ms", 0) or 0)
             if not asset or stamp <= 0 or (asset, stamp) in seen:
@@ -63,12 +66,11 @@ def append_observations(source: Path, state_dir: Path) -> int:
 
 
 def build_report(source: Path, output: Path, *, now_ms: int | None = None) -> dict[str, Any]:
-    rows = _rows(source)
+    raw_rows = _rows(source)
+    rows, quality_rejections = screen_research_observations(raw_rows)
     by_asset: dict[str, list[dict[str, Any]]] = defaultdict(list)
     for row in rows:
         try:
-            if row.get("quality_pass") is not True:
-                continue
             asset = str(row["base_asset"])
             stamp = int(row["observed_at_ms"])
             spread = float(row["signed_spread_100_ln"])
@@ -123,7 +125,10 @@ def build_report(source: Path, output: Path, *, now_ms: int | None = None) -> di
         "schema_version": 1,
         "generated_at_utc": datetime.now(timezone.utc).isoformat(),
         "source_file": source.name,
-        "raw_observation_rows": len(rows),
+        "raw_observation_rows": len(raw_rows),
+        "quality_accepted_observations": len(rows),
+        "quality_rejected_observations": sum(quality_rejections.values()),
+        "quality_rejection_reasons": quality_rejections,
         "assets_with_observations": len(by_asset),
         "horizons": horizons,
         "research_status": "background_event_study_exploratory",
@@ -133,12 +138,11 @@ def build_report(source: Path, output: Path, *, now_ms: int | None = None) -> di
         "limitations": [
             "Observational outcomes are not causal or calibrated forecasts.",
             "Overlapping origin observations are dependent and are not independent samples.",
-            "This report does not apply contract-identity anomaly quarantine or executable fill costs.",
+            "All persisted rows are re-screened for freshness, source-time alignment, price-scale consistency and robust cross-sectional spread outliers.",
             "Only strictly matured forward observations are included at each horizon.",
             "The untouched chronological holdout and probability calibration gates remain separate.",
         ],
         "next_background_tasks": [
-            "contract identity and price-scale anomaly audit",
             "non-overlapping event sampling and chronological train/holdout split",
             "paired depth replay with partial and sequential fills",
             "venue fee-tier and funding-history reconciliation",

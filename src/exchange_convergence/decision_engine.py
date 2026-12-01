@@ -13,6 +13,8 @@ import math
 from collections import defaultdict
 from pathlib import Path
 from statistics import mean, pstdev
+
+from .observation_quality import screen_research_observations
 from typing import Any
 
 
@@ -29,9 +31,9 @@ def _read_rows(path: Path) -> list[dict[str, Any]]:
                 row = json.loads(line)
             except json.JSONDecodeError:
                 continue
-            if isinstance(row, dict) and row.get("quality_pass") is True:
+            if isinstance(row, dict):
                 rows.append(row)
-    return rows
+    return screen_research_observations(rows)[0]
 
 
 def _trailing_metrics(rows: list[dict[str, Any]]) -> dict[str, Any] | None:
