@@ -323,10 +323,16 @@ def run_cycle(
                         "entry_authorized": bool(opened_this_cycle),
                         "selected_asset": best_alternative[0] if opened_this_cycle and best_alternative else None,
                         "switching_evaluation": switching_evaluation,
-                        "activation_blockers": (
-                            [f"alternative paper entry failed after closing the prior position: {switch_entry_error}"]
-                            if switch_entry_error else []
-                        ),
+                        "activation_blockers": list(dict.fromkeys([
+                            *(
+                                operational_reliability["blockers"]
+                                if not operational_reliability["ready"] else []
+                            ),
+                            *(
+                                [f"alternative paper entry failed after closing the prior position: {switch_entry_error}"]
+                                if switch_entry_error else []
+                            ),
+                        ])),
                     }
                     blockers = list(decision["activation_blockers"])
                 else:
