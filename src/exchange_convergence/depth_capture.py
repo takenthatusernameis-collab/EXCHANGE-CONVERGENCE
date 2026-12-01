@@ -932,7 +932,10 @@ async def run_depth_capture(
 
     tasks.append(asyncio.create_task(periodic_sampler()))
     try:
-        await asyncio.gather(*tasks)
+        await asyncio.wait_for(
+            asyncio.gather(*tasks),
+            timeout=duration_seconds + mexc_warmup_seconds + 30,
+        )
     finally:
         for task in tasks:
             if not task.done():
