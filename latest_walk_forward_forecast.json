@@ -1,5 +1,5 @@
 {
-  "assets_with_latest_features": 85,
+  "assets_with_latest_features": 145,
   "blockers": [
     "insufficient matured chronological training events",
     "insufficient matured independent holdout events",
@@ -11,7 +11,7 @@
   ],
   "candidate_forecasts": {},
   "forecast_probabilities_emitted": false,
-  "generated_at_utc": "2026-12-01T04:32:35.174307+00:00",
+  "generated_at_utc": "2026-12-01T04:41:58.013838+00:00",
   "holdout_brier_score": null,
   "holdout_calibration_error": null,
   "holdout_convergence_rate": null,
@@ -42,9 +42,9 @@
     "cross_venue_source_skew_above_research_limit": 1902
   },
   "quality_screen_version": 1,
-  "raw_observation_rows": 13710,
-  "raw_quality_observations": 11480,
-  "report_sha256": "0db0e3de5344a5751eacd04ea2d782ad787d7a72e16ae0d68c35171967afb2c2",
+  "raw_observation_rows": 14879,
+  "raw_quality_observations": 12649,
+  "report_sha256": "fa86f40026a8efec0811d5c6a0681359b6e6b4d3ed26f2fd769d948e93aeed87",
   "schema_version": 1,
   "source_file": "research_observations.jsonl",
   "status": "collecting_matured_independent_holdout_evidence",
@@ -106,7 +106,7 @@
     "2_to_3": 0,
     "3_plus": 0
   },
-  "validated_at_ms": 1796099555174,
+  "validated_at_ms": 1796100118013,
   "validation_rules": {
     "authorization_probability": "one-sided 95% independent-block normal lower bound",
     "brier_must_beat_training_base_rate": true,
