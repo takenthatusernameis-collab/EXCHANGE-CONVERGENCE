@@ -26,6 +26,10 @@ MIN_TRAIN_EVENTS = 100
 MIN_HOLDOUT_EVENTS = 50
 MIN_TRAIN_BLOCKS = 30
 MIN_HOLDOUT_BLOCKS = 15
+MIN_TRAIN_ASSETS = 20
+MIN_HOLDOUT_ASSETS = 10
+MIN_TRAIN_BUCKET_ASSETS = 10
+MIN_HOLDOUT_BUCKET_ASSETS = 5
 MAX_CALIBRATION_ERROR = 0.10
 TARGET_NOTIONAL_USDT = 10.0
 BUCKETS = ("1.5_to_2", "2_to_3", "3_plus")
@@ -309,10 +313,24 @@ def build_report(
     holdout_counts = {bucket: len(holdout_by[bucket]) for bucket in BUCKETS}
     train_block_counts = {b: len({x["independent_block_id"] for x in train_by[b]}) for b in BUCKETS}
     holdout_block_counts = {b: len({x["independent_block_id"] for x in holdout_by[b]}) for b in BUCKETS}
+    train_bucket_asset_counts = {
+        b: len({x["base_asset"] for x in train_by[b]}) for b in BUCKETS
+    }
+    holdout_bucket_asset_counts = {
+        b: len({x["base_asset"] for x in holdout_by[b]}) for b in BUCKETS
+    }
+    training_asset_count = len({x["base_asset"] for x in train})
+    holdout_asset_count = len({x["base_asset"] for x in holdout})
     bucket_coverage = all(
         train_counts[b] >= 15 and holdout_counts[b] >= 5
         and train_block_counts[b] >= 10 and holdout_block_counts[b] >= 5
+        and train_bucket_asset_counts[b] >= MIN_TRAIN_BUCKET_ASSETS
+        and holdout_bucket_asset_counts[b] >= MIN_HOLDOUT_BUCKET_ASSETS
         for b in BUCKETS
+    )
+    cross_sectional_coverage = (
+        training_asset_count >= MIN_TRAIN_ASSETS
+        and holdout_asset_count >= MIN_HOLDOUT_ASSETS
     )
 
     global_rates = _block_rates(train, "converged")
@@ -374,6 +392,7 @@ def build_report(
         len(train) >= MIN_TRAIN_EVENTS and len(holdout) >= MIN_HOLDOUT_EVENTS
         and len(training_blocks) >= MIN_TRAIN_BLOCKS
         and len(holdout_blocks) >= MIN_HOLDOUT_BLOCKS
+        and cross_sectional_coverage
         and bucket_coverage
         and ece is not None and ece <= MAX_CALIBRATION_ERROR
         and brier is not None and baseline_brier is not None and brier < baseline_brier
@@ -427,8 +446,10 @@ def build_report(
         blockers.append("insufficient non-overlapping training time blocks")
     if len(holdout_blocks) < MIN_HOLDOUT_BLOCKS:
         blockers.append("insufficient non-overlapping independent holdout time blocks")
+    if not cross_sectional_coverage:
+        blockers.append("insufficient distinct-asset coverage across training and holdout")
     if not bucket_coverage:
-        blockers.append("insufficient event coverage across predeclared z-score strata")
+        blockers.append("insufficient event, block or distinct-asset coverage across predeclared z-score strata")
     if ece is None or ece > MAX_CALIBRATION_ERROR:
         blockers.append("holdout calibration error exceeds limit or is unavailable")
     if brier is None or baseline_brier is None or brier >= baseline_brier:
@@ -457,6 +478,12 @@ def build_report(
         "holdout_event_count": len(holdout),
         "training_independent_block_count": len(training_blocks),
         "holdout_independent_block_count": len(holdout_blocks),
+        "training_asset_count": training_asset_count,
+        "holdout_asset_count": holdout_asset_count,
+        "minimum_training_asset_count": MIN_TRAIN_ASSETS,
+        "minimum_holdout_asset_count": MIN_HOLDOUT_ASSETS,
+        "training_asset_count_by_bucket": train_bucket_asset_counts,
+        "holdout_asset_count_by_bucket": holdout_bucket_asset_counts,
         "independent_block_width_ms": 2 * horizon_ms + max_delay_ms,
         "training_cutoff_ms": cutoff,
         "holdout_start_ms": min((x["origin_timestamp_ms"] for x in holdout), default=None),
