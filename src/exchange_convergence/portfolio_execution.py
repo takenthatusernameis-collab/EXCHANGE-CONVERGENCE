@@ -6,11 +6,11 @@ It has no exchange order, account, transfer, or private-API capability.
 from __future__ import annotations
 
 import csv
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import json
 import math
 import statistics
-from decimal import Decimal
+from decimal import ROUND_DOWN, Decimal
 from pathlib import Path
 from typing import Any
 
@@ -330,22 +330,38 @@ def build_candidate_authorization(
     cheap_symbol = mexc_symbol if rich_venue == "bitget" else bitget_symbol
     rich_inventory = inventory[(rich_venue, rich_symbol)]
     cheap_inventory = inventory[(cheap_venue, cheap_symbol)]
-    for label, row, fill in (
-        ("rich", rich_inventory, pair_entry.rich_fill),
-        ("cheap", cheap_inventory, pair_entry.cheap_fill),
-    ):
+    def round_fill_to_exchange_step(fill: BookFill, row: dict[str, str], label: str) -> BookFill:
         contract_size = D(row["contract_size_base"])
-        minimum_base = D(row["min_order_qty_native"]) * contract_size
-        if fill.quantity_base < minimum_base:
-            raise ValueError(f"{label} leg is below exchange minimum base quantity")
         qty_step = D(row["qty_step"])
+        if contract_size <= 0 or qty_step <= 0:
+            raise ValueError(f"{label} contract size or quantity step is invalid")
         native_qty = fill.quantity_base / contract_size
-        step_count = native_qty / qty_step
-        if abs(step_count - step_count.to_integral_value()) > D("0.00000001"):
-            raise ValueError(f"{label} leg quantity does not conform to exchange quantity step")
+        rounded_native = (native_qty / qty_step).to_integral_value(rounding=ROUND_DOWN) * qty_step
+        rounded_base = rounded_native * contract_size
+        if rounded_base <= 0:
+            raise ValueError(f"{label} leg rounds below zero at exchange quantity precision")
+        scale = rounded_base / fill.quantity_base
+        rounded = BookFill(
+            side=fill.side,
+            quantity_base=rounded_base,
+            notional_usdt=fill.notional_usdt * scale,
+            average_price=fill.average_price,
+            top_of_book_price=fill.top_of_book_price,
+        )
+        minimum_base = D(row["min_order_qty_native"]) * contract_size
+        if rounded.quantity_base < minimum_base:
+            raise ValueError(f"{label} leg is below exchange minimum base quantity")
         minimum_notional = row.get("min_notional_usdt", "")
-        if minimum_notional and fill.notional_usdt < D(minimum_notional):
+        if minimum_notional and rounded.notional_usdt < D(minimum_notional):
             raise ValueError(f"{label} leg is below exchange minimum notional")
+        return rounded
+
+    rounded_rich = round_fill_to_exchange_step(pair_entry.rich_fill, rich_inventory, "rich")
+    rounded_cheap = round_fill_to_exchange_step(pair_entry.cheap_fill, cheap_inventory, "cheap")
+    notional_gap = abs(rounded_rich.notional_usdt - rounded_cheap.notional_usdt)
+    if notional_gap > target_notional_usdt * D("0.01"):
+        raise ValueError("exchange quantity-step rounding creates more than 1% paired notional imbalance")
+    pair_entry = replace(pair_entry, rich_fill=rounded_rich, cheap_fill=rounded_cheap)
 
     rich_book, cheap_book = (
         (bitget_book, mexc_book) if rich_venue == "bitget" else (mexc_book, bitget_book)
