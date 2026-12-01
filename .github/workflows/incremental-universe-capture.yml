@@ -213,7 +213,8 @@ jobs:
             --event-study-report paper-state/background_event_study.json \
             --forecast-report paper-state/walk_forward_forecast.json \
             --depth-dir depth-capture-output \
-            --funding-observations funding-capture-output/funding_observations.jsonl
+            --funding-observations funding-capture-output/funding_observations.jsonl \
+            --execution-risk-observations paper-state/recent_execution_risk_observations.jsonl
           mkdir -p paper-simulation-output
           cp -a paper-state/. paper-simulation-output/
           cp paper-state/walk_forward_forecast.json convergence-research-output/ 2>/dev/null || true
@@ -254,11 +255,14 @@ jobs:
           if [[ -f "${GITHUB_WORKSPACE}/paper-state/research_observations.jsonl" ]]; then
             cp "${GITHUB_WORKSPACE}/paper-state/research_observations.jsonl" .
           fi
+          if [[ -f "${GITHUB_WORKSPACE}/paper-state/recent_execution_risk_observations.jsonl" ]]; then
+            cp "${GITHUB_WORKSPACE}/paper-state/recent_execution_risk_observations.jsonl" .
+          fi
           if [[ -f "${GITHUB_WORKSPACE}/paper-state/background_event_study.json" ]]; then
             cp "${GITHUB_WORKSPACE}/paper-state/background_event_study.json" .
           fi
           git add portfolio_state.json paper_cycle_events.jsonl paper_positions.jsonl latest_cycle_report.json
-          for file in research_observations.jsonl background_event_study.json walk_forward_forecast.json; do
+          for file in research_observations.jsonl recent_execution_risk_observations.jsonl background_event_study.json walk_forward_forecast.json; do
             if [[ -f "$file" ]]; then git add "$file"; fi
           done
           if git diff --cached --quiet; then
