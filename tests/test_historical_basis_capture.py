@@ -107,3 +107,25 @@ def test_daily_basis_capture_is_idempotent_for_same_completed_utc_day(tmp_path: 
     )
     assert first["total_daily_observations"] == second["total_daily_observations"]
     assert second["pairs_fetched"] == 0
+
+
+def test_increasing_lookback_reopens_full_backfill_for_existing_assets(tmp_path: Path):
+    universe = tmp_path / "common.csv"
+    with universe.open("w", newline="", encoding="utf-8") as handle:
+        writer = csv.DictWriter(handle, fieldnames=["base_asset", "bitget_symbol", "mexc_symbol"])
+        writer.writeheader()
+        writer.writerow({"base_asset": "BTC", "bitget_symbol": "BTCUSDT", "mexc_symbol": "BTC_USDT"})
+    now = 1_700_000_000_000
+    state = tmp_path / "state"
+    first = capture_daily_basis(
+        universe_csv=universe, state_dir=state, lookback_days=120, now_ms=now,
+        bitget_adapter=_FakeAdapter(_FakeBitgetClient()),
+        mexc_adapter=_FakeAdapter(_FakeMexcClient()),
+    )
+    second = capture_daily_basis(
+        universe_csv=universe, state_dir=state, lookback_days=180, now_ms=now,
+        bitget_adapter=_FakeAdapter(_FakeBitgetClient()),
+        mexc_adapter=_FakeAdapter(_FakeMexcClient()),
+    )
+    assert second["pairs_fetched"] == 1
+    assert second["total_daily_observations"] > first["total_daily_observations"]
