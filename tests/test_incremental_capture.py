@@ -81,6 +81,16 @@ def test_shard_retires_only_after_observation_window_when_all_books_are_valid():
     assert _shard_ready_for_recovery_retirement(
         symbols, books, now=101.0, observation_deadline=100.0
     )
+    class CompletedTask:
+        @staticmethod
+        def done():
+            return True
+
+    failed_task = CompletedTask()
+    assert not _shard_ready_for_recovery_retirement(
+        symbols, books, now=101.0, observation_deadline=100.0,
+        health_tasks=(failed_task,),
+    )
     assert not _shard_ready_for_recovery_retirement(
         [], books, now=101.0, observation_deadline=100.0
     )
