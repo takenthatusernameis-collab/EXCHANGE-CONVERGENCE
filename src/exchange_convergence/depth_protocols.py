@@ -246,9 +246,9 @@ def parse_mexc_depth_full_protobuf(
     received_timestamp_ms: int,
 ) -> BookFrame:
     payload = parse_mexc_protobuf_wrapper(message)
-    if payload["channel"] not in {"push.depth.full", "push.depth"}:
+    if payload["channel"] != "push.depth.full":
         raise BookProtocolError("mexc_protobuf_wrong_full_depth_channel")
-    if payload["_protobuf_data_field"] not in {2015, 2016}:
+    if payload["_protobuf_data_field"] != 2015:
         raise BookProtocolError("mexc_protobuf_full_depth_payload_missing")
     symbol = payload["symbol"]
     if expected_symbol is not None and symbol != expected_symbol:
@@ -331,7 +331,7 @@ def parse_mexc_depth_update(
     """Parse MEXC push.depth; full-depth snapshots are not accepted as deltas."""
     if isinstance(message, bytes) and not message.lstrip().startswith(b"{"):
         payload = parse_mexc_protobuf_wrapper(message)
-        if payload.get("_protobuf_data_field") not in {2015, 2016}:
+        if payload.get("_protobuf_data_field") != 2016:
             raise BookProtocolError("mexc_protobuf_incremental_depth_payload_missing")
     else:
         payload = _json_object(message)
