@@ -93,6 +93,9 @@ def build_report(source: Path, output: Path, *, now_ms: int | None = None) -> di
                 if future_index >= len(observations):
                     continue
                 future = observations[future_index]
+                max_delay = max(5 * 60 * 1000, min(60 * 60 * 1000, int(horizon * 0.05)))
+                if future["timestamp_ms"] > target_time + max_delay:
+                    continue
                 start_abs = abs(origin["spread"])
                 end_abs = abs(future["spread"])
                 if start_abs <= 0.01:
