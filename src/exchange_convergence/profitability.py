@@ -425,6 +425,8 @@ class AuthorizedPairEntry:
     forecast: ConvergenceForecast
     frictions: TradeFriction
     decision: ProfitabilityDecision
+    entry_fills: tuple[FillCostInput, ...] = ()
+    exit_fills: tuple[FillCostInput, ...] = ()
 
 
 def authorize_pair_entry(
