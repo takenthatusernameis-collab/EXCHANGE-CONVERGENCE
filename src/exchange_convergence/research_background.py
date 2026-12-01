@@ -20,7 +20,7 @@ from .observation_quality import screen_research_observations
 DAY_MS = 86_400_000
 HOUR_MS = 3_600_000
 LIVE_OBSERVATION_RETENTION_DAYS = 16
-EXECUTION_RISK_RETENTION_HOURS = 8
+EXECUTION_RISK_RETENTION_HOURS = 48
 
 
 HORIZONS_MS = {
@@ -220,7 +220,7 @@ def build_report(source: Path, output: Path, *, now_ms: int | None = None) -> di
             "retention_days": LIVE_OBSERVATION_RETENTION_DAYS,
             "full_capture_archives": "per-run GitHub Actions artifacts and daily release bundles",
             "long_horizon_forecast_history": "separate 120-day matched daily-basis ledger",
-            "execution_risk_tape": f"full one-minute observations retained for {EXECUTION_RISK_RETENTION_HOURS} hours",
+            "execution_risk_tape": f"synchronized one-minute execution-risk observations retained for {EXECUTION_RISK_RETENTION_HOURS} hours",
         },
         "next_background_tasks": [
             "accumulate enough matured non-overlapping 24h events for the predefined training and holdout minimums",

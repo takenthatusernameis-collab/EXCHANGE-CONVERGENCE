@@ -116,3 +116,25 @@ def test_append_observations_prunes_expired_live_cache_rows(tmp_path: Path) -> N
         for line in (state / "recent_execution_risk_observations.jsonl").read_text().splitlines()
     ]
     assert [row["base_asset"] for row in risk_rows] == ["BTC"]
+
+
+
+def test_execution_risk_tape_retains_enough_one_minute_history_for_calibration(tmp_path: Path) -> None:
+    source = tmp_path / "shadow.jsonl"
+    now = 100 * 60 * 60 * 1000
+    retained = _observation("BTC", now - 24 * 60 * 60 * 1000, 0.4)
+    incoming = _observation("BTC", now, 0.5)
+    _write_rows(source, [incoming])
+    state = tmp_path / "state"
+    state.mkdir()
+    _write_rows(state / "recent_execution_risk_observations.jsonl", [retained])
+
+    append_observations(source, state, now_ms=now)
+
+    risk_rows = [
+        json.loads(line)
+        for line in (state / "recent_execution_risk_observations.jsonl").read_text().splitlines()
+    ]
+    assert {row["observed_at_ms"] for row in risk_rows} == {
+        retained["observed_at_ms"], incoming["observed_at_ms"],
+    }
