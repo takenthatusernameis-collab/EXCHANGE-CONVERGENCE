@@ -132,7 +132,7 @@ def run_cycle(
                     depth_dir=depth_dir,
                     funding_observations_path=funding_observations,
                     research_observations_path=state_dir / "research_observations.jsonl",
-                    venue_balances_usdt=position_ledger.venue_balances_usdt,
+                    venue_balances_usdt=getattr(position_ledger, "venue_balances_usdt", None),
                     execution_risk_observations_path=(
                         execution_risk_observations
                         or state_dir / "recent_execution_risk_observations.jsonl"

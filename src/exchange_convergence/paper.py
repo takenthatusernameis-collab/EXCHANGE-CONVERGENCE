@@ -69,6 +69,9 @@ class PaperLedger:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self.initial_balance_per_venue_usdt = Decimal(str(initial_balance_per_venue_usdt))
         self.margin_per_venue_usdt = Decimal(str(margin_per_venue_usdt))
+        self.leverage_per_leg = Decimal(str(leverage_per_leg))
+        if not self.leverage_per_leg.is_finite() or self.leverage_per_leg <= 0:
+            raise ValueError("invalid_leverage_configuration")
         if (
             not self.initial_balance_per_venue_usdt.is_finite()
             or self.initial_balance_per_venue_usdt <= 0
