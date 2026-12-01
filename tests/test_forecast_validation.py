@@ -131,7 +131,11 @@ def test_historical_daily_event_samples_do_not_require_live_book_fields():
     day = 86_400_000
     rows = []
     for index in range(100):
-        spread = 0.10 if index == 30 else 0.01
+        spread = (
+            0.10 if index == 30
+            else (0.001 if index < 30 and index % 2 else -0.001) if index < 30
+            else 0.01
+        )
         rows.append({
             "source_type": "historical_daily_candle_close",
             "base_asset": "BTC",
