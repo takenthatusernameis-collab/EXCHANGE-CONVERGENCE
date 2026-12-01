@@ -14,14 +14,19 @@ on:
   workflow_dispatch:
     inputs:
       duration-seconds:
-        description: "Capture duration (60–1800 seconds)"
+        description: "Capture observation window (60–1800 seconds)"
         required: true
         default: "600"
-    record-raw-frames:
-      description: "Store every raw WebSocket frame for a short diagnostic run"
-      required: false
-      type: boolean
-      default: false
+      recovery-grace-seconds:
+        description: "Additional shard-recovery time (0–300 seconds)"
+        required: false
+        type: number
+        default: 120
+      record-raw-frames:
+        description: "Store every raw WebSocket frame for a short diagnostic run"
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
