@@ -161,7 +161,11 @@ def update_equity_curve(
     known_ids = {str(point.get("cycle_id")) for point in points if point.get("cycle_id")}
 
     if not points:
-        legacy_cycles = _read_jsonl(state_dir / "paper_cycle_events.jsonl")
+        current_cycle_id = str(cycle.get("cycle_id") or "")
+        legacy_cycles = [
+            row for row in _read_jsonl(state_dir / "paper_cycle_events.jsonl")
+            if str(row.get("cycle_id") or "") != current_cycle_id
+        ]
         position_events = _read_jsonl(state_dir / "paper_positions.jsonl")
         provably_no_trades = (
             not position_events
