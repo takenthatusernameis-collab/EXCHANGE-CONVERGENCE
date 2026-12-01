@@ -510,4 +510,6 @@ def authorize_pair_entry(
         forecast=forecast,
         frictions=frictions,
         decision=decision,
+        entry_fills=tuple(entry_fills),
+        exit_fills=tuple(exit_fills),
     )
