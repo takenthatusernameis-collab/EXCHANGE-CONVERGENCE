@@ -382,6 +382,43 @@ def _validate_forecast_report(
         raise ValueError("candidate spread feature is stale")
 
 
+def _read_clock_calibrations(summary: dict[str, Any]) -> tuple[int, int, int, int]:
+    """Require explicit, finite current-run clock offsets and uncertainties."""
+    calibrations = summary.get("clock_calibrations")
+    if not isinstance(calibrations, dict):
+        raise ValueError("blocked: explicit Bitget and MEXC clock calibrations are missing")
+
+    values: dict[str, tuple[int, int]] = {}
+    for venue in ("bitget", "mexc"):
+        record = calibrations.get(venue)
+        if not isinstance(record, dict):
+            raise ValueError(f"blocked: explicit {venue} clock calibration is missing")
+        offset = record.get("offset_ms")
+        uncertainty = record.get("uncertainty_ms")
+        if (
+            isinstance(offset, bool)
+            or not isinstance(offset, (int, float))
+            or not math.isfinite(float(offset))
+            or not float(offset).is_integer()
+        ):
+            raise ValueError(f"blocked: {venue} clock offset is missing or invalid")
+        if (
+            isinstance(uncertainty, bool)
+            or not isinstance(uncertainty, (int, float))
+            or not math.isfinite(float(uncertainty))
+            or float(uncertainty) < 0
+        ):
+            raise ValueError(f"blocked: {venue} clock calibration uncertainty is missing or invalid")
+        values[venue] = (int(offset), math.ceil(float(uncertainty)))
+
+    return (
+        values["bitget"][0],
+        values["mexc"][0],
+        values["bitget"][1],
+        values["mexc"][1],
+    )
+
+
 def build_candidate_authorization(
     *,
     asset: str,
@@ -695,9 +732,12 @@ def build_candidate_authorization(
     )
 
     summary = json.loads((depth_dir / "summary.json").read_text(encoding="utf-8"))
-    offsets = summary.get("clock_calibrations", {})
-    bitget_offset = int(offsets.get("bitget", {}).get("offset_ms", 0))
-    mexc_offset = int(offsets.get("mexc", {}).get("offset_ms", 0))
+    (
+        bitget_offset,
+        mexc_offset,
+        bitget_uncertainty,
+        mexc_uncertainty,
+    ) = _read_clock_calibrations(summary)
     authorization = authorize_pair_entry(
         pair_entry=pair_entry,
         bitget_book=bitget_book,
@@ -717,6 +757,8 @@ def build_candidate_authorization(
         now_ms=now_ms,
         bitget_clock_offset_ms=bitget_offset,
         mexc_clock_offset_ms=mexc_offset,
+        bitget_clock_uncertainty_ms=bitget_uncertainty,
+        mexc_clock_uncertainty_ms=mexc_uncertainty,
         forecast=forecast,
         minimum_net_profit_usdt=MINIMUM_NET_PROFIT_USDT,
     )
@@ -778,6 +820,8 @@ class ExitPlan:
     mexc_book: OrderBook
     bitget_clock_offset_ms: int
     mexc_clock_offset_ms: int
+    bitget_clock_uncertainty_ms: int
+    mexc_clock_uncertainty_ms: int
     rich_exit: FillCostInput
     cheap_exit: FillCostInput
     funding_cash_flow_usdt: Decimal
@@ -1027,9 +1071,12 @@ def build_exit_plan(
         - additional_costs + funding_cash
     )
     summary = json.loads((depth_dir / "summary.json").read_text(encoding="utf-8"))
-    offsets = summary.get("clock_calibrations", {})
-    bitget_offset = int(offsets.get("bitget", {}).get("offset_ms", 0))
-    mexc_offset = int(offsets.get("mexc", {}).get("offset_ms", 0))
+    (
+        bitget_offset,
+        mexc_offset,
+        bitget_uncertainty,
+        mexc_uncertainty,
+    ) = _read_clock_calibrations(summary)
     return ExitPlan(
         should_exit=bool(reasons),
         reason=";".join(reasons) if reasons else "hold_open_position",
@@ -1037,6 +1084,8 @@ def build_exit_plan(
         mexc_book=mexc_book,
         bitget_clock_offset_ms=bitget_offset,
         mexc_clock_offset_ms=mexc_offset,
+        bitget_clock_uncertainty_ms=bitget_uncertainty,
+        mexc_clock_uncertainty_ms=mexc_uncertainty,
         rich_exit=rich_exit,
         cheap_exit=cheap_exit,
         funding_cash_flow_usdt=funding_cash,
