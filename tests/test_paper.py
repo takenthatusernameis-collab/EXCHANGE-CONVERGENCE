@@ -43,7 +43,7 @@ def book(exchange: Exchange) -> OrderBook:
 def _funded_ledger(path):
     return PaperLedger(
         path,
-        initial_balance_per_venue_usdt=D("251"),
+        initial_balance_per_venue_usdt=D("300"),
         margin_per_venue_usdt=D("250"),
     )
 
@@ -117,6 +117,8 @@ def test_ledger_books_only_authorized_pair_entry_and_persists_audit(tmp_path):
     )
     assert position.position_id == "paper-001"
     assert len(ledger.open_positions) == 1
+    assert ledger.reserved_margin_by_venue_usdt == {"bitget": D("250"), "mexc": D("250")}
+    assert ledger.available_margin_by_venue_usdt == {"bitget": D("49.5"), "mexc": D("49.5")}
     content = path.read_text()
     assert '"expected_net_pnl_usdt"' in content
     assert '"model_id":"validated-model"' in content
