@@ -132,6 +132,7 @@ def run_cycle(
                     depth_dir=depth_dir,
                     funding_observations_path=funding_observations,
                     research_observations_path=state_dir / "research_observations.jsonl",
+                    venue_balances_usdt=ledger.venue_balances_usdt,
                     execution_risk_observations_path=(
                         execution_risk_observations
                         or state_dir / "recent_execution_risk_observations.jsonl"
