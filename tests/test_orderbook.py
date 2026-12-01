@@ -179,3 +179,43 @@ def test_bitget_snapshot_requires_sequence_metadata():
             timestamp_ms=1000, received_timestamp_ms=1010,
         )
     assert not book.valid
+
+
+
+def test_cached_best_prices_update_and_recompute_after_deletion():
+    book = mexc_book()
+    assert book.best_bid_price == D("100")
+    assert book.best_ask_price == D("101")
+    book.apply_delta(DepthDelta(
+        bids=(("100.5", "5"),),
+        asks=(("101.5", "6"),),
+        timestamp_ms=1100, received_timestamp_ms=1110, version=51,
+    ))
+    assert book.best_bid_price == D("100.5")
+    assert book.best_ask_price == D("101")
+    book.apply_delta(DepthDelta(
+        bids=(("100.5", "0"),),
+        asks=(("101", "0"),),
+        timestamp_ms=1200, received_timestamp_ms=1210, version=52,
+    ))
+    assert book.best_bid_price == D("100")
+    assert book.best_ask_price == D("101.5")
+
+
+def test_book_trims_only_when_level_cap_is_exceeded_and_keeps_best():
+    book = IncrementalOrderBook(
+        Exchange.MEXC, "BTC_USDT", max_levels_per_side=3
+    )
+    book.apply_snapshot(
+        [["100", "1"], ["99", "1"], ["98", "1"]],
+        [["101", "1"], ["102", "1"], ["103", "1"]],
+        timestamp_ms=1000, received_timestamp_ms=1010, version=10,
+    )
+    book.apply_delta(DepthDelta(
+        bids=(("97", "1"),), asks=(("104", "1"),),
+        timestamp_ms=1100, received_timestamp_ms=1110, version=11,
+    ))
+    assert set(book.bids) == {D("100"), D("99"), D("98")}
+    assert set(book.asks) == {D("101"), D("102"), D("103")}
+    assert book.best_bid_price == D("100")
+    assert book.best_ask_price == D("101")
