@@ -219,3 +219,36 @@ def test_book_trims_only_when_level_cap_is_exceeded_and_keeps_best():
     assert set(book.asks) == {D("101"), D("102"), D("103")}
     assert book.best_bid_price == D("100")
     assert book.best_ask_price == D("101")
+
+
+
+def test_mexc_depth_merge_accepts_a_version_range_that_covers_next_missing_version():
+    book = mexc_book()
+    book.apply_delta(DepthDelta(
+        exchange=Exchange.MEXC,
+        symbol="BTC_USDT",
+        bids=(("100", "4"),),
+        asks=(),
+        timestamp_ms=1100,
+        received_timestamp_ms=1110,
+        version=52,
+        begin_version=49,
+    ))
+    assert book.last_version == 52
+    assert book.bids[Decimal("100")].quantity == Decimal("0.004")
+
+
+def test_mexc_depth_merge_rejects_a_range_that_starts_after_next_missing_version():
+    book = mexc_book()
+    with pytest.raises(BookIntegrityError, match="version_gap"):
+        book.apply_delta(DepthDelta(
+            exchange=Exchange.MEXC,
+            symbol="BTC_USDT",
+            bids=(("100", "4"),),
+            asks=(),
+            timestamp_ms=1100,
+            received_timestamp_ms=1110,
+            version=53,
+            begin_version=52,
+        ))
+    assert book.last_version == 50
