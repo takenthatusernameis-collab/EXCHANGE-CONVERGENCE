@@ -2,6 +2,7 @@ import csv
 import hashlib
 import json
 import math
+import pytest
 from decimal import Decimal as D
 
 from exchange_convergence.execution import BookFill
@@ -9,6 +10,7 @@ from exchange_convergence.models import OrderSide
 from exchange_convergence.paper import PaperPosition
 from exchange_convergence.portfolio_execution import (
     _funding_forecast,
+    _read_clock_calibrations,
     build_candidate_authorization,
     build_exit_plan,
 )
@@ -60,6 +62,33 @@ def _write_common_inputs(
         }
     }), encoding="utf-8")
     return depth
+
+
+def test_clock_calibration_requires_explicit_offsets_and_uncertainty():
+    with pytest.raises(ValueError, match="explicit Bitget and MEXC clock calibrations"):
+        _read_clock_calibrations({})
+
+    with pytest.raises(ValueError, match="explicit mexc clock calibration is missing"):
+        _read_clock_calibrations({
+            "clock_calibrations": {
+                "bitget": {"offset_ms": 0, "uncertainty_ms": 1}
+            }
+        })
+
+    with pytest.raises(ValueError, match="bitget clock offset is missing or invalid"):
+        _read_clock_calibrations({
+            "clock_calibrations": {
+                "bitget": {"uncertainty_ms": 1},
+                "mexc": {"offset_ms": 0, "uncertainty_ms": 1},
+            }
+        })
+
+    assert _read_clock_calibrations({
+        "clock_calibrations": {
+            "bitget": {"offset_ms": -12, "uncertainty_ms": 1.2},
+            "mexc": {"offset_ms": 5, "uncertainty_ms": 2},
+        }
+    }) == (-12, 5, 2, 2)
 
 
 def _write_funding(path, rows):
