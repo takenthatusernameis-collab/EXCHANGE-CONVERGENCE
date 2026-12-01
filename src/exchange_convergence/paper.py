@@ -155,8 +155,14 @@ class PaperLedger:
         cheap_venue = "mexc" if rich_venue == "bitget" else "bitget"
         rich_margin = authorization.pair_entry.rich_fill.notional_usdt / self.leverage_per_leg
         cheap_margin = authorization.pair_entry.cheap_fill.notional_usdt / self.leverage_per_leg
-        rich_fee = authorization.entry_fills[0].fee_usdt
-        cheap_fee = authorization.entry_fills[1].fee_usdt
+        rich_fee = (
+            authorization.entry_fills[0].fill.notional_usdt
+            * authorization.entry_fills[0].fee_rate
+        )
+        cheap_fee = (
+            authorization.entry_fills[1].fill.notional_usdt
+            * authorization.entry_fills[1].fee_rate
+        )
         if rich_margin > self.margin_per_venue_usdt or cheap_margin > self.margin_per_venue_usdt:
             raise ValueError("paper_position_exceeds_per_venue_margin_cap")
         if balances[rich_venue] < rich_margin + rich_fee:
