@@ -277,6 +277,8 @@ def run_cycle(
                         mexc_book=exit_plan.mexc_book,
                         bitget_clock_offset_ms=exit_plan.bitget_clock_offset_ms,
                         mexc_clock_offset_ms=exit_plan.mexc_clock_offset_ms,
+                        bitget_clock_uncertainty_ms=exit_plan.bitget_clock_uncertainty_ms,
+                        mexc_clock_uncertainty_ms=exit_plan.mexc_clock_uncertainty_ms,
                         rich_exit=exit_plan.rich_exit,
                         cheap_exit=exit_plan.cheap_exit,
                         now_ms=int(now.timestamp() * 1000),
