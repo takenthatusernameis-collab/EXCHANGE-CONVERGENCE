@@ -865,14 +865,14 @@ def build_exit_plan(
     emergency_reserve = exit_slippage * D("2")
     additional_costs = capital_lockup + emergency_reserve + funding_uncertainty
     funding_cash_flow_by_venue = {
-        venue: _d(funding_detail.get(venue, {}).get("cash_flow_usdt", "0"))
+        venue: Decimal(str(funding_detail.get(venue, {}).get("cash_flow_usdt", "0")))
         for venue in ("bitget", "mexc")
     }
     additional_costs_by_venue = {
         venue: (
             capital_lockup / Decimal("2")
             + emergency_reserve / Decimal("2")
-            + _d(funding_detail.get(venue, {}).get("uncertainty_reserve_usdt", "0"))
+            + Decimal(str(funding_detail.get(venue, {}).get("uncertainty_reserve_usdt", "0")))
         )
         for venue in ("bitget", "mexc")
     }
