@@ -4,6 +4,8 @@
 
 ## Paper-simulation readiness — blocked
 
+**Configured paper capital:** 10 USDT total, split 5 USDT per venue; 2x leverage per leg; target 10 USDT notional per leg (20 USDT gross). This matches the user's most recent comparable live paper simulation baseline. Capital configuration is not entry authorization.
+
 **No strategy-level live paper simulation is currently running.** The 15-minute GitHub Actions workflow is a public-data capture job, not a strategy runner; the `PaperLedger` is a library with no exchange connectivity. Two successful 600-second captures do not authorize strategy entries. No validated convergence forecast/event-study model or independent chronological holdout exists, so the existing fail-closed profitability gate cannot produce a production-quality authorization.
 
 Before enabling strategy-level paper positions, complete and evidence: validated convergence probabilities on an untouched chronological holdout; empirical target-notional liquidity and fee calibration; paired executable entry/exit simulation with partial/sequential fills and legging-risk handling; independent funding ingestion/reconciliation; simulated cross-venue capital-transfer state; full net equity/drawdown/cost reporting; and multi-day scheduled-capture reliability plus gap monitoring. Keep entries blocked while any item is missing. Do not weaken the gate or substitute zero/optimistic assumptions for missing inputs.
