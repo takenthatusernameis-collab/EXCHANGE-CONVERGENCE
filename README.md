@@ -176,7 +176,7 @@ See STATUS.md, docs/STRATEGY_SPEC.md and docs/RESEARCH_FINDINGS.md.
 
 ## Incremental full-universe capture
 
-The separate incremental capture service is scheduled every 15 minutes in GitHub Actions. Each run captures for 10 minutes and uses 40-symbol shards for Bitget UTA v3 and MEXC futures incremental depth. It rebuilds the full common contract universe, writes compressed raw event and paired-observation journals, hashed checkpoints, health heartbeat and per-symbol status, then uploads the evidence for 90 days.
+The separate incremental capture service is scheduled every 15 minutes in GitHub Actions. Each run captures for 10 minutes and uses 40-symbol shards for Bitget UTA v3 and MEXC futures incremental depth. It rebuilds the full common contract universe, writes compressed raw event and paired-observation journals, hashed checkpoints, health heartbeat and per-symbol status, then uploads a compact, one-final-sample-per-contract research archive for 90 days. Full intermediate journals and raw WebSocket frames are excluded from long-retention storage; full diagnostics are an explicit manual opt-in retained for one day.
 
 The service is public-data-only and fails closed on sequence/version integrity failures. Every scheduled run cold-starts from new exchange-native snapshots; it never trusts an old checkpoint to resume a potentially broken sequence chain. The first full 511-contract run must pass its coverage and freshness gates before the incremental pipeline can be considered operationally accepted.
 
@@ -187,3 +187,8 @@ Production scheduled capture stores compressed protocol/control events, paired o
 
 
 Operational instructions, failure handling and the full-universe acceptance checklist are documented in [Incremental Capture Operations](docs/INCREMENTAL_CAPTURE_OPERATIONS.md).
+
+
+### Long-retention evidence
+
+Each scheduled incremental run writes a compact gzip CSV with one final paired sample per common contract, together with the complete run summary and a SHA-256 manifest. The compact archive retains all contract identities, venue book metrics, corrected source-time quality, end-of-run validity and failure reasons. Full one-minute journals and per-minute checkpoints remain run-local; they are not uploaded to the 90-day artifact. Full capture diagnostics, including raw WebSocket frames, are available only through an explicit manual `record-raw-frames` opt-in and are retained for one day.

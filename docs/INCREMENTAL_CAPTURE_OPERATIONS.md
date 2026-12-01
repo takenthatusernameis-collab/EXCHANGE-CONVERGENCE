@@ -78,3 +78,8 @@ Do not reduce the common universe, disable sequence/version checks, increase sta
 ## Interpretation boundary
 
 A reconstructed book establishes feed-state continuity, not executable liquidity at an arbitrary notional. The independent REST ticker comparison is diagnostic; no unsupported BBO discrepancy threshold is assumed. The incremental capture workflow does not establish convergence strategy profitability. Convergence event studies and independent holdout validation remain separate downstream work.
+
+
+## Long-retention artifact policy
+
+The routine 90-day artifact contains only `research_sample.csv.gz`, `summary.json.gz` and `manifest.json`. The CSV contains one final paired acceptance record per common contract, with end-of-run book validity, age, sequence/version, update counts, source skew and failure reasons. Full minute-by-minute journals and checkpoints remain in the runner workspace. A complete diagnostic artifact is uploaded for one day only when a manual workflow run explicitly enables `record-raw-frames`; the raw-frame writer on both venues is guarded by that opt-in.

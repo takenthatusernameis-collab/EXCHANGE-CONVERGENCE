@@ -21,6 +21,7 @@ from exchange_convergence.incremental_capture import (
     _recover_mexc_symbol_from_snapshot,
     _operational_gate,
     _run_bounded_initializations,
+    _record_raw_frame,
 )
 from exchange_convergence.models import Exchange
 from exchange_convergence.orderbook import IncrementalOrderBook
@@ -41,6 +42,23 @@ def _valid_books(now: int):
         version=200,
     )
     return bitget, mexc
+
+
+
+def test_raw_wire_frames_are_persisted_only_when_explicitly_enabled():
+    class Writer:
+        def __init__(self):
+            self.rows = []
+
+        def write(self, row):
+            self.rows.append(row)
+
+    row = {"exchange": "bitget", "raw_message": "frame"}
+    _record_raw_frame(None, row)
+
+    enabled_writer = Writer()
+    _record_raw_frame(enabled_writer, row)
+    assert enabled_writer.rows == [row]
 
 
 def test_chunks_preserve_all_items_and_bound_each_shard():

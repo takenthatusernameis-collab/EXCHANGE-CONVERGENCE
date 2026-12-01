@@ -67,11 +67,25 @@ jobs:
             args+=(--record-raw-frames)
           fi
           python -m exchange_convergence.incremental_capture "${args[@]}"
-      - name: Upload journals, paired observations, checkpoints and status
+      - name: Build compact long-retention research evidence
+        if: always()
+        run: |
+          python -m exchange_convergence.compact_capture_artifact \
+            --input-dir incremental-capture-output \
+            --output-dir compact-capture-evidence
+      - name: Upload compact research evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: exchange-convergence-incremental-capture-${{ github.run_id }}
+          name: exchange-convergence-research-evidence-${{ github.run_id }}
+          path: compact-capture-evidence/
+          if-no-files-found: error
+          retention-days: 90
+      - name: Upload full diagnostic capture (explicit opt-in only)
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs['record-raw-frames'] }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: exchange-convergence-full-diagnostic-${{ github.run_id }}
           path: incremental-capture-output/
           if-no-files-found: warn
-          retention-days: 90
+          retention-days: 1

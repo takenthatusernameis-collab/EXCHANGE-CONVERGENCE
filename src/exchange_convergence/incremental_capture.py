@@ -41,6 +41,15 @@ SCREEN_MAX_SOURCE_SKEW_MS = 60_000
 OBSERVATION_INTERVAL_SECONDS = 60
 
 
+def _record_raw_frame(
+    raw_frames: "JsonlGzipLog | None",
+    row: dict[str, Any],
+) -> None:
+    """Persist full wire frames only when explicitly enabled for diagnostics."""
+    if raw_frames is not None:
+        raw_frames.write(row)
+
+
 class JsonlGzipLog:
     """Single-event-loop gzip JSONL writer with bounded flush frequency."""
 
@@ -418,7 +427,7 @@ async def _bitget_shard(
                         last_pong = loop.time()
                         metrics["pongs"] += 1
                         continue
-                    raw.write({
+                    _record_raw_frame(raw_frames, {
                         "exchange": "bitget",
                         "shard": shard_id,
                         "received_timestamp_ms": received,
@@ -568,13 +577,12 @@ async def _mexc_shard(
                         if heartbeat.get("method") == "ping":
                             await websocket.send(json.dumps({"method": "pong"}))
                             continue
-                        if raw_frames is not None:
-                            raw_frames.write({
-                                "exchange": "mexc",
-                                "shard": shard_id,
-                                "received_timestamp_ms": received,
-                                "raw_message": text,
-                            })
+                        _record_raw_frame(raw_frames, {
+                            "exchange": "mexc",
+                            "shard": shard_id,
+                            "received_timestamp_ms": received,
+                            "raw_message": text,
+                        })
                         try:
                             envelope = json.loads(text)
                         except json.JSONDecodeError:
