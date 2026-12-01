@@ -256,7 +256,7 @@ def _mexc_snapshot_payload(version, bid="100", ask="101"):
     }
 
 
-def _mexc_update(version, bid="100"):
+def _mexc_update(version, bid="100", begin_version=None):
     return BookFrame(
         exchange=Exchange.MEXC,
         symbol="BTC_USDT",
@@ -266,6 +266,7 @@ def _mexc_update(version, bid="100"):
         timestamp_ms=1_800_000_000_000 + version,
         received_timestamp_ms=1_800_000_000_001 + version,
         version=version,
+        begin_version=begin_version,
     )
 
 
@@ -352,6 +353,44 @@ def test_symbol_resnapshot_uses_exact_depth_commit_bridge_before_trigger():
         assert metrics["depth_commit_updates"] == 2
         assert metrics["depth_commit_recoveries"] == 1
         assert metrics["updates"] == 1
+    asyncio.run(scenario())
+
+
+def test_symbol_resnapshot_bridges_to_depth_merge_begin_then_applies_end_range():
+    async def scenario():
+        book = IncrementalOrderBook(Exchange.MEXC, "BTC_USDT")
+        book.apply_snapshot(
+            [["99", "2"]], [["102", "3"]],
+            timestamp_ms=1000, received_timestamp_ms=1010, version=10,
+        )
+        metrics = {"depth_commit_updates": 0, "depth_commit_recoveries": 0, "updates": 0}
+        records = []
+
+        async def fetch(path):
+            if path == "/api/v1/contract/depth/BTC_USDT":
+                return _mexc_snapshot_payload(10)
+            assert path == "/api/v1/contract/depth_commits/BTC_USDT/1000"
+            return {
+                "success": True, "code": 0,
+                "data": [{"version": 11, "bids": [["99", "2"]], "asks": []}],
+            }
+
+        recovered = await _recover_mexc_symbol_from_snapshot(
+            symbol="BTC_USDT",
+            book=book,
+            triggering_frame=_mexc_update(14, bid="100", begin_version=12),
+            snapshot_versions={"BTC_USDT": 10},
+            fetch_json=fetch,
+            metrics=metrics,
+            record=records.append,
+            shard_id=3,
+        )
+        assert recovered
+        assert book.last_version == 14
+        assert metrics["depth_commit_updates"] == 1
+        assert metrics["depth_commit_recoveries"] == 1
+        assert metrics["updates"] == 1
+
     asyncio.run(scenario())
 
 
