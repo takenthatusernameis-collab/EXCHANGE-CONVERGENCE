@@ -184,3 +184,6 @@ The service is public-data-only and fails closed on sequence/version integrity f
 ## Incremental capture diagnostics and storage
 
 Production scheduled capture stores compressed protocol/control events, paired observations, SHA-256 checkpoint manifests and per-symbol status. It does not retain every raw WebSocket frame by default, keeping routine run artifacts compact. For a short diagnostic run, pass --record-raw-frames to the CLI or set the record-raw-frames workflow_dispatch input to true; full wire-frame capture should be used sparingly because it can produce very large artifacts.
+
+
+Operational instructions, failure handling and the full-universe acceptance checklist are documented in [Incremental Capture Operations](docs/INCREMENTAL_CAPTURE_OPERATIONS.md).
