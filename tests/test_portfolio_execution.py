@@ -1,4 +1,5 @@
 import csv
+import hashlib
 import json
 import math
 from decimal import Decimal as D
@@ -119,11 +120,12 @@ def test_candidate_authorization_joins_forecast_books_funding_and_all_costs(tmp_
         })
     _write_funding(funding_path, funding_rows)
     research_path = tmp_path / "research.jsonl"
+    current_spread = 100 * math.log(102.01 / 100.01)
     research_rows = [
         {
             "base_asset": "BTC", "observed_at_ms": now - (40 - index) * 60_000,
-            "signed_spread_100_ln": str(0.05 + index * 0.00001),
-            "bitget_mid": str(100 * math.exp((0.05 + index * 0.00001) / 100)),
+            "signed_spread_100_ln": str(current_spread + (index - 39) * 0.00001),
+            "bitget_mid": str(100 * math.exp((current_spread + (index - 39) * 0.00001) / 100)),
             "mexc_mid": "100", "bitget_book_age_ms": 1000,
             "mexc_book_age_ms": 1200, "source_timestamp_skew_ms": 500,
             "quality_pass": True,
@@ -133,17 +135,10 @@ def test_candidate_authorization_joins_forecast_books_funding_and_all_costs(tmp_
     research_path.write_text(
         "".join(json.dumps(row) + "\n" for row in research_rows), encoding="utf-8"
     )
-    report = {
-        "holdout_validated": True, "report_sha256": "a" * 64,
-        "training_cutoff_ms": now - 10_000_000,
-        "holdout_start_ms": now - 9_000_000,
-        "holdout_end_ms": now - 1_000,
-        "validated_at_ms": now - 100,
-        "holdout_event_count": 100,
-        "holdout_calibration_error": 0.05,
-    }
     candidate = {
         "holdout_validated": True, "rich_venue": "bitget", "horizon_hours": 24,
+        "latest_observed_at_ms": now - 60_000,
+        "latest_signed_spread_100_ln": current_spread,
         "model_id": "test-model", "holdout_probability_calibrated": 0.8,
         "conservative_convergence_probability": 0.7,
         "scenarios": [
@@ -152,6 +147,20 @@ def test_candidate_authorization_joins_forecast_books_funding_and_all_costs(tmp_
             {"name": "other", "probability": 0.1, "gross_pnl_per_10_usdt_leg": 0.1},
         ],
     }
+    report = {
+        "holdout_validated": True,
+        "status": "validated_walk_forward_forecast",
+        "training_cutoff_ms": now - 10_000_000,
+        "holdout_start_ms": now - 9_000_000,
+        "holdout_end_ms": now - 1_000,
+        "holdout_event_count": 100,
+        "holdout_calibration_error": 0.05,
+        "candidate_forecasts": {"BTC": candidate},
+    }
+    report["report_sha256"] = hashlib.sha256(
+        json.dumps(report, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()
+    ).hexdigest()
+    report["validated_at_ms"] = now - 100
     authorization, diagnostic = build_candidate_authorization(
         asset="BTC", candidate_forecast=candidate, forecast_report=report,
         depth_dir=depth, funding_observations_path=funding_path,

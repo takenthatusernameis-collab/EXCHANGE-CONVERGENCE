@@ -6,6 +6,7 @@ It has no exchange order, account, transfer, or private-API capability.
 from __future__ import annotations
 
 import csv
+import hashlib
 from dataclasses import dataclass, replace
 import json
 import math
@@ -38,6 +39,8 @@ PAPER_CAPITAL_USDT = D("10")
 PAPER_MARGIN_PER_VENUE_USDT = D("5")
 PAPER_LEVERAGE = D("2")
 MINIMUM_NET_PROFIT_USDT = D("0.01")
+MAX_FORECAST_REPORT_AGE_MS = 60 * 60 * 1000
+MAX_CANDIDATE_OBSERVATION_AGE_MS = 120_000
 
 
 def _read_jsonl(path: Path) -> list[dict[str, Any]]:
@@ -327,6 +330,41 @@ def _legging_risk(
     )
 
 
+def _validate_forecast_report(
+    report: dict[str, Any],
+    candidate: dict[str, Any],
+    *,
+    now_ms: int,
+) -> None:
+    if report.get("holdout_validated") is not True:
+        raise ValueError("forecast report has no validated independent holdout")
+    if report.get("status") != "validated_walk_forward_forecast":
+        raise ValueError("forecast report status is not validated")
+    report_hash = str(report.get("report_sha256", ""))
+    if len(report_hash) != 64:
+        raise ValueError("forecast report integrity hash is missing")
+    hash_body = {
+        key: value for key, value in report.items()
+        if key not in {"report_sha256", "validated_at_ms"}
+    }
+    canonical = json.dumps(
+        hash_body, sort_keys=True, separators=(",", ":"), allow_nan=False
+    ).encode("utf-8")
+    if hashlib.sha256(canonical).hexdigest() != report_hash:
+        raise ValueError("forecast report integrity hash mismatch")
+    validated_at = int(report.get("validated_at_ms", 0) or 0)
+    holdout_end = int(report.get("holdout_end_ms", 0) or 0)
+    if validated_at < holdout_end or validated_at > now_ms + 1_000:
+        raise ValueError("forecast validation timestamp is inconsistent with holdout end")
+    if now_ms - validated_at > MAX_FORECAST_REPORT_AGE_MS:
+        raise ValueError("forecast validation report is stale")
+    observed_at = int(candidate.get("latest_observed_at_ms", 0) or 0)
+    if observed_at <= 0 or observed_at > now_ms + 1_000:
+        raise ValueError("candidate feature timestamp is invalid")
+    if now_ms - observed_at > MAX_CANDIDATE_OBSERVATION_AGE_MS:
+        raise ValueError("candidate spread feature is stale")
+
+
 def build_candidate_authorization(
     *,
     asset: str,
@@ -339,8 +377,9 @@ def build_candidate_authorization(
     target_notional_usdt: Decimal = TARGET_NOTIONAL_USDT,
 ) -> tuple[AuthorizedPairEntry, dict[str, Any]]:
     """Build a complete, auditable authorization or raise with a specific blocker."""
-    if forecast_report.get("holdout_validated") is not True or candidate_forecast.get("holdout_validated") is not True:
-        raise ValueError("independent walk-forward forecast is not validated")
+    if candidate_forecast.get("holdout_validated") is not True:
+        raise ValueError("candidate walk-forward forecast is not validated")
+    _validate_forecast_report(forecast_report, candidate_forecast, now_ms=now_ms)
     if target_notional_usdt != TARGET_NOTIONAL_USDT:
         raise ValueError("the deployed paper sizing policy is fixed at $10 per leg")
     if target_notional_usdt > PAPER_MARGIN_PER_VENUE_USDT * PAPER_LEVERAGE:
@@ -370,7 +409,30 @@ def build_candidate_authorization(
     if receive_skew > MAX_PAIR_RECEIVE_SKEW_MS:
         raise ValueError(f"paired executable book receive skew {receive_skew}ms exceeds tolerance")
 
+    research_rows, research_quality_rejections = screen_research_observations(
+        _read_jsonl(research_observations_path)
+    )
+    asset_research_rows = [
+        row for row in research_rows
+        if str(row.get("base_asset", "")).upper() == asset.upper()
+    ]
+    if not asset_research_rows:
+        raise ValueError("no research-grade spread observations remain for candidate")
+    latest_research = max(asset_research_rows, key=lambda row: int(row["observed_at_ms"]))
+    candidate_stamp = int(candidate_forecast["latest_observed_at_ms"])
+    if int(latest_research["observed_at_ms"]) != candidate_stamp:
+        raise ValueError("forecast feature does not match the latest screened research observation")
+    candidate_spread = D(str(candidate_forecast["latest_signed_spread_100_ln"]))
+    current_spread = D("100") * (bitget_book.mid_price / mexc_book.mid_price).ln()
     rich_venue = str(candidate_forecast.get("rich_venue", "")).lower()
+    current_rich_venue = "bitget" if current_spread > 0 else "mexc" if current_spread < 0 else ""
+    if not rich_venue or current_rich_venue != rich_venue:
+        raise ValueError("current executable books disagree with the forecast rich-venue direction")
+    if candidate_spread == 0:
+        raise ValueError("candidate forecast spread is zero")
+    spread_scale_ratio = abs(current_spread / candidate_spread)
+    if spread_scale_ratio < D("0.5") or spread_scale_ratio > D("2"):
+        raise ValueError("current executable spread magnitude is outside the forecast feature tolerance")
     sequential = simulate_sequential_pair_entry(
         rich_venue=rich_venue,
         bitget_book=bitget_book,
@@ -458,9 +520,8 @@ def build_candidate_authorization(
         notional_usdt=target_notional_usdt,
         now_ms=now_ms,
     )
-    spread_rows = _read_jsonl(research_observations_path)
     execution_delay, legging_risk, delay_details = _legging_risk(
-        spread_rows, asset=asset, notional_usdt=target_notional_usdt
+        research_rows, asset=asset, notional_usdt=target_notional_usdt
     )
 
     scenario_values = candidate_forecast.get("scenarios")
