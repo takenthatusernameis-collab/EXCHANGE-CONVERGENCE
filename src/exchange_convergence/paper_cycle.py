@@ -181,18 +181,21 @@ def run_cycle(
                 unrealized_pnl = exit_plan.net_mark_to_market_pnl_usdt
                 equity_status = "net_liquidation_marked_from_fresh_paired_books_and_reconciled_funding"
                 same_asset = next((item for item in authorizations if item[0] == position.symbol.upper()), None)
-                if same_asset:
-                    current_hold_value = (
-                        same_asset[1].decision.expected_net_pnl_usdt
-                        + same_asset[1].frictions.entry_fees_usdt
-                        + same_asset[1].frictions.entry_slippage_usdt
-                    )
-                else:
-                    current_hold_value = exit_plan.mark_to_market_pnl_usdt
+                # A switch is an expected-value comparison, not a comparison
+                # between a new forecast and the current mark-to-market. If the
+                # current position has no validated remaining-horizon forecast,
+                # its hold value is unknown and switching is not authorized.
+                current_hold_value = (
+                    same_asset[1].decision.expected_net_pnl_usdt
+                    + same_asset[1].frictions.entry_fees_usdt
+                    + same_asset[1].frictions.entry_slippage_usdt
+                    if same_asset else None
+                )
                 alternatives = [item for item in authorizations if item[0] != position.symbol.upper()]
                 best_alternative = alternatives[0] if alternatives else None
                 should_switch = bool(
                     best_alternative
+                    and current_hold_value is not None
                     and best_alternative[1].decision.expected_net_pnl_usdt
                     - exit_plan.switching_cost_usdt
                     > current_hold_value + Decimal("0.01")

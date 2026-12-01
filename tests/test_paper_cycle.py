@@ -173,3 +173,44 @@ def test_exit_trigger_does_not_rotate_into_an_alternative_that_fails_switch_hurd
     assert report["cycle"]["paper_positions_opened_this_cycle"] == 0
     assert ledger.entries == 0
     assert report["portfolio"]["open_positions_count"] == 0
+
+
+
+def test_switch_requires_a_validated_remaining_value_for_current_position(tmp_path, monkeypatch):
+    from exchange_convergence import paper_cycle as module
+
+    state = tmp_path / "state"
+    state.mkdir()
+    (state / "portfolio_state.json").write_text(json.dumps({
+        "initial_capital_usdt": 10.0, "open_positions_count": 1,
+        "peak_equity_usdt": 10.0, "max_drawdown_pct": 0.0,
+    }))
+    (state / "paper_positions.jsonl").write_text("")
+    summary = tmp_path / "summary.json"
+    summary.write_text(json.dumps({"input_present": True, "counts": {}}))
+    forecast = tmp_path / "forecast.json"
+    forecast.write_text(json.dumps({
+        "holdout_validated": True,
+        "candidate_forecasts": {"ALT": {"holdout_validated": True}},
+    }))
+    ledger = _FakeLedger(tmp_path / "paper_positions.jsonl", _open_position())
+    monkeypatch.setattr(module, "PaperLedger", lambda path: ledger)
+    monkeypatch.setattr(module, "build_exit_plan", lambda **kwargs: _exit_plan(
+        should_exit=False, mtm=Decimal("0"), switching=Decimal("0"),
+    ))
+    authorization = SimpleNamespace(
+        decision=SimpleNamespace(expected_net_pnl_usdt=Decimal("100")),
+        frictions=SimpleNamespace(
+            entry_fees_usdt=Decimal("0"), entry_slippage_usdt=Decimal("0"),
+        ),
+    )
+    monkeypatch.setattr(module, "build_candidate_authorization", lambda **kwargs: (authorization, {}))
+    report = module.run_cycle(
+        observation_summary=summary, state_dir=state, run_id="unknown-hold-value",
+        forecast_report=forecast, depth_dir=tmp_path / "depth",
+        funding_observations=tmp_path / "funding.jsonl",
+    )
+    assert report["cycle"]["decision"] == "HOLD"
+    assert report["cycle"]["paper_positions_closed_this_cycle"] == 0
+    assert report["cycle"]["paper_positions_opened_this_cycle"] == 0
+    assert ledger.entries == 0
