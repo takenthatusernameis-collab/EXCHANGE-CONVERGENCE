@@ -66,7 +66,7 @@ jobs:
             git fetch origin paper-state:refs/remotes/origin/paper-state
             git archive origin/paper-state | tar -x -C paper-state
           else
-            echo "No paper-state branch exists yet; initialize the $10.00 USDT paper account."
+            echo "No paper-state branch exists yet; initialize the 10.00 USDT paper account."
           fi
 
       - name: Capture the full shared Bitget–MEXC perpetual universe
