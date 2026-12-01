@@ -328,6 +328,11 @@ jobs:
           cp "${GITHUB_WORKSPACE}/paper-state/portfolio_state.json" .
           cp "${GITHUB_WORKSPACE}/paper-state/paper_cycle_events.jsonl" .
           cp "${GITHUB_WORKSPACE}/paper-state/latest_cycle_report.json" .
+          for file in equity_curve.jsonl equity_curve.csv equity_curve.svg; do
+            if [[ -f "${GITHUB_WORKSPACE}/paper-state/$file" ]]; then
+              cp "${GITHUB_WORKSPACE}/paper-state/$file" .
+            fi
+          done
           if [[ -f "${GITHUB_WORKSPACE}/paper-state/paper_positions.jsonl" ]]; then
             cp "${GITHUB_WORKSPACE}/paper-state/paper_positions.jsonl" .
           else
@@ -349,7 +354,7 @@ jobs:
             cp "${GITHUB_WORKSPACE}/paper-state/background_event_study.json" .
           fi
           git add portfolio_state.json paper_cycle_events.jsonl paper_positions.jsonl latest_cycle_report.json
-          for file in research_observations.jsonl recent_execution_risk_observations.jsonl incremental_depth_canary_history.jsonl background_event_study.json walk_forward_forecast.json; do
+          for file in equity_curve.jsonl equity_curve.csv equity_curve.svg research_observations.jsonl recent_execution_risk_observations.jsonl incremental_depth_canary_history.jsonl background_event_study.json walk_forward_forecast.json; do
             if [[ -f "$file" ]]; then git add "$file"; fi
           done
           if git diff --cached --quiet; then
