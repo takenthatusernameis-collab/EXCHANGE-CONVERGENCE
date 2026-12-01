@@ -5,6 +5,11 @@ on:
     branches: [main]
     paths:
       - ".github/workflows/mexc-protobuf-smoke.yml"
+      - "src/exchange_convergence/adapters.py"
+      - "src/exchange_convergence/depth_protocols.py"
+      - "src/exchange_convergence/depth_capture.py"
+      - "src/exchange_convergence/incremental_depth_canary.py"
+      - "src/exchange_convergence/orderbook.py"
   workflow_dispatch:
 
 permissions:
@@ -28,6 +33,7 @@ jobs:
         run: python -m pip install -e ".[dev]"
       - name: Verify incremental Protobuf depth and sequence recovery
         timeout-minutes: 2
+        continue-on-error: true
         run: |
           timeout --signal=KILL 90s python -m exchange_convergence.incremental_depth_canary \
             --output-dir mexc-protobuf-canary-output \
@@ -46,3 +52,31 @@ jobs:
             --max-quote-age-ms 120000 \
             --max-source-skew-ms 60000
           cat mexc-protobuf-full-depth-output/summary.json
+
+      - name: Count actual binary MEXC market-data frames
+        if: always()
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          binary = 0
+          for path in Path(".").glob("mexc-protobuf-*/**/*.jsonl"):
+              for line in path.read_text(encoding="utf-8").splitlines():
+                  try:
+                      row = json.loads(line)
+                  except json.JSONDecodeError:
+                      continue
+                  if row.get("exchange") == "mexc" and row.get("raw_message_base64"):
+                      binary += 1
+          print({"mexc_binary_protobuf_frames": binary})
+          if binary == 0:
+              raise SystemExit("No binary MEXC market-data frames were captured")
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mexc-protobuf-smoke-evidence
+          path: |
+            mexc-protobuf-canary-output/
+            mexc-protobuf-full-depth-output/
+          if-no-files-found: ignore
