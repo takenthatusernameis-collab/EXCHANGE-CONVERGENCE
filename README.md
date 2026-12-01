@@ -192,3 +192,6 @@ Operational instructions, failure handling and the full-universe acceptance chec
 ### Long-retention evidence
 
 Each scheduled incremental run writes a compact gzip CSV with one final paired sample per common contract, together with the complete run summary and a SHA-256 manifest. The compact archive retains all contract identities, venue book metrics, corrected source-time quality, end-of-run validity and failure reasons. Full one-minute journals and per-minute checkpoints remain run-local; they are not uploaded to the 90-day artifact. Full capture diagnostics, including raw WebSocket frames, are available only through an explicit manual `record-raw-frames` opt-in and are retained for one day.
+
+
+After the 10-minute observation window, healthy sequence-valid shards close cleanly. Only shards that have invalidated books remain active during the bounded recovery grace so they can rebuild from fresh snapshots; the grace period does not create extra paired observations.

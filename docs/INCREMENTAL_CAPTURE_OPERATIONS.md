@@ -83,3 +83,8 @@ A reconstructed book establishes feed-state continuity, not executable liquidity
 ## Long-retention artifact policy
 
 The routine 90-day artifact contains only `research_sample.csv.gz`, `summary.json.gz` and `manifest.json`. The CSV contains one final paired acceptance record per common contract, with end-of-run book validity, age, sequence/version, update counts, source skew and failure reasons. Full minute-by-minute journals and checkpoints remain in the runner workspace. A complete diagnostic artifact is uploaded for one day only when a manual workflow run explicitly enables `record-raw-frames`; the raw-frame writer on both venues is guarded by that opt-in.
+
+
+## Recovery-only grace behavior
+
+The configured observation window is the only period used to emit scheduled paired samples. At its deadline, each sequence-valid shard closes cleanly and stops consuming further market-data updates. A shard with one or more invalid books remains active during the bounded recovery grace and must rebuild those books from new exchange-native snapshots before final acceptance. The grace period therefore restores failed state; it does not extend the research sampling window or continue processing already-healthy streams. End-of-run book ages and paired-quality results remain separately reported.
