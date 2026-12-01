@@ -66,8 +66,8 @@ class PaperLedger:
     ) -> None:
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        self.initial_balance_per_venue_usdt = _d(initial_balance_per_venue_usdt)
-        self.margin_per_venue_usdt = _d(margin_per_venue_usdt)
+        self.initial_balance_per_venue_usdt = Decimal(str(initial_balance_per_venue_usdt))
+        self.margin_per_venue_usdt = Decimal(str(margin_per_venue_usdt))
         if (
             not self.initial_balance_per_venue_usdt.is_finite()
             or self.initial_balance_per_venue_usdt <= 0
