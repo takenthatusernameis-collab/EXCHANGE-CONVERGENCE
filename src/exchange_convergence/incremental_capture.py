@@ -15,7 +15,7 @@ import os
 import statistics
 import time
 from pathlib import Path
-from typing import Any
+from typing import Any, Awaitable, Callable
 
 from websockets.asyncio.client import connect
 
@@ -85,6 +85,148 @@ def _buffer_mexc_frame_until_snapshot(
     if frame.symbol in snapshot_versions:
         return True
     pending_frames.setdefault(frame.symbol, []).append(frame)
+    return False
+
+
+async def _recover_mexc_symbol_from_snapshot(
+    *,
+    symbol: str,
+    book: IncrementalOrderBook,
+    triggering_frame: BookFrame,
+    snapshot_versions: dict[str, int | None],
+    fetch_json: Callable[[str], Awaitable[Any]],
+    metrics: dict[str, Any],
+    record: Callable[[dict[str, Any]], None],
+    shard_id: int,
+    max_attempts: int = 2,
+) -> bool:
+    """Recover one MEXC contract without taking healthy symbols offline.
+
+    Each attempt takes a new full snapshot, which replaces all old local levels.
+    If the triggering websocket frame is newer than that snapshot, the exact
+    missing depth-commit chain is applied when available. If it is not complete,
+    a second snapshot is attempted. Failure quarantines this symbol only.
+    """
+    if triggering_frame.version is None:
+        book.invalidate("mexc_recovery_frame_missing_version")
+        snapshot_versions[symbol] = None
+        return False
+
+    for attempt in range(1, max_attempts + 1):
+        metrics["symbol_resnapshot_attempts"] = (
+            metrics.get("symbol_resnapshot_attempts", 0) + 1
+        )
+        try:
+            payload = await fetch_json(f"/api/v1/contract/depth/{symbol}")
+            received = _now_ms()
+            snapshot = parse_mexc_rest_depth_snapshot(
+                payload,
+                expected_symbol=symbol,
+                received_timestamp_ms=received,
+            )
+            if snapshot.version is None:
+                raise RuntimeError("mexc_resnapshot_missing_version")
+            snapshot.apply_to(book)
+            snapshot_versions[symbol] = snapshot.version
+            record({
+                "exchange": "mexc",
+                "shard": shard_id,
+                "symbol": symbol,
+                "event": "symbol_resnapshot",
+                "attempt": attempt,
+                "snapshot_version": snapshot.version,
+                "snapshot_received_timestamp_ms": received,
+                "triggering_version": triggering_frame.version,
+                "raw_payload": payload,
+            })
+
+            if triggering_frame.version <= snapshot.version:
+                metrics["updates_covered_by_symbol_resnapshot"] = (
+                    metrics.get("updates_covered_by_symbol_resnapshot", 0) + 1
+                )
+                metrics["symbol_resnapshot_successes"] = (
+                    metrics.get("symbol_resnapshot_successes", 0) + 1
+                )
+                return True
+
+            expected_version = book.last_version + 1
+            if triggering_frame.version > expected_version:
+                gap = triggering_frame.version - expected_version
+                if gap > 1000:
+                    raise RuntimeError(
+                        f"mexc_resnapshot_still_behind_trigger:{symbol}:"
+                        f"snapshot={book.last_version}:trigger={triggering_frame.version}:"
+                        f"gap={gap}"
+                    )
+                commits_payload = await fetch_json(
+                    f"/api/v1/contract/depth_commits/{symbol}/1000"
+                )
+                commits = parse_mexc_depth_commits(
+                    commits_payload,
+                    expected_symbol=symbol,
+                    timestamp_ms=triggering_frame.timestamp_ms,
+                    received_timestamp_ms=_now_ms(),
+                )
+                chain = select_mexc_commit_bridge(
+                    commits,
+                    current_version=book.last_version,
+                    observed_version=triggering_frame.version,
+                )
+                for commit in chain:
+                    commit.apply_to(book)
+                    metrics["depth_commit_updates"] += 1
+                metrics["depth_commit_recoveries"] += 1
+                record({
+                    "exchange": "mexc",
+                    "shard": shard_id,
+                    "symbol": symbol,
+                    "event": "symbol_resnapshot_depth_commit_bridge",
+                    "attempt": attempt,
+                    "applied_versions": [item.version for item in chain],
+                    "timestamp_ms": _now_ms(),
+                })
+
+            if triggering_frame.version == book.last_version + 1:
+                triggering_frame.apply_to(book)
+                metrics["updates"] += 1
+                metrics["symbol_resnapshot_successes"] = (
+                    metrics.get("symbol_resnapshot_successes", 0) + 1
+                )
+                return True
+
+            raise RuntimeError(
+                f"mexc_resnapshot_did_not_reconcile_trigger:{symbol}:"
+                f"book={book.last_version}:trigger={triggering_frame.version}"
+            )
+        except Exception as exc:
+            book.invalidate(f"mexc_symbol_resnapshot_attempt_failed:{type(exc).__name__}")
+            snapshot_versions[symbol] = None
+            record({
+                "exchange": "mexc",
+                "shard": shard_id,
+                "symbol": symbol,
+                "event": "symbol_resnapshot_attempt_failed",
+                "attempt": attempt,
+                "triggering_version": triggering_frame.version,
+                "error": f"{type(exc).__name__}: {exc}",
+                "timestamp_ms": _now_ms(),
+            })
+            if attempt < max_attempts:
+                await asyncio.sleep(0.2 * attempt)
+
+    metrics["symbol_resnapshot_failures"] = (
+        metrics.get("symbol_resnapshot_failures", 0) + 1
+    )
+    record({
+        "exchange": "mexc",
+        "shard": shard_id,
+        "symbol": symbol,
+        "event": "symbol_quarantined_after_resnapshot_failure",
+        "triggering_version": triggering_frame.version,
+        "timestamp_ms": _now_ms(),
+    })
+    book.invalidate("mexc_symbol_resnapshot_exhausted")
+    snapshot_versions[symbol] = None
     return False
 
 
@@ -508,12 +650,12 @@ async def _mexc_shard(
                         return payload
                     return payload
 
+                symbol_recovery_retry_after_ms: dict[str, int] = {}
+
                 async def apply_frame(frame: BookFrame) -> None:
                     symbol = frame.symbol
                     book = books[symbol]
-                    if not book.valid:
-                        return
-                    if frame.version is None or book.last_version is None:
+                    if frame.version is None:
                         raise RuntimeError(f"mexc_missing_version:{symbol}")
                     snapshot_version = snapshot_versions.get(symbol)
                     if snapshot_version is not None and _snapshot_covers_mexc_update(
@@ -521,48 +663,66 @@ async def _mexc_shard(
                     ):
                         metrics["buffered_covered_by_snapshot"] += 1
                         return
+
+                    now = _now_ms()
+                    if not book.valid or book.last_version is None:
+                        if now < symbol_recovery_retry_after_ms.get(symbol, 0):
+                            metrics["invalid_symbol_updates_suppressed"] = (
+                                metrics.get("invalid_symbol_updates_suppressed", 0) + 1
+                            )
+                            return
+                        recovered = await _recover_mexc_symbol_from_snapshot(
+                            symbol=symbol,
+                            book=book,
+                            triggering_frame=frame,
+                            snapshot_versions=snapshot_versions,
+                            fetch_json=mexc_rest_get_json,
+                            metrics=metrics,
+                            record=raw.write,
+                            shard_id=shard_id,
+                        )
+                        if recovered:
+                            symbol_recovery_retry_after_ms.pop(symbol, None)
+                        else:
+                            symbol_recovery_retry_after_ms[symbol] = _now_ms() + 30_000
+                        return
+
                     expected = book.last_version + 1
-                    if frame.version < expected:
-                        raise RuntimeError(
-                            f"mexc_stale_or_reordered:{symbol}:expected={expected}:got={frame.version}"
+                    if frame.version != expected:
+                        reason = (
+                            f"mexc_stale_or_reordered:{symbol}:expected={expected}:"
+                            f"got={frame.version}"
+                            if frame.version < expected
+                            else f"mexc_version_gap:{symbol}:expected={expected}:"
+                            f"got={frame.version}"
                         )
-                    if frame.version > expected:
-                        gap = frame.version - expected
-                        if gap > 1000:
-                            raise RuntimeError(f"mexc_gap_exceeds_commit_window:{symbol}:{gap}")
-                        commits_payload = await mexc_rest_get_json(
-                            f"/api/v1/contract/depth_commits/{symbol}/1000"
+                        metrics["depth_commit_bridge_failures"] = (
+                            metrics.get("depth_commit_bridge_failures", 0) + 1
                         )
-                        commits = parse_mexc_depth_commits(
-                            commits_payload,
-                            expected_symbol=symbol,
-                            timestamp_ms=frame.timestamp_ms,
-                            received_timestamp_ms=_now_ms(),
+                        recovered = await _recover_mexc_symbol_from_snapshot(
+                            symbol=symbol,
+                            book=book,
+                            triggering_frame=frame,
+                            snapshot_versions=snapshot_versions,
+                            fetch_json=mexc_rest_get_json,
+                            metrics=metrics,
+                            record=raw.write,
+                            shard_id=shard_id,
                         )
-                        raw.write({
-                            "exchange": "mexc",
-                            "shard": shard_id,
-                            "symbol": symbol,
-                            "event": "depth_commits_response",
-                            "raw_payload": commits_payload,
-                        })
-                        chain = select_mexc_commit_bridge(
-                            commits,
-                            current_version=book.last_version,
-                            observed_version=frame.version,
-                        )
-                        for commit in chain:
-                            commit.apply_to(book)
-                            metrics["depth_commit_updates"] += 1
-                        metrics["depth_commit_recoveries"] += 1
-                        raw.write({
-                            "exchange": "mexc",
-                            "shard": shard_id,
-                            "symbol": symbol,
-                            "event": "depth_commit_recovery",
-                            "applied_versions": [item.version for item in chain],
-                            "timestamp_ms": _now_ms(),
-                        })
+                        if recovered:
+                            symbol_recovery_retry_after_ms.pop(symbol, None)
+                        else:
+                            symbol_recovery_retry_after_ms[symbol] = _now_ms() + 30_000
+                            raw.write({
+                                "exchange": "mexc",
+                                "shard": shard_id,
+                                "symbol": symbol,
+                                "event": "symbol_integrity_failure_quarantined",
+                                "reason": reason,
+                                "timestamp_ms": _now_ms(),
+                            })
+                        return
+
                     frame.apply_to(book)
                     metrics["updates"] += 1
 
@@ -751,6 +911,12 @@ def _new_metrics() -> dict[str, Any]:
         "updates": 0,
         "depth_commit_recoveries": 0,
         "depth_commit_updates": 0,
+        "depth_commit_bridge_failures": 0,
+        "symbol_resnapshot_attempts": 0,
+        "symbol_resnapshot_successes": 0,
+        "symbol_resnapshot_failures": 0,
+        "updates_covered_by_symbol_resnapshot": 0,
+        "invalid_symbol_updates_suppressed": 0,
         "buffered_covered_by_snapshot": 0,
         "pongs": 0,
         "parse_errors": 0,
@@ -1059,6 +1225,12 @@ async def run_capture(
                 "pongs": sum(m["pongs"] for m in mexc_metrics),
                 "depth_commit_recoveries": sum(m["depth_commit_recoveries"] for m in mexc_metrics),
                 "depth_commit_updates": sum(m["depth_commit_updates"] for m in mexc_metrics),
+                "depth_commit_bridge_failures": sum(m["depth_commit_bridge_failures"] for m in mexc_metrics),
+                "symbol_resnapshot_attempts": sum(m["symbol_resnapshot_attempts"] for m in mexc_metrics),
+                "symbol_resnapshot_successes": sum(m["symbol_resnapshot_successes"] for m in mexc_metrics),
+                "symbol_resnapshot_failures": sum(m["symbol_resnapshot_failures"] for m in mexc_metrics),
+                "updates_covered_by_symbol_resnapshot": sum(m["updates_covered_by_symbol_resnapshot"] for m in mexc_metrics),
+                "invalid_symbol_updates_suppressed": sum(m["invalid_symbol_updates_suppressed"] for m in mexc_metrics),
                 "snapshot_failures": sum(m["snapshot_failures"] for m in mexc_metrics),
                 "rate_limit_retries": sum(m["rate_limit_retries"] for m in mexc_metrics),
                 "idle_channel_timeouts": sum(m["idle_channel_timeouts"] for m in mexc_metrics),
