@@ -217,3 +217,8 @@ The single prominent **🚦 LIVE PAPER SIMULATION — ACTION RUNNER** workflow r
 ## Independent background research
 
 The foreground paper runner no longer needs to wait for research horizons or multi-day validation. It appends quality-passing paired spread observations to the durable `paper-state` branch. A separate hourly and manually triggerable **🧪 CONVERGENCE RESEARCH — BACKGROUND WORKER** evaluates matured 1h, 4h, 12h, 24h, 3d and 7d forward outcomes and publishes an exploratory event-study artifact. It is explicitly descriptive, not a calibrated forecast or entry authorization. See [Background research and faster activation](docs/BACKGROUND_RESEARCH.md).
+
+
+## Automated funding and executable-depth research
+
+The **🧰 MARKET MICROSTRUCTURE — BACKGROUND RESEARCH** workflow now runs hourly, after completed foreground paper cycles, and manually. It captures full-universe multi-level depth and public contract fee metadata, ingests historical Bitget/MEXC funding observations into a separate persistent `research-state` branch, and calculates $10-per-leg immediate round-trip friction from executable depth and public taker fees. It quarantines extreme cross-venue price-scale mismatches. These are research diagnostics only: they do not bypass the validated forecast and complete-friction authorization required by the production paper ledger. See [the operating guide](docs/MARKET_MICROSTRUCTURE_RESEARCH.md).
