@@ -3,7 +3,7 @@ run-name: "🚦 Paper simulation • ${{ github.event_name }} • ${{ github.run
 
 on:
   schedule:
-    - cron: "*/15 * * * *"
+    - cron: "0 * * * *"
   workflow_dispatch:
     inputs:
       duration-seconds:
@@ -34,7 +34,7 @@ jobs:
     permissions:
       contents: write
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 90
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -48,15 +48,19 @@ jobs:
       - name: Install project
         run: python -m pip install -e .
 
-      - name: Restore durable paper portfolio and event ledger
+      - name: Restore all durable simulation and research state
         run: |
           set -euo pipefail
-          mkdir -p paper-state
+          mkdir -p paper-state research-state
           if git ls-remote --exit-code origin refs/heads/paper-state >/dev/null 2>&1; then
             git fetch origin paper-state:refs/remotes/origin/paper-state
             git archive origin/paper-state | tar -x -C paper-state
           else
             echo "No paper-state branch exists yet; initialize the 10.00 USDT paper account."
+          fi
+          if git ls-remote --exit-code origin refs/heads/research-state >/dev/null 2>&1; then
+            git fetch origin research-state:refs/remotes/origin/research-state
+            git archive origin/research-state | tar -x -C research-state
           fi
 
       - name: Capture the full shared Bitget–MEXC perpetual universe
@@ -85,7 +89,91 @@ jobs:
             --input incremental-capture-output/paired_observations.jsonl.gz \
             --output-dir shadow-observation-output
 
-      - name: Run the live paper-simulation decision and portfolio heartbeat
+      - name: Capture full-universe executable depth and venue fee metadata
+        id: depth
+        if: always()
+        run: |
+          python -m exchange_convergence.depth_capture \
+            --output-dir depth-capture-output \
+            --duration-seconds 60 \
+            --max-symbols 0 \
+            --observation-interval-seconds 60 \
+            --max-quote-age-ms 120000 \
+            --max-source-skew-ms 60000
+
+      - name: Calculate executable paired-fill and immediate round-trip costs
+        if: always() && steps.depth.outcome == 'success'
+        run: |
+          python -m exchange_convergence.execution_research \
+            --capture-dir depth-capture-output \
+            --output execution-cost-report.json
+
+      - name: Validate incremental book sequencing and gap recovery
+        if: always()
+        continue-on-error: true
+        run: |
+          python -m exchange_convergence.incremental_depth_canary \
+            --output-dir incremental-depth-canary-output \
+            --duration-seconds 60 \
+            --bitget-symbol BTCUSDT \
+            --mexc-symbol BTC_USDT
+
+      - name: Capture historical and current funding for the full common universe
+        if: always()
+        run: |
+          python -m exchange_convergence.funding_capture \
+            --output-dir funding-capture-output \
+            --state-dir research-state \
+            --limit 100
+
+      - name: Merge observations and evaluate matured convergence outcomes
+        if: always()
+        run: |
+          python -m exchange_convergence.research_background \
+            --append-file shadow-observation-output/shadow_observations.jsonl \
+            --state-dir paper-state
+          python -m exchange_convergence.research_background \
+            --state-dir paper-state \
+            --evaluate
+          mkdir -p convergence-research-output
+          cp paper-state/background_event_study.json convergence-research-output/
+
+      - name: Persist full-universe research evidence
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ -f research-state/funding_observations.jsonl ]] || touch research-state/funding_observations.jsonl
+          [[ -f execution-cost-report.json ]] && cp execution-cost-report.json research-state/latest_execution_cost_report.json
+          [[ -f depth-capture-output/summary.json ]] && cp depth-capture-output/summary.json research-state/latest_depth_capture_summary.json
+          [[ -f funding-capture-output/funding_summary.json ]] && cp funding-capture-output/funding_summary.json research-state/latest_funding_summary.json
+          [[ -f depth-capture-output/paired_depth_observations.jsonl ]] && cp depth-capture-output/paired_depth_observations.jsonl research-state/latest_paired_depth_observations.jsonl
+          rm -rf /tmp/exchange-convergence-research-state
+          git clone --quiet "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" /tmp/exchange-convergence-research-state
+          cd /tmp/exchange-convergence-research-state
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if git ls-remote --exit-code origin refs/heads/research-state >/dev/null 2>&1; then
+            git fetch --quiet origin research-state
+            git checkout -B research-state FETCH_HEAD
+          else
+            git checkout --orphan research-state
+            git rm -rf . >/dev/null 2>&1 || true
+          fi
+          cp "${GITHUB_WORKSPACE}/research-state/funding_observations.jsonl" .
+          for file in latest_execution_cost_report.json latest_depth_capture_summary.json latest_funding_summary.json latest_paired_depth_observations.jsonl; do
+            if [[ -f "${GITHUB_WORKSPACE}/research-state/$file" ]]; then cp "${GITHUB_WORKSPACE}/research-state/$file" .; fi
+          done
+          git add .
+          if git diff --cached --quiet; then
+            echo "Research state unchanged."
+          else
+            git commit -m "Persist unified market research cycle ${GITHUB_RUN_ID}"
+            git push origin research-state
+          fi
+
+      - name: Run the unified paper-simulation decision and portfolio heartbeat
         if: always()
         run: |
           python -m exchange_convergence.paper_cycle \
@@ -95,13 +183,6 @@ jobs:
             --run-attempt "$GITHUB_RUN_ATTEMPT"
           mkdir -p paper-simulation-output
           cp -a paper-state/. paper-simulation-output/
-
-      - name: Queue new observations for independent background research
-        if: always()
-        run: |
-          python -m exchange_convergence.research_background \\
-            --append-file shadow-observation-output/shadow_observations.jsonl \\
-            --state-dir paper-state
 
       - name: Persist append-only paper ledger and portfolio state
         if: always()
@@ -170,7 +251,7 @@ jobs:
             cp -a incremental-capture-output/. durable-evidence/capture/
             rm -f durable-evidence/capture/raw_websocket_frames.jsonl.gz
           fi
-          for pair in "compact:compact-capture-evidence" "shadow:shadow-observation-output" "paper:paper-simulation-output"; do
+          for pair in "compact:compact-capture-evidence" "shadow:shadow-observation-output" "paper:paper-simulation-output" "depth:depth-capture-output" "funding:funding-capture-output" "convergence:convergence-research-output" "microstructure:research-state"; do
             target="${pair%%:*}"
             source="${pair#*:}"
             if [[ -d "$source" ]]; then
