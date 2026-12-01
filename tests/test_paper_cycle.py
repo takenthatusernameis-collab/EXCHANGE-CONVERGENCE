@@ -97,14 +97,14 @@ class _FakeLedger:
         self.open.append(_open_position())
 
 
-def _exit_plan(*, should_exit, mtm=Decimal("-0.5"), switching=Decimal("0.5")):
+def _exit_plan(*, should_exit, mtm=Decimal("-0.5"), switching=Decimal("0.5"), remaining=Decimal("24")):
     return SimpleNamespace(
         should_exit=should_exit,
         reason="test exit trigger" if should_exit else "hold_open_position",
         mark_to_market_pnl_usdt=mtm,
         net_mark_to_market_pnl_usdt=mtm,
         switching_cost_usdt=switching,
-        remaining_horizon_hours=Decimal("24"),
+        remaining_horizon_hours=remaining,
         bitget_book=None,
         mexc_book=None,
         bitget_clock_offset_ms=0,
@@ -273,10 +273,12 @@ def test_switch_rejects_full_horizon_forecast_when_current_position_has_shorter_
     monkeypatch.setattr(module, "PaperLedger", lambda path: ledger)
     monkeypatch.setattr(module, "build_exit_plan", lambda **kwargs: _exit_plan(
         should_exit=False, mtm=Decimal("0"), switching=Decimal("0"),
+        remaining=Decimal("8"),
     ))
     def authorization(**kwargs):
+        expected = Decimal("0.1") if kwargs["asset"] == "BTC" else Decimal("100")
         return SimpleNamespace(
-            decision=SimpleNamespace(expected_net_pnl_usdt=Decimal("100")),
+            decision=SimpleNamespace(expected_net_pnl_usdt=expected),
             frictions=SimpleNamespace(entry_fees_usdt=Decimal("0"), entry_slippage_usdt=Decimal("0")),
             forecast=SimpleNamespace(horizon_hours=24),
         ), {}
