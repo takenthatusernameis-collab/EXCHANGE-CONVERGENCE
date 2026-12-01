@@ -25,6 +25,7 @@ class BookFrame:
     version: int | None = None
     seq: int | None = None
     pseq: int | None = None
+    begin_version: int | None = None
 
     def apply_to(self, book: IncrementalOrderBook) -> None:
         if book.exchange is not self.exchange or book.symbol != self.symbol:
@@ -48,6 +49,7 @@ class BookFrame:
                 version=self.version,
                 seq=self.seq,
                 pseq=self.pseq,
+                begin_version=self.begin_version,
             ))
         else:
             raise BookProtocolError(f"unsupported_book_action:{self.action}")
@@ -329,7 +331,7 @@ def parse_mexc_depth_update(
     """Parse MEXC push.depth; full-depth snapshots are not accepted as deltas."""
     if isinstance(message, bytes) and not message.lstrip().startswith(b"{"):
         payload = parse_mexc_protobuf_wrapper(message)
-        if payload.get("_protobuf_data_field") != 2015:
+        if payload.get("_protobuf_data_field") not in {2015, 2016}:
             raise BookProtocolError("mexc_protobuf_incremental_depth_payload_missing")
     else:
         payload = _json_object(message)
@@ -353,7 +355,17 @@ def parse_mexc_depth_update(
     timestamp = data.get("cts") or data.get("timestamp") or payload.get("ts")
     if timestamp is None:
         raise BookProtocolError("mexc_missing_timestamp")
-    version = _positive_int(data.get("version"), field="version", allow_zero=True)
+    begin_raw = data.get("beginVersion", data.get("begin"))
+    end_raw = data.get("endVersion", data.get("end"))
+    begin_version = (
+        _positive_int(begin_raw, field="begin_version", allow_zero=True)
+        if begin_raw is not None else None
+    )
+    version = _positive_int(
+        end_raw if end_raw is not None else data.get("version"),
+        field="version",
+        allow_zero=True,
+    )
     return BookFrame(
         exchange=Exchange.MEXC,
         symbol=symbol,
@@ -365,6 +377,7 @@ def parse_mexc_depth_update(
             received_timestamp_ms, field="received_timestamp"
         ),
         version=version,
+        begin_version=begin_version,
     )
 
 
