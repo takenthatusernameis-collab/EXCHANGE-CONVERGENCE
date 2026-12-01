@@ -1,13 +1,6 @@
 name: incremental-depth-canary
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - "src/exchange_convergence/incremental_depth_canary.py"
-      - "src/exchange_convergence/depth_protocols.py"
-      - "src/exchange_convergence/orderbook.py"
-      - ".github/workflows/incremental-depth-canary.yml"
   workflow_dispatch:
     inputs:
       duration-seconds:
