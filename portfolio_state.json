@@ -1,10 +1,9 @@
 {
   "accounting_status": "append_only_venue_reconciled_paper_ledger; real_orders_disabled",
   "activation_blockers": [
-    "capture_input_missing",
-    "current paired capture input missing",
+    "ValueError: blocked: forecast gross profit does not cover cumulative net frictions; expected_gross_pnl_usdt=0.01463918439386863243001428703; net_frictions_usdt=0.4089517485401681333127405413; expected_net_pnl_usdt=-0.3943125641462995008827262543; minimum_net_profit_usdt=0.01",
     "ValueError: no balanced executable pair within 10% of balance-capped target; last precision/depth result: cheap leg rounds below zero at exchange quantity precision",
-    "ValueError: blocked: forecast gross profit does not cover cumulative net frictions; expected_gross_pnl_usdt=0.008033777307740260156113564197; net_frictions_usdt=0.6297547393307038073407924167; expected_net_pnl_usdt=-0.6217209620229635471846788525; minimum_net_profit_usdt=0.01"
+    "ValueError: blocked: forecast gross profit does not cover cumulative net frictions; expected_gross_pnl_usdt=0.01470758192515569853431970417; net_frictions_usdt=0.6321857742347034488428502795; expected_net_pnl_usdt=-0.6174781923095477503085305753; minimum_net_profit_usdt=0.01"
   ],
   "available_margin_by_venue_usdt": {
     "bitget": "5",
@@ -15,14 +14,14 @@
     "jsonl_path": "paper-state/equity_curve.jsonl",
     "latest_equity_usdt": 10.0,
     "latest_mark_status": "realized_only_no_open_positions",
-    "point_count": 27,
+    "point_count": 28,
     "svg_path": "paper-state/equity_curve.svg",
-    "valid_mark_count": 27
+    "valid_mark_count": 28
   },
   "equity_status": "realized_only_no_open_positions",
   "equity_usdt": 10.0,
   "initial_capital_usdt": 10.0,
-  "last_cycle_id": "46688064277:1",
+  "last_cycle_id": "46688072482:1",
   "last_decision": "NO_TRADE",
   "max_drawdown_pct": 0.0,
   "open_positions": [],
@@ -30,21 +29,21 @@
   "operational_reliability": {
     "blockers": [
       "scheduled capture history: 1/3 distinct UTC days",
-      "incremental protocol canary history: 9/12 runs in 7 days",
+      "incremental protocol canary history: 10/12 runs in 7 days",
       "incremental protocol canary history: 1/3 distinct UTC days",
-      "incremental protocol canary success rate: 7/9 below 95%"
+      "incremental protocol canary success rate: 8/10 below 95%"
     ],
     "canary_days": 1,
     "canary_history_path": "paper-state/incremental_depth_canary_history.jsonl",
-    "canary_runs": 9,
-    "canary_success_rate": 0.7777777777777778,
-    "canary_successes": 7,
+    "canary_runs": 10,
+    "canary_success_rate": 0.8,
+    "canary_successes": 8,
     "capture_cycles": 24,
     "capture_days": 1,
-    "latest_persisted_cycle_id": "46668383363:1",
+    "latest_persisted_cycle_id": "46688064277:1",
     "max_capture_gap_hours": 4.970560833333334,
-    "observed_mexc_gap_recovery_events": 6,
-    "portfolio_state_cycle_id": "46668383363:1",
+    "observed_mexc_gap_recovery_events": 7,
+    "portfolio_state_cycle_id": "46688064277:1",
     "ready": false,
     "scope": "hourly full-universe capture, durable paper-state branch continuity, repeated single-symbol public incremental-protocol canary, and deterministic synthetic gap-recovery self-test; not a full-universe continuous-stream certification",
     "state_persistence_confirmed": true,
@@ -53,9 +52,9 @@
   },
   "operational_warnings": [
     "scheduled capture history: 1/3 distinct UTC days",
-    "incremental protocol canary history: 9/12 runs in 7 days",
+    "incremental protocol canary history: 10/12 runs in 7 days",
     "incremental protocol canary history: 1/3 distinct UTC days",
-    "incremental protocol canary success rate: 7/9 below 95%"
+    "incremental protocol canary success rate: 8/10 below 95%"
   ],
   "paper_entry_authorized": false,
   "peak_equity_usdt": 10.0,
@@ -68,7 +67,7 @@
   "schema_version": 2,
   "strategy_entries_enabled": false,
   "unrealized_pnl_usdt": 0.0,
-  "updated_at_utc": "2026-12-01T16:21:00.349454+00:00",
+  "updated_at_utc": "2026-12-01T16:49:05.417532+00:00",
   "venue_cash_balances_usdt": {
     "bitget": "5",
     "mexc": "5"
