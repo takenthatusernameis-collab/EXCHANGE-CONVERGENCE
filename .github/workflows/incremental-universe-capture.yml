@@ -1,4 +1,5 @@
-name: incremental-universe-capture
+name: "🚦 LIVE PAPER SIMULATION — ACTION RUNNER"
+run-name: "🚦 Paper simulation • ${{ github.event_name }} • ${{ github.run_number }}"
 
 on:
   push:
@@ -6,6 +7,7 @@ on:
     paths:
       - "src/exchange_convergence/incremental_capture.py"
       - "src/exchange_convergence/shadow_observer.py"
+      - "src/exchange_convergence/paper_cycle.py"
       - "src/exchange_convergence/depth_protocols.py"
       - "src/exchange_convergence/orderbook.py"
       - "pyproject.toml"
@@ -33,11 +35,12 @@ permissions:
   contents: read
 
 concurrency:
-  group: incremental-universe-capture
-  cancel-in-progress: ${{ github.event_name == 'push' }}
+  group: exchange-convergence-live-paper-action-runner
+  cancel-in-progress: false
 
 jobs:
-  capture:
+  live-paper-action-runner:
+    name: "🚦 Capture → Evaluate → Paper Ledger → Report"
     permissions:
       contents: write
     runs-on: ubuntu-latest
@@ -45,6 +48,8 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
@@ -52,7 +57,19 @@ jobs:
           cache: pip
       - name: Install project
         run: python -m pip install -e .
-      - name: Capture the full shared incremental-book universe
+
+      - name: Restore durable paper portfolio and event ledger
+        run: |
+          set -euo pipefail
+          mkdir -p paper-state
+          if git ls-remote --exit-code origin refs/heads/paper-state >/dev/null 2>&1; then
+            git fetch origin paper-state:refs/remotes/origin/paper-state
+            git archive origin/paper-state | tar -x -C paper-state
+          else
+            echo "No paper-state branch exists yet; initialize the $10.00 USDT paper account."
+          fi
+
+      - name: Capture the full shared Bitget–MEXC perpetual universe
         env:
           DURATION_SECONDS: "${{ github.event_name == 'push' && '600' || inputs['duration-seconds'] || '600' }}"
           RECOVERY_GRACE_SECONDS: "${{ github.event_name == 'workflow_dispatch' && inputs['recovery-grace-seconds'] || '120' }}"
@@ -70,29 +87,78 @@ jobs:
             args+=(--record-raw-frames)
           fi
           python -m exchange_convergence.incremental_capture "${args[@]}"
-      - name: Build live shadow-observation ledger
+
+      - name: Build live shadow-observation and candidate ledger
         if: always()
         run: |
           python -m exchange_convergence.shadow_observer \
             --input incremental-capture-output/paired_observations.jsonl.gz \
             --output-dir shadow-observation-output
+
+      - name: Run the live paper-simulation decision and portfolio heartbeat
+        if: always()
+        run: |
+          python -m exchange_convergence.paper_cycle \
+            --observation-summary shadow-observation-output/shadow_summary.json \
+            --state-dir paper-state \
+            --run-id "$GITHUB_RUN_ID" \
+            --run-attempt "$GITHUB_RUN_ATTEMPT"
+          mkdir -p paper-simulation-output
+          cp -a paper-state/. paper-simulation-output/
+
+      - name: Persist append-only paper ledger and portfolio state
+        if: always()
+        env:
+          GH_TOKEN: "${{ github.token }}"
+        run: |
+          set -euo pipefail
+          if [[ ! -f paper-state/paper_cycle_events.jsonl ]]; then
+            echo "No paper-cycle ledger was produced; nothing to persist."
+            exit 0
+          fi
+          rm -rf /tmp/exchange-convergence-paper-state
+          git clone --quiet "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" /tmp/exchange-convergence-paper-state
+          cd /tmp/exchange-convergence-paper-state
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if git ls-remote --exit-code origin refs/heads/paper-state >/dev/null 2>&1; then
+            git fetch --quiet origin paper-state
+            git checkout -B paper-state FETCH_HEAD
+          else
+            git checkout --orphan paper-state
+            git rm -rf . >/dev/null 2>&1 || true
+          fi
+          cp "${GITHUB_WORKSPACE}/paper-state/portfolio_state.json" .
+          cp "${GITHUB_WORKSPACE}/paper-state/paper_cycle_events.jsonl" .
+          cp "${GITHUB_WORKSPACE}/paper-state/latest_cycle_report.json" .
+          git add portfolio_state.json paper_cycle_events.jsonl latest_cycle_report.json
+          if git diff --cached --quiet; then
+            echo "Paper state is unchanged; no persistence commit required."
+          else
+            git commit -m "Persist paper simulation cycle ${GITHUB_RUN_ID}"
+            git push origin paper-state
+          fi
+
       - name: Build compact long-retention research evidence
         if: always()
         run: |
           python -m exchange_convergence.compact_capture_artifact \
             --input-dir incremental-capture-output \
             --output-dir compact-capture-evidence
-      - name: Upload capture and shadow-observation evidence
+
+      - name: Upload capture, paper ledger and portfolio evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: exchange-convergence-research-evidence-${{ github.run_id }}
+          name: exchange-convergence-live-paper-${{ github.run_id }}
           path: |
             compact-capture-evidence/
             shadow-observation-output/
-          if-no-files-found: error
-          retention-days: 7
-      - name: Publish full paired research evidence to daily GitHub Release
+            paper-simulation-output/
+          if-no-files-found: warn
+          retention-days: 30
+
+      - name: Publish complete evidence bundle to the daily GitHub Release
         if: always()
         env:
           GH_TOKEN: ${{ github.token }}
@@ -102,23 +168,22 @@ jobs:
           if [[ -d incremental-capture-output ]]; then
             mkdir -p durable-evidence/capture
             cp -a incremental-capture-output/. durable-evidence/capture/
-            # Raw wire frames are short-lived diagnostics, never part of the durable research archive.
             rm -f durable-evidence/capture/raw_websocket_frames.jsonl.gz
           fi
-          if [[ -d compact-capture-evidence ]]; then
-            mkdir -p durable-evidence/compact
-            cp -a compact-capture-evidence/. durable-evidence/compact/
-          fi
-          if [[ -d shadow-observation-output ]]; then
-            mkdir -p durable-evidence/shadow
-            cp -a shadow-observation-output/. durable-evidence/shadow/
-          fi
+          for pair in "compact:compact-capture-evidence" "shadow:shadow-observation-output" "paper:paper-simulation-output"; do
+            target="${pair%%:*}"
+            source="${pair#*:}"
+            if [[ -d "$source" ]]; then
+              mkdir -p "durable-evidence/$target"
+              cp -a "$source"/. "durable-evidence/$target"/
+            fi
+          done
           if ! find durable-evidence -type f -print -quit | grep -q .; then
-            echo "No capture evidence was produced; skipping release upload."
+            echo "No evidence was produced; skipping release upload."
             exit 0
           fi
           tag="capture-$(date -u +%F)"
-          bundle="exchange-convergence-full-evidence-${GITHUB_RUN_ID}-attempt-${GITHUB_RUN_ATTEMPT}.zip"
+          bundle="exchange-convergence-live-paper-${GITHUB_RUN_ID}-attempt-${GITHUB_RUN_ATTEMPT}.zip"
           zip -9 -r "$bundle" durable-evidence >/dev/null
           size_bytes="$(stat -c%s "$bundle")"
           if (( size_bytes >= 2147483648 )); then
@@ -128,11 +193,12 @@ jobs:
           if ! gh release view "$tag" >/dev/null 2>&1; then
             gh release create "$tag" \
               --target "$GITHUB_SHA" \
-              --title "Exchange Convergence evidence — $(date -u +%F)" \
-              --notes "Daily evidence archive. Each run ZIP contains full one-minute paired observations, protocol events, checkpoints, per-symbol status, final compact sample, complete run summary, shadow-observation ledger and SHA-256 manifest. Raw WebSocket wire frames are excluded."
+              --title "Exchange Convergence live paper evidence — $(date -u +%F)" \
+              --notes "Daily evidence archive containing full paired market observations, protocol events, compact research evidence, shadow candidates, paper-cycle event ledger, portfolio heartbeat and SHA-256 manifest. Raw WebSocket frames are excluded."
           fi
           gh release upload "$tag" "$bundle"
           echo "Published $bundle ($size_bytes bytes) to release $tag"
+
       - name: Upload full diagnostic capture (explicit opt-in only)
         if: ${{ github.event_name == 'workflow_dispatch' && inputs['record-raw-frames'] }}
         uses: actions/upload-artifact@v4
