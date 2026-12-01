@@ -82,9 +82,14 @@ A reconstructed book establishes feed-state continuity, not executable liquidity
 
 ## Long-retention artifact policy
 
-The routine 90-day artifact contains only `research_sample.csv.gz`, `summary.json.gz` and `manifest.json`. The CSV contains one final paired acceptance record per common contract, with end-of-run book validity, age, sequence/version, update counts, source skew and failure reasons. Full minute-by-minute journals and checkpoints remain in the runner workspace. A complete diagnostic artifact is uploaded for one day only when a manual workflow run explicitly enables `record-raw-frames`; the raw-frame writer on both venues is guarded by that opt-in.
+The durable release archive is published once per run under the day's `capture-YYYY-MM-DD` release. It keeps all one-minute paired observations, protocol/control events, checkpoints, per-symbol status and the complete run summary. The Actions artifact is a seven-day convenience copy containing only the compact final-sample CSV, compressed summary and SHA-256 manifest. Raw WebSocket frames never enter the durable release; a full one-day Actions diagnostic artifact is uploaded only when a manual workflow run explicitly enables `record-raw-frames`.
 
 
 ## Recovery-only grace behavior
 
 The configured observation window is the only period used to emit scheduled paired samples. At its deadline, each sequence-valid shard closes cleanly and stops consuming further market-data updates. A shard with one or more invalid books remains active during the bounded recovery grace and must rebuild those books from new exchange-native snapshots before final acceptance. The grace period therefore restores failed state; it does not extend the research sampling window or continue processing already-healthy streams. End-of-run book ages and paired-quality results remain separately reported.
+
+
+## Durable daily release archive
+
+The capture job has narrowly scoped `contents: write` permission solely to create or append to a daily GitHub Release. The UTC date determines the tag (`capture-YYYY-MM-DD`); each workflow attempt uploads one uniquely named ZIP; retry attempts use a new suffix rather than overwriting a previously uploaded asset. With a 15-minute schedule there are at most 96 scheduled assets per day, below GitHub's 1,000-assets-per-release limit. Each asset is checked against the 2 GiB per-file limit. The ZIP preserves every one-minute paired observation, protocol/control events, checkpoints, per-symbol status and compact evidence. Raw WebSocket frames are deliberately removed from the durable bundle and remain available only in the explicit one-day diagnostic artifact. A seven-day Actions artifact is kept as a recent-run convenience copy; the daily release is the durable history.
