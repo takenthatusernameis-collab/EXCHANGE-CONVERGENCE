@@ -378,3 +378,24 @@ def test_mexc_protobuf_wrapper_rejects_missing_symbol_or_wrong_payload():
             expected_symbol=None,
             received_timestamp_ms=timestamp + 1,
         )
+
+
+
+def test_mexc_protobuf_depth_info_incremental_variant_is_supported():
+    timestamp = 1_700_000_000_000
+    depth_info = (
+        _pb_bytes(1, _pb_depth_item("101", "2"))
+        + _pb_bytes(2, _pb_depth_item("100", "3"))
+        + _pb_uint(3, 501)
+        + _pb_uint(4, timestamp)
+    )
+    frame = parse_mexc_depth_update(
+        _pb_wrapper("BTC_USDT", "push.depth", timestamp, 2015, depth_info),
+        expected_symbol="BTC_USDT",
+        received_timestamp_ms=timestamp + 10,
+    )
+    assert frame is not None
+    assert frame.version == 501
+    assert frame.begin_version is None
+    assert frame.asks == (("101", "2"),)
+    assert frame.bids == (("100", "3"),)
