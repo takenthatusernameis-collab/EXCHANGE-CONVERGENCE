@@ -155,6 +155,10 @@ jobs:
       - name: Calculate executable paired-fill and immediate round-trip costs
         if: always() && steps.depth.outcome == 'success'
         run: |
+          python -m exchange_convergence.execution_research \
+            --capture-dir depth-capture-output \
+            --output execution-cost-report.json
+
 
       - name: Validate incremental book sequencing and gap recovery
         timeout-minutes: 2
@@ -253,9 +257,6 @@ jobs:
             --historical-input research-state/daily_basis_observations.jsonl \
             --output paper-state/walk_forward_forecast.json \
             --horizon-hours 24
-          python -m exchange_convergence.execution_research \
-            --capture-dir depth-capture-output \
-            --output execution-cost-report.json
 
       - name: Run the unified evidence-driven portfolio decision engine
         if: always()
