@@ -124,16 +124,19 @@ class PaperLedger:
         rich_exit: FillCostInput,
         cheap_exit: FillCostInput,
         now_ms: int,
-        funding_cash_flow_usdt: Decimal = ZERO,
-        additional_costs_usdt: Decimal = ZERO,
+        funding_cash_flow_usdt: Decimal,
+        additional_costs_usdt: Decimal,
         max_book_age_ms: int = 15_000,
         max_pair_timestamp_skew_ms: int = 10_000,
     ) -> PaperClosedPosition:
         """Close the entire spread with fresh, synchronized, executable exit fills.
 
-        Funding receipts are positive and funding debits are negative.
-        Fill VWAP already embeds the spread and depth impact, so this method
-        does not deduct execution shortfall a second time.
+        Funding receipts are positive and funding debits are negative. Both
+        funding_cash_flow_usdt and additional_costs_usdt are mandatory inputs;
+        callers must reconcile them independently and pass an explicit zero
+        only when the corresponding amount is verified to be zero. Fill VWAP
+        already embeds the spread and depth impact, so this method does not
+        deduct execution shortfall a second time.
         """
         position = self._positions.get(position_id)
         if position is None:
