@@ -70,7 +70,6 @@ def append_observations(
     existing = screen_research_observations(_rows(target))[0]
     incoming = screen_research_observations(_rows(source))[0]
     selected: dict[tuple[str, int], dict[str, Any]] = {}
-    original: dict[tuple[str, int], dict[str, Any]] = {}
     for row in existing:
         try:
             asset = str(row["base_asset"]).upper()
@@ -82,9 +81,8 @@ def append_observations(
         key = (asset, stamp // HOUR_MS)
         if key not in selected or stamp > int(selected[key]["observed_at_ms"]):
             selected[key] = row
-            original[key] = row
 
-    changed = 0
+    new_buckets: set[tuple[str, int]] = set()
     for row in incoming:
         try:
             asset = str(row["base_asset"]).upper()
@@ -97,11 +95,9 @@ def append_observations(
         previous = selected.get(key)
         if previous is None:
             selected[key] = row
-            changed += 1
+            new_buckets.add(key)
         elif stamp > int(previous["observed_at_ms"]):
             selected[key] = row
-            if key not in original or row != original[key]:
-                changed += 1
 
     ordered = sorted(
         selected.values(),
@@ -113,7 +109,7 @@ def append_observations(
         encoding="utf-8",
     )
     temporary.replace(target)
-    return changed
+    return len(new_buckets)
 
 
 def build_report(source: Path, output: Path, *, now_ms: int | None = None) -> dict[str, Any]:
