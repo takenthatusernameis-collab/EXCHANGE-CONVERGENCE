@@ -133,26 +133,15 @@ def decide_cycle(
         reverse=True,
     )
 
-    blockers = [
-        "chronological independent holdout validation and calibrated forecast are absent"
-        if forecast_report.get("holdout_validated") is not True
-        else "validated forecast has no candidate-specific scenario output for the current opportunity"
-        if not forecasts_by_asset
-        else "",
-        "complete candidate-specific round-trip friction is not available in the decision input"
-        if execution_report.get("paper_entry_authorized") is not True
-        else "execution report does not supply the complete profitability authorization object",
-        "funding cash-flow forecast over the intended holding horizon is not reconciled"
-        if funding_report.get("holding_horizon_cash_flows_reconciled") is not True
-        else "funding evidence is not joined to the candidate-level forecast",
-        "venue-specific deployable balances, transfer delay and capital-lockup costs are not modeled",
-        "paired partial-fill, sequential-leg and emergency-unwind outcomes are not connected to portfolio execution",
-    ]
-    blockers = [item for item in blockers if item]
+    blockers = []
+    if forecast_report.get("holdout_validated") is not True:
+        blockers.append("chronological independent 24h holdout has not yet validated")
+    elif not forecasts_by_asset:
+        blockers.append("validated model has not produced a current candidate forecast")
     open_count = int(previous_portfolio.get("open_positions_count", 0) or 0)
     if open_count:
         action = "HOLD"
-        reason = "an existing position is preserved; fresh synchronized executable books and reconciled exit costs are not supplied to this cycle"
+        reason = "an existing position is preserved here; the unified paper-cycle lifecycle evaluates fresh exit and switching evidence"
     elif not summary.get("input_present"):
         action = "NO_TRADE"
         reason = "current paired market capture is missing"
@@ -161,7 +150,7 @@ def decide_cycle(
         reason = "no valid historical spread observations are available"
     else:
         action = "NO_TRADE"
-        reason = "candidate diagnostics are not forecasts; hard profitability and execution gates remain unsatisfied"
+        reason = "descriptive candidate diagnostics cannot authorize entries; the portfolio execution gate requires a validated current forecast"
 
     return {
         "engine": "evidence_driven_portfolio_decision_v1",
@@ -182,6 +171,7 @@ def decide_cycle(
         "candidates": candidates[:50],
         "minimum_history_observations": MIN_HISTORY,
         "entry_authorized": False,
+        "authorization_delegated_to": "portfolio_execution",
         "activation_blockers": blockers,
         "portfolio_open_positions": open_count,
         "policy": {
