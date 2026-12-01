@@ -1,0 +1,136 @@
+"""Collect public historical funding observations for the shared USDT perpetual universe."""
+from __future__ import annotations
+
+import argparse
+import json
+from datetime import datetime, timezone
+from decimal import Decimal
+from pathlib import Path
+from typing import Any
+
+from .adapters import BitgetPublicAdapter, MexcPublicAdapter
+from .universe import build_common_universe
+
+
+def _records(payload: Any, venue: str) -> list[dict[str, Any]]:
+    if not isinstance(payload, dict):
+        raise ValueError(f"{venue}: response must be an object")
+    if venue == "bitget":
+        if payload.get("code") != "00000":
+            raise ValueError(f"bitget_api_error:{payload!r}")
+        data = payload.get("data")
+    else:
+        if payload.get("success") is False or payload.get("code") not in (0, "0", None):
+            raise ValueError(f"mexc_api_error:{payload!r}")
+        data = payload.get("data")
+    rows = data.get("resultList") if isinstance(data, dict) else data
+    if not isinstance(rows, list):
+        raise ValueError(f"{venue}: funding history resultList missing")
+    return [row for row in rows if isinstance(row, dict)]
+
+
+def capture(output_dir: Path, *, state_dir: Path | None = None, limit: int = 100) -> dict[str, Any]:
+    if not 1 <= limit <= 100:
+        raise ValueError("limit must be between 1 and 100")
+    output_dir.mkdir(parents=True, exist_ok=True)
+    bitget, mexc = BitgetPublicAdapter(), MexcPublicAdapter()
+    universe = build_common_universe(bitget.contracts(), mexc.contracts())
+    captured_at = datetime.now(timezone.utc).isoformat()
+    output_path = output_dir / "funding_observations.jsonl"
+    errors: list[dict[str, str]] = []
+    counts = {"bitget_records": 0, "mexc_records": 0, "pairs_attempted": 0}
+    with output_path.open("w", encoding="utf-8") as output:
+        for pair in universe.common:
+            counts["pairs_attempted"] += 1
+            for venue, adapter, symbol in (
+                ("bitget", bitget, pair.bitget.symbol),
+                ("mexc", mexc, pair.mexc.symbol),
+            ):
+                try:
+                    if venue == "bitget":
+                        payload = adapter.client.get_json(
+                            "/api/v3/market/history-fund-rate",
+                            {"category": "USDT-FUTURES", "symbol": symbol, "cursor": "1", "limit": str(limit)},
+                        )
+                    else:
+                        payload = adapter.client.get_json(
+                            "/api/v1/contract/funding_rate/history",
+                            {"symbol": symbol, "page_num": "1", "page_size": str(limit)},
+                        )
+                    rows = _records(payload, venue)
+                    for row in rows:
+                        rate = Decimal(str(row.get("fundingRate")))
+                        if not rate.is_finite():
+                            raise ValueError("non_finite_funding_rate")
+                        stamp_raw = row.get("fundingRateTimestamp") if venue == "bitget" else row.get("settleTime")
+                        stamp = int(stamp_raw)
+                        if stamp <= 0:
+                            raise ValueError("invalid_funding_settlement_timestamp")
+                        record = {
+                            "venue": venue,
+                            "base_asset": pair.base_asset,
+                            "symbol": symbol,
+                            "funding_rate": str(rate),
+                            "settlement_timestamp_ms": stamp,
+                            "funding_interval_hours": row.get("fundingRateInterval") if venue == "bitget" else row.get("collectCycle"),
+                            "captured_at_utc": captured_at,
+                            "source": "public_historical_funding_endpoint",
+                        }
+                        output.write(json.dumps(record, sort_keys=True, separators=(",", ":")) + "\n")
+                        counts[f"{venue}_records"] += 1
+                    if not rows:
+                        errors.append({"venue": venue, "symbol": symbol, "error": "empty_funding_history"})
+                except Exception as exc:
+                    errors.append({"venue": venue, "symbol": symbol, "error": f"{type(exc).__name__}:{exc}"})
+    records = [json.loads(line) for line in output_path.read_text(encoding="utf-8").splitlines() if line.strip()]
+    summary = {
+        "schema_version": 1,
+        "captured_at_utc": captured_at,
+        "common_universe_count": len(universe.common),
+        "counts": counts,
+        "errors_count": len(errors),
+        "errors_sample": errors[:100],
+        "funding_observations_path": output_path.name,
+        "complete_for_all_pairs": not errors and counts["pairs_attempted"] == len(universe.common),
+        "zero_funding_assumed": False,
+        "paper_entry_authorized": False,
+        "limitations": [
+            "Funding records are historical observations, not a forecast of future funding.",
+            "Venue sign conventions and settlement timestamps must be reconciled in adapter tests before PnL booking.",
+            "Missing or failed venue-symbol records remain unknown and are never imputed as zero.",
+        ],
+    }
+    (output_dir / "funding_summary.json").write_text(json.dumps(summary, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    if state_dir is not None:
+        state_dir.mkdir(parents=True, exist_ok=True)
+        target = state_dir / "funding_observations.jsonl"
+        seen: set[tuple[str, str, int]] = set()
+        if target.exists():
+            for line in target.read_text(encoding="utf-8").splitlines():
+                try:
+                    old = json.loads(line)
+                    seen.add((str(old["venue"]), str(old["symbol"]), int(old["settlement_timestamp_ms"])))
+                except (ValueError, KeyError, TypeError, json.JSONDecodeError):
+                    continue
+        with target.open("a", encoding="utf-8") as handle:
+            for row in records:
+                key = (row["venue"], row["symbol"], int(row["settlement_timestamp_ms"]))
+                if key not in seen:
+                    handle.write(json.dumps(row, sort_keys=True, separators=(",", ":")) + "\n")
+                    seen.add(key)
+    return summary
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--output-dir", type=Path, default=Path("funding-capture-output"))
+    parser.add_argument("--state-dir", type=Path)
+    parser.add_argument("--limit", type=int, default=100)
+    args = parser.parse_args(argv)
+    summary = capture(args.output_dir, state_dir=args.state_dir, limit=args.limit)
+    print(json.dumps(summary, indent=2))
+    return 0 if summary["counts"]["bitget_records"] and summary["counts"]["mexc_records"] else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
