@@ -515,12 +515,6 @@ def build_candidate_authorization(
         D(cheap_inventory.get("min_notional_usdt", "0") or "0"),
         D("0.01"),
     )
-    search_floor = max(
-        minimum_affordable_target,
-        max_notional_by_venue[rich_venue]
-        if max_notional_by_venue[rich_venue] < max_notional_by_venue[cheap_venue]
-        else max_notional_by_venue[cheap_venue],
-    )
     max_affordable_target = min(
         target_notional_usdt, *max_notional_by_venue.values()
     ).quantize(D("0.01"), rounding=ROUND_DOWN)
@@ -635,7 +629,7 @@ def build_candidate_authorization(
         )[0]
     )
     execution_delay, legging_risk, delay_details = _legging_risk(
-        risk_rows, asset=asset, notional_usdt=target_notional_usdt
+        risk_rows, asset=asset, notional_usdt=effective_target_notional
     )
 
     scenario_values = candidate_forecast.get("scenarios")
