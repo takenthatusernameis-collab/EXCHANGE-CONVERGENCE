@@ -38,7 +38,13 @@ def capture(output_dir: Path, *, state_dir: Path | None = None, limit: int = 100
     captured_at = datetime.now(timezone.utc).isoformat()
     output_path = output_dir / "funding_observations.jsonl"
     errors: list[dict[str, str]] = []
-    counts = {"bitget_records": 0, "mexc_records": 0, "pairs_attempted": 0}
+    counts = {
+        "bitget_historical_records": 0,
+        "mexc_historical_records": 0,
+        "bitget_current_records": 0,
+        "mexc_current_records": 0,
+        "pairs_attempted": 0,
+    }
     with output_path.open("w", encoding="utf-8") as output:
         for pair in universe.common:
             counts["pairs_attempted"] += 1
@@ -77,7 +83,7 @@ def capture(output_dir: Path, *, state_dir: Path | None = None, limit: int = 100
                             "source": "public_historical_funding_endpoint",
                         }
                         output.write(json.dumps(record, sort_keys=True, separators=(",", ":")) + "\n")
-                        counts[f"{venue}_records"] += 1
+                        counts[f"{venue}_historical_records"] += 1
                     if not rows:
                         errors.append({"venue": venue, "symbol": symbol, "error": "empty_funding_history"})
                     try:
@@ -114,7 +120,7 @@ def capture(output_dir: Path, *, state_dir: Path | None = None, limit: int = 100
                             "source": "public_current_funding_endpoint",
                         }
                         output.write(json.dumps(current_record, sort_keys=True, separators=(",", ":")) + "\\n")
-                        counts[f"{venue}_records"] += 1
+                        counts[f"{venue}_current_records"] += 1
                     except Exception as exc:
                         errors.append({"venue": venue, "symbol": symbol, "error": f"current:{type(exc).__name__}:{exc}"})
                 except Exception as exc:
@@ -142,7 +148,7 @@ def capture(output_dir: Path, *, state_dir: Path | None = None, limit: int = 100
     if state_dir is not None:
         state_dir.mkdir(parents=True, exist_ok=True)
         target = state_dir / "funding_observations.jsonl"
-        seen: set[tuple[str, str, int]] = set()
+        seen: set[tuple[str, str, str, int]] = set()
         if target.exists():
             for line in target.read_text(encoding="utf-8").splitlines():
                 try:
@@ -167,7 +173,12 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     summary = capture(args.output_dir, state_dir=args.state_dir, limit=args.limit)
     print(json.dumps(summary, indent=2))
-    return 0 if summary["counts"]["bitget_records"] and summary["counts"]["mexc_records"] else 1
+    return 0 if (
+        summary["counts"]["bitget_historical_records"]
+        and summary["counts"]["mexc_historical_records"]
+        and summary["counts"]["bitget_current_records"]
+        and summary["counts"]["mexc_current_records"]
+    ) else 1
 
 
 if __name__ == "__main__":
