@@ -145,7 +145,7 @@ def test_ledger_rejects_raw_pair_entry(tmp_path):
 
 
 def test_ledger_prevents_second_open_spread(tmp_path):
-    ledger = PaperLedger(tmp_path / "paper-ledger.jsonl")
+    ledger = _funded_ledger(tmp_path / "paper-ledger.jsonl")
     auth = make_authorization()
     ledger.book_entry(
         position_id="paper-001",
@@ -176,7 +176,7 @@ def test_ledger_reloads_persisted_open_position(tmp_path):
 
 
 def test_ledger_rejects_duplicate_position_id(tmp_path):
-    ledger = PaperLedger(tmp_path / "paper-ledger.jsonl")
+    ledger = _funded_ledger(tmp_path / "paper-ledger.jsonl")
     auth = make_authorization()
     ledger.book_entry(
         position_id="paper-001",
@@ -246,7 +246,7 @@ def test_ledger_requires_explicit_funding_and_additional_cost_inputs():
 def test_ledger_closes_full_position_and_persists_realized_pnl(tmp_path):
     path = tmp_path / "paper-ledger.jsonl"
     auth = make_authorization()
-    ledger = PaperLedger(path)
+    ledger = _funded_ledger(path)
     ledger.book_entry(
         position_id="paper-001",
         symbol="BTC/USDT",
@@ -276,7 +276,7 @@ def test_ledger_closes_full_position_and_persists_realized_pnl(tmp_path):
 
 def test_ledger_rejects_exit_with_mismatched_base_quantity(tmp_path):
     auth = make_authorization()
-    ledger = PaperLedger(tmp_path / "paper-ledger.jsonl")
+    ledger = _funded_ledger(tmp_path / "paper-ledger.jsonl")
     ledger.book_entry(
         position_id="paper-001",
         symbol="BTC/USDT",
@@ -304,7 +304,7 @@ def test_ledger_rejects_exit_with_mismatched_base_quantity(tmp_path):
 
 def test_ledger_rejects_exit_on_same_side_as_entry(tmp_path):
     auth = make_authorization()
-    ledger = PaperLedger(tmp_path / "paper-ledger.jsonl")
+    ledger = _funded_ledger(tmp_path / "paper-ledger.jsonl")
     ledger.book_entry(
         position_id="paper-001",
         symbol="BTC/USDT",
@@ -332,7 +332,7 @@ def test_ledger_rejects_exit_on_same_side_as_entry(tmp_path):
 def test_ledger_rejects_duplicate_exit_and_allows_reopen_after_close(tmp_path):
     path = tmp_path / "paper-ledger.jsonl"
     auth = make_authorization()
-    ledger = PaperLedger(path)
+    ledger = _funded_ledger(path)
     ledger.book_entry(
         position_id="paper-001",
         symbol="BTC/USDT",
