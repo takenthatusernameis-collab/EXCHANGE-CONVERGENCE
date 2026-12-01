@@ -1,0 +1,53 @@
+import json
+
+from exchange_convergence.forecast_validation import _event_samples, build_report
+
+
+def _row(asset, stamp, spread):
+    return {
+        "base_asset": asset,
+        "observed_at_ms": stamp,
+        "signed_spread_100_ln": str(spread),
+        "quality_pass": True,
+    }
+
+
+def test_event_samples_use_future_observation_after_full_horizon():
+    minute = 60_000
+    rows = []
+    for index in range(91):
+        if index < 30:
+            spread = 0.001 if index % 2 else -0.001
+        elif index == 30:
+            spread = 0.10
+        elif index == 90:
+            spread = 0.01
+        else:
+            spread = 0.001 if index % 2 else -0.001
+        rows.append(_row("BTC", 1_700_000_000_000 + index * minute, spread))
+
+    samples, _ = _event_samples(rows, horizon_ms=60 * minute)
+
+    assert samples
+    first = samples[0]
+    assert first["origin_timestamp_ms"] == 1_700_000_000_000 + 30 * minute
+    assert first["outcome_timestamp_ms"] >= first["origin_timestamp_ms"] + 60 * minute
+    assert first["outcome"] == "converged"
+
+
+def test_forecast_report_fails_closed_without_matured_holdout(tmp_path):
+    source = tmp_path / "observations.jsonl"
+    output = tmp_path / "forecast.json"
+    rows = [
+        _row("BTC", 1_700_000_000_000 + index * 60_000, 0.001 * (index % 2 or 1))
+        for index in range(60)
+    ]
+    source.write_text("".join(json.dumps(row) + "\\n" for row in rows), encoding="utf-8")
+
+    report = build_report(source, output, now_ms=1_700_000_000_000 + 60 * 60_000)
+
+    assert report["holdout_validated"] is False
+    assert report["forecast_probabilities_emitted"] is False
+    assert report["candidate_forecasts"] == {}
+    assert "insufficient matured independent holdout events" in report["blockers"]
+    assert json.loads(output.read_text())["report_sha256"] == report["report_sha256"]
