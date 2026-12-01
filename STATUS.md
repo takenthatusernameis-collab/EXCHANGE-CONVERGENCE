@@ -24,7 +24,7 @@ Before enabling strategy-level paper positions, complete and evidence: validated
 - Unit tests cover authorized entry, close/restart reconciliation, rejection of raw fills, wrong-side or mismatched-quantity exits, duplicate closes, and reopening after closure, alongside the existing forecast, fee, funding, timestamp and profitability-gate cases.
 - GitHub Actions workflows for tests, full-universe inventory audit, BBO capture, depth capture and the isolated one-symbol incremental-depth canary.
 
-## Latest verified inventory audit
+## Live shadow-observation stage — deployed, first run pending verification\n\n- Every scheduled full-universe capture now runs a fail-closed shadow observer over the one-minute paired-observation journal.\n- The observer records quality-passing signed spreads, freshness/skew metadata and the rich venue, and ranks the latest observations by absolute spread for diagnostics.\n- This is not a strategy-level paper simulator: it emits no forecast probabilities, simulates no fills, authorizes no entries and opens no paper positions. The profitability gate remains mandatory and blocked until independent forecast, execution, funding, transfer, capital and reliability evidence is complete.\n\n## Latest verified inventory audit
 - Bitget USDT-FUTURES inventory: **902**, all 902 qualified as USDT-linear perpetuals.
 - MEXC broad inventory: **1,179**; qualifying USDT-linear perpetuals: **1,097**.
 - MEXC country-aware overlay: **702**; 477 broad-catalog symbols were absent from this overlay. No cause is assumed.
