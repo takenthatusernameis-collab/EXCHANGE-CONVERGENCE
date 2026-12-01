@@ -161,22 +161,23 @@ def test_candidate_refresh_includes_open_position_and_appends_fresh_funding(tmp_
     forecast.write_text(json.dumps({"candidate_forecasts": {}}), encoding="utf-8")
     open_positions = tmp_path / "positions.jsonl"
     open_positions.write_text(json.dumps({
-        "event_type": "paper_entry",
+        "event": "paper_entry",
         "position_id": "open-btc",
         "symbol": "BTC",
         "rich_venue": "bitget",
         "entry_timestamp_ms": now - 60_000,
-        "rich_entry_fill": {
-            "quantity_base": "0.1", "average_price": "100", "notional_usdt": "10",
-            "top_of_book_price": "100", "worst_price": "100", "levels_consumed": 1,
+        "entry_fills": {
+            "rich_leg": {
+                "side": "sell", "quantity_base": "0.1", "average_price": "100",
+                "notional_usdt": "10", "top_of_book_price": "100",
+            },
+            "cheap_leg": {
+                "side": "buy", "quantity_base": "0.1", "average_price": "100",
+                "notional_usdt": "10", "top_of_book_price": "100",
+            },
         },
-        "cheap_entry_fill": {
-            "quantity_base": "0.1", "average_price": "100", "notional_usdt": "10",
-            "top_of_book_price": "100", "worst_price": "100", "levels_consumed": 1,
-        },
-        "rich_entry_fee_usdt": "0.001",
-        "cheap_entry_fee_usdt": "0.001",
-        "entry_fees_usdt": "0.002",
+        "entry_fees_by_venue_usdt": {"bitget": "0.001", "mexc": "0.001"},
+        "frictions_usdt": {"entry_fees": "0.002"},
     }) + "\n", encoding="utf-8")
     bitget_book = _book(Exchange.BITGET, "BTCUSDT", now - 50, now - 20, "101", "101.02")
     mexc_book = _book(Exchange.MEXC, "BTC_USDT", now - 60, now - 10, "100", "100.02")
