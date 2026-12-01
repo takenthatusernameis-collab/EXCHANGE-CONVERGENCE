@@ -7,6 +7,7 @@ authorize trades, or modify the live paper portfolio.
 from __future__ import annotations
 
 import argparse
+import bisect
 import json
 import statistics
 from collections import defaultdict
@@ -84,15 +85,14 @@ def build_report(source: Path, output: Path, *, now_ms: int | None = None) -> di
         adverse: list[bool] = []
         for observations in by_asset.values():
             observations.sort(key=lambda item: item["timestamp_ms"])
-            # For each origin, use the first observation at/after the horizon.
-            for index, origin in enumerate(observations):
+            timestamps = [item["timestamp_ms"] for item in observations]
+            # Binary search avoids quadratic scans as the persistent ledger grows.
+            for origin in observations:
                 target_time = origin["timestamp_ms"] + horizon
-                future = next(
-                    (item for item in observations[index + 1:] if item["timestamp_ms"] >= target_time),
-                    None,
-                )
-                if future is None:
+                future_index = bisect.bisect_left(timestamps, target_time)
+                if future_index >= len(observations):
                     continue
+                future = observations[future_index]
                 start_abs = abs(origin["spread"])
                 end_abs = abs(future["spread"])
                 if start_abs <= 0.01:
