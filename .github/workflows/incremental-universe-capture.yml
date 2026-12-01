@@ -138,6 +138,9 @@ jobs:
             --observation-interval-seconds 60 \
             --max-quote-age-ms 120000 \
             --max-source-skew-ms 60000
+          python -m exchange_convergence.depth_observation_adapter \
+            --input depth-capture-output/paired_depth_observations.jsonl \
+            --output depth-capture-output/research_observations.jsonl
 
       - name: Backfill matched 180-day Bitget–MEXC daily basis history
         timeout-minutes: 30
@@ -152,9 +155,6 @@ jobs:
       - name: Calculate executable paired-fill and immediate round-trip costs
         if: always() && steps.depth.outcome == 'success'
         run: |
-          python -m exchange_convergence.execution_research \
-            --capture-dir depth-capture-output \
-            --output execution-cost-report.json
 
       - name: Validate incremental book sequencing and gap recovery
         timeout-minutes: 2
@@ -175,35 +175,15 @@ jobs:
             --state-dir research-state \
             --limit 100
 
-      - name: Refresh paired executable books immediately before portfolio decision
-        timeout-minutes: 5
-        id: final-depth
-        if: always() && steps.depth.outcome == 'success'
-        continue-on-error: true
-        run: |
-          python -m exchange_convergence.depth_capture \
-            --output-dir final-depth-capture-output \
-            --duration-seconds 60 \
-            --max-symbols 0 \
-            --observation-interval-seconds 10 \
-            --max-quote-age-ms 15000 \
-            --max-source-skew-ms 10000
-          python -m exchange_convergence.depth_observation_adapter \
-            --input final-depth-capture-output/paired_depth_observations.jsonl \
-            --output final-depth-capture-output/research_observations.jsonl
-          python -m exchange_convergence.execution_research \
-            --capture-dir final-depth-capture-output \
-            --output execution-cost-report.json
-
       - name: Merge observations and evaluate matured convergence outcomes
         if: always()
         run: |
           python -m exchange_convergence.research_background \
             --append-file shadow-observation-output/shadow_observations.jsonl \
             --state-dir paper-state
-          if [[ -f final-depth-capture-output/research_observations.jsonl ]]; then
+          if [[ -f depth-capture-output/research_observations.jsonl ]]; then
             python -m exchange_convergence.research_background \
-              --append-file final-depth-capture-output/research_observations.jsonl \
+              --append-file depth-capture-output/research_observations.jsonl \
               --state-dir paper-state
           fi
           python -m exchange_convergence.research_background \
@@ -258,12 +238,12 @@ jobs:
       - name: Refresh candidate books and revalidate the final signal
         timeout-minutes: 3
         id: candidate-refresh
-        if: always() && steps.final-depth.outcome == 'success'
+        if: always() && steps.depth.outcome == 'success'
         continue-on-error: true
         run: |
           python -m exchange_convergence.candidate_book_refresh \
             --forecast-report paper-state/walk_forward_forecast.json \
-            --depth-dir final-depth-capture-output \
+            --depth-dir depth-capture-output \
             --output-dir candidate-book-refresh-output
           python -m exchange_convergence.research_background \
             --append-file candidate-book-refresh-output/research_observations.jsonl \
@@ -274,7 +254,7 @@ jobs:
             --output paper-state/walk_forward_forecast.json \
             --horizon-hours 24
           python -m exchange_convergence.execution_research \
-            --capture-dir final-depth-capture-output \
+            --capture-dir depth-capture-output \
             --output execution-cost-report.json
 
       - name: Run the unified evidence-driven portfolio decision engine
@@ -289,7 +269,7 @@ jobs:
             --funding-summary funding-capture-output/funding_summary.json \
             --event-study-report paper-state/background_event_study.json \
             --forecast-report paper-state/walk_forward_forecast.json \
-            --depth-dir final-depth-capture-output \
+            --depth-dir depth-capture-output \
             --funding-observations funding-capture-output/funding_observations.jsonl \
             --execution-risk-observations paper-state/recent_execution_risk_observations.jsonl
           mkdir -p paper-simulation-output
@@ -366,7 +346,6 @@ jobs:
             shadow-observation-output/
             paper-simulation-output/
             depth-capture-output/
-            final-depth-capture-output/
             candidate-book-refresh-output/
             funding-capture-output/
             incremental-depth-canary-output/
@@ -388,7 +367,7 @@ jobs:
             cp -a incremental-capture-output/. durable-evidence/capture/
             rm -f durable-evidence/capture/raw_websocket_frames.jsonl.gz
           fi
-          for pair in "compact:compact-capture-evidence" "shadow:shadow-observation-output" "paper:paper-simulation-output" "depth:depth-capture-output" "final-depth:final-depth-capture-output" "candidate-refresh:candidate-book-refresh-output" "funding:funding-capture-output" "convergence:convergence-research-output" "microstructure:research-state"; do
+          for pair in "compact:compact-capture-evidence" "shadow:shadow-observation-output" "paper:paper-simulation-output" "depth:depth-capture-output"  "candidate-refresh:candidate-book-refresh-output" "funding:funding-capture-output" "convergence:convergence-research-output" "microstructure:research-state"; do
             target="${pair%%:*}"
             source="${pair#*:}"
             if [[ -d "$source" ]]; then

@@ -88,3 +88,58 @@ def test_candidate_refresh_marks_excessive_source_skew_non_researchable(tmp_path
     research = json.loads((output_dir / "research_observations.jsonl").read_text(encoding="utf-8"))
     assert result["quality_pass_count"] == 0
     assert research["quality_pass"] is False
+
+
+
+class _MultiAdapter:
+    def __init__(self, books):
+        self.books = books
+
+    def contracts(self):
+        return tuple(SimpleNamespace(symbol=symbol, base_asset=symbol.replace("_", "").replace("USDT", "")) for symbol in self.books)
+
+    def depth(self, spec):
+        return self.books[spec.symbol], {}
+
+
+def test_candidate_refresh_updates_all_shortlisted_assets_in_one_batch(tmp_path: Path):
+    now = 1_700_000_000_100
+    depth_dir = tmp_path / "depth"
+    output_dir = tmp_path / "refresh"
+    depth_dir.mkdir()
+    with (depth_dir / "common_universe.csv").open("w", newline="", encoding="utf-8") as handle:
+        writer = csv.DictWriter(handle, fieldnames=["base_asset", "bitget_symbol", "mexc_symbol"])
+        writer.writeheader()
+        writer.writerows([
+            {"base_asset": "BTC", "bitget_symbol": "BTCUSDT", "mexc_symbol": "BTC_USDT"},
+            {"base_asset": "ETH", "bitget_symbol": "ETHUSDT", "mexc_symbol": "ETH_USDT"},
+        ])
+    (depth_dir / "depth_snapshots.jsonl").write_text("", encoding="utf-8")
+    (depth_dir / "summary.json").write_text("{}", encoding="utf-8")
+    forecast = tmp_path / "forecast.json"
+    forecast.write_text(json.dumps({"candidate_forecasts": {"BTC": {}, "ETH": {}}}), encoding="utf-8")
+    bitget_books = {
+        "BTCUSDT": _book(Exchange.BITGET, "BTCUSDT", now - 50, now - 20, "101", "101.02"),
+        "ETHUSDT": _book(Exchange.BITGET, "ETHUSDT", now - 50, now - 20, "201", "201.02"),
+    }
+    mexc_books = {
+        "BTC_USDT": _book(Exchange.MEXC, "BTC_USDT", now - 60, now - 10, "100", "100.02"),
+        "ETH_USDT": _book(Exchange.MEXC, "ETH_USDT", now - 60, now - 10, "200", "200.02"),
+    }
+    clocks = {
+        "bitget": SimpleNamespace(offset_ms=0, round_trip_ms=10, uncertainty_ms=5, to_local_time_ms=lambda x: x),
+        "mexc": SimpleNamespace(offset_ms=0, round_trip_ms=12, uncertainty_ms=6, to_local_time_ms=lambda x: x),
+    }
+    result = refresh_candidate_books(
+        forecast_report=forecast,
+        depth_dir=depth_dir,
+        output_dir=output_dir,
+        bitget_adapter=_MultiAdapter(bitget_books),
+        mexc_adapter=_MultiAdapter(mexc_books),
+        clock_calibrations=clocks,
+        now_ms=now,
+    )
+    snapshots = [json.loads(line) for line in (depth_dir / "depth_snapshots.jsonl").read_text().splitlines()]
+    assert result["refreshed_count"] == 2
+    assert result["quality_pass_count"] == 2
+    assert {row["symbol"] for row in snapshots} == {"BTCUSDT", "BTC_USDT", "ETHUSDT", "ETH_USDT"}

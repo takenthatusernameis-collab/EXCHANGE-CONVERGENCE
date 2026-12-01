@@ -68,79 +68,94 @@ def refresh_candidate_books(
     output_dir.mkdir(parents=True, exist_ok=True)
     research_path = output_dir / "research_observations.jsonl"
     snapshot_path = depth_dir / "depth_snapshots.jsonl"
+
+    def refresh_one(asset: str) -> dict[str, Any]:
+        pair = common_by_asset.get(asset)
+        if pair is None:
+            return {"base_asset": asset, "status": "blocked", "reason": "candidate_missing_from_common_universe"}
+        bitget_symbol = pair["bitget_symbol"]
+        mexc_symbol = pair["mexc_symbol"]
+        bitget_spec = bitget_specs.get(bitget_symbol)
+        mexc_spec = mexc_specs.get(mexc_symbol)
+        if bitget_spec is None or mexc_spec is None:
+            return {"base_asset": asset, "status": "blocked", "reason": "candidate_contract_metadata_missing"}
+        try:
+            # Fetch venues concurrently and shortlist assets concurrently too.
+            # This prevents early candidates' books aging while later candidates
+            # are still being refreshed serially.
+            with ThreadPoolExecutor(max_workers=2) as venue_pool:
+                bitget_future = venue_pool.submit(bitget.depth, bitget_spec)
+                mexc_future = venue_pool.submit(mexc.depth, mexc_spec)
+                bitget_book, _ = bitget_future.result()
+                mexc_book, _ = mexc_future.result()
+            observed_at_ms = now_ms or time.time_ns() // 1_000_000
+            bitget_event_ms = clocks["bitget"].to_local_time_ms(bitget_book.exchange_timestamp_ms)
+            mexc_event_ms = clocks["mexc"].to_local_time_ms(mexc_book.exchange_timestamp_ms)
+            bitget_age_ms = observed_at_ms - bitget_event_ms
+            mexc_age_ms = observed_at_ms - mexc_event_ms
+            source_skew_ms = abs(bitget_event_ms - mexc_event_ms)
+            receive_skew_ms = abs(bitget_book.received_timestamp_ms - mexc_book.received_timestamp_ms)
+            bitget_mid = bitget_book.mid_price
+            mexc_mid = mexc_book.mid_price
+            spread = Decimal("100") * (bitget_mid / mexc_mid).ln()
+            quality_pass = (
+                0 <= bitget_age_ms <= MAX_BOOK_AGE_MS
+                and 0 <= mexc_age_ms <= MAX_BOOK_AGE_MS
+                and source_skew_ms <= MAX_SOURCE_SKEW_MS
+                and receive_skew_ms <= MAX_SOURCE_SKEW_MS
+            )
+            research = {
+                "source_type": "candidate_scoped_public_rest_refresh",
+                "base_asset": asset,
+                "observed_at_ms": observed_at_ms,
+                "bitget_symbol": bitget_symbol,
+                "mexc_symbol": mexc_symbol,
+                "bitget_mid": str(bitget_mid),
+                "mexc_mid": str(mexc_mid),
+                "signed_spread_100_ln": str(spread),
+                "bitget_book_age_ms": bitget_age_ms,
+                "mexc_book_age_ms": mexc_age_ms,
+                "source_timestamp_skew_ms": source_skew_ms,
+                "quality_pass": quality_pass,
+                "bitget_receive_timestamp_ms": bitget_book.received_timestamp_ms,
+                "mexc_receive_timestamp_ms": mexc_book.received_timestamp_ms,
+            }
+            return {
+                "base_asset": asset,
+                "status": "refreshed" if quality_pass else "blocked",
+                "bitget_book_age_ms": bitget_age_ms,
+                "mexc_book_age_ms": mexc_age_ms,
+                "source_timestamp_skew_ms": source_skew_ms,
+                "receive_timestamp_skew_ms": receive_skew_ms,
+                "quality_pass": quality_pass,
+                "books": (bitget_book, mexc_book),
+                "research": research,
+            }
+        except Exception as exc:
+            return {
+                "base_asset": asset,
+                "status": "blocked",
+                "reason": f"{type(exc).__name__}: {exc}",
+            }
+
+    assets = sorted(str(key).upper() for key in candidates)
+    with ThreadPoolExecutor(max_workers=min(4, max(1, len(assets)))) as candidate_pool:
+        results = list(candidate_pool.map(refresh_one, assets))
+
     diagnostics: list[dict[str, Any]] = []
     research_rows: list[dict[str, Any]] = []
     refreshed = 0
-
     with snapshot_path.open("a", encoding="utf-8") as snapshots:
-        for asset in sorted(str(key).upper() for key in candidates):
-            pair = common_by_asset.get(asset)
-            if pair is None:
-                diagnostics.append({"base_asset": asset, "status": "blocked", "reason": "candidate_missing_from_common_universe"})
-                continue
-            bitget_symbol = pair["bitget_symbol"]
-            mexc_symbol = pair["mexc_symbol"]
-            bitget_spec = bitget_specs.get(bitget_symbol)
-            mexc_spec = mexc_specs.get(mexc_symbol)
-            if bitget_spec is None or mexc_spec is None:
-                diagnostics.append({"base_asset": asset, "status": "blocked", "reason": "candidate_contract_metadata_missing"})
-                continue
-            try:
-                with ThreadPoolExecutor(max_workers=2) as pool:
-                    bitget_future = pool.submit(bitget.depth, bitget_spec)
-                    mexc_future = pool.submit(mexc.depth, mexc_spec)
-                    bitget_book, _ = bitget_future.result()
-                    mexc_book, _ = mexc_future.result()
-                observed_at_ms = now_ms or time.time_ns() // 1_000_000
-                bitget_event_ms = clocks["bitget"].to_local_time_ms(bitget_book.exchange_timestamp_ms)
-                mexc_event_ms = clocks["mexc"].to_local_time_ms(mexc_book.exchange_timestamp_ms)
-                bitget_age_ms = observed_at_ms - bitget_event_ms
-                mexc_age_ms = observed_at_ms - mexc_event_ms
-                source_skew_ms = abs(bitget_event_ms - mexc_event_ms)
-                receive_skew_ms = abs(bitget_book.received_timestamp_ms - mexc_book.received_timestamp_ms)
-                bitget_mid = bitget_book.mid_price
-                mexc_mid = mexc_book.mid_price
-                spread = Decimal("100") * (bitget_mid / mexc_mid).ln()
-                quality_pass = (
-                    0 <= bitget_age_ms <= MAX_BOOK_AGE_MS
-                    and 0 <= mexc_age_ms <= MAX_BOOK_AGE_MS
-                    and source_skew_ms <= MAX_SOURCE_SKEW_MS
-                    and receive_skew_ms <= MAX_SOURCE_SKEW_MS
-                )
-                _write_snapshot(snapshots, bitget_book)
-                _write_snapshot(snapshots, mexc_book)
-                research_rows.append({
-                    "source_type": "candidate_scoped_public_rest_refresh",
-                    "base_asset": asset,
-                    "observed_at_ms": observed_at_ms,
-                    "bitget_symbol": bitget_symbol,
-                    "mexc_symbol": mexc_symbol,
-                    "bitget_mid": str(bitget_mid),
-                    "mexc_mid": str(mexc_mid),
-                    "signed_spread_100_ln": str(spread),
-                    "bitget_book_age_ms": bitget_age_ms,
-                    "mexc_book_age_ms": mexc_age_ms,
-                    "source_timestamp_skew_ms": source_skew_ms,
-                    "quality_pass": quality_pass,
-                    "bitget_receive_timestamp_ms": bitget_book.received_timestamp_ms,
-                    "mexc_receive_timestamp_ms": mexc_book.received_timestamp_ms,
-                })
+        for result in results:
+            books = result.pop("books", None)
+            research = result.pop("research", None)
+            if books is not None:
+                _write_snapshot(snapshots, books[0])
+                _write_snapshot(snapshots, books[1])
                 refreshed += 1
-                diagnostics.append({
-                    "base_asset": asset,
-                    "status": "refreshed" if quality_pass else "blocked",
-                    "bitget_book_age_ms": bitget_age_ms,
-                    "mexc_book_age_ms": mexc_age_ms,
-                    "source_timestamp_skew_ms": source_skew_ms,
-                    "receive_timestamp_skew_ms": receive_skew_ms,
-                    "quality_pass": quality_pass,
-                })
-            except Exception as exc:
-                diagnostics.append({
-                    "base_asset": asset,
-                    "status": "blocked",
-                    "reason": f"{type(exc).__name__}: {exc}",
-                })
+            if research is not None:
+                research_rows.append(research)
+            diagnostics.append(result)
 
     with research_path.open("w", encoding="utf-8") as handle:
         for row in research_rows:
