@@ -139,3 +139,15 @@ Current throughput correction on main:
 - Push-triggered full-universe validation now runs for 600 seconds, matching the scheduled run duration.
 - Full raw WebSocket frame journaling is opt-in via --record-raw-frames; default production capture stores protocol/control events, paired observations and hashed checkpoints rather than a 90+ MB wire-frame log.
 - Latest tests: 117 passed. Live validation on commit b0ee0a4 is in progress; full operational acceptance remains pending.
+
+
+Eighth incremental-capture attempt — run 46540741789 (10-minute capture):
+- Bitget: 511/511 snapshots, 2,428,874 updates, zero reconnects or integrity failures.
+- MEXC: 238 snapshots, 186 valid books at completion, 3,340,255 applied updates, 14 depth-commit recovery attempts (398 commit updates), 64 REST rate-limit retries, 6 snapshot failures and 6 reconnects. One shard's depth-commit response no longer contained the missing version range; fail-closed invalidation was correct. Quality-passing paired coverage was 221/511. Operational acceptance failed.
+- Queue backpressure was mostly controlled (typical per-shard high-water around 1,600 frames); one shard reached 56,503 while handling a sequence gap and REST commit recovery.
+- The 103 MB protocol journal revealed one remaining raw-frame writer on Bitget was not respecting the opt-in flag. That writer is now conditional too.
+
+Current performance correction on main:
+- Incremental book updates no longer sort both full sides and scan max/min on every frame. Best bid/ask are cached and updated incrementally; top-N trimming runs only when a side exceeds its configured level cap.
+- MEXC REST request starts are now paced at 0.25 seconds (4 requests/second) with up to 8 in-flight requests, reducing rate-limit pressure while retaining parallelism.
+- Latest unit test workflow on the optimized order-book state machine: 121 passed. A new full-universe live validation is pending.
