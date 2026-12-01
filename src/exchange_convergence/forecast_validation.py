@@ -212,7 +212,7 @@ def build_report(
             gain, adverse_delta = stats["mean_convergence_delta"], stats["mean_adverse_delta"]
             if p_success is None or gain is None or adverse_delta is None:
                 continue
-            p_failure = 1.0 - float(stats["convergence_probability"])
+            p_failure = 1.0 - float(p_success)
             p_adverse = p_failure * float(stats["adverse_probability_conditional_on_failure"])
             p_other = p_failure - p_adverse
             scenarios = [
