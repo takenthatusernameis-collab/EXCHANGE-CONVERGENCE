@@ -199,7 +199,7 @@ def parse_mexc_protobuf_wrapper(message: bytes) -> dict[str, Any]:
                 if wire != 2:
                     raise BookProtocolError("invalid_mexc_depth_levels_wire_type")
                 key = "asks" if field == 1 else "bids"
-                data[key] = [list(level) for level in _decode_depth_levels(value)]
+                data.setdefault(key, []).append(list(_decode_depth_item(value)))
             elif field in {3, 4, 5, 6}:
                 if wire != 0:
                     raise BookProtocolError("invalid_mexc_depth_integer_wire_type")
