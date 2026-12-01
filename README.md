@@ -34,6 +34,10 @@ The repository includes:
 
 This remains a data and research foundation—not a profitable or live trading strategy.
 
+## Paper portfolio baseline
+
+The initial simulated portfolio is **10 USDT total**, matching the most recent comparable live paper simulation baseline. It is allocated as 5 USDT margin per venue. With 2x leverage per leg, the maximum target is 10 USDT notional long on the cheaper venue and 10 USDT notional short on the richer venue (20 USDT gross, zero target net notional). This is a simulation-only accounting baseline; minimum order sizes, executable depth, fees and the profitability gate can still reject every candidate. The capital setting does not authorize entries or imply that the strategy is profitable.
+
 ## Strategy invariants
 
 - Start from all qualifying USDT-quoted, USDT-settled, linear perpetuals available on each venue.
