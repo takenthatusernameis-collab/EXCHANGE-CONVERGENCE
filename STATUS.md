@@ -34,7 +34,7 @@
 - Independent funding-event ingestion/reconciliation, sequential-leg execution simulation, legging-risk model and cross-venue capital-transfer state transitions. `book_exit` accepts a caller-supplied signed funding cash flow; it does not yet reconstruct funding payments from exchange history.
 - Full-universe 511-contract live incremental validation and reconstructed-BBO comparison against the independent ticker stream.
 - Multi-run, multi-day reliability measurement, capture-gap monitoring and alerting. GitHub Actions is periodic rather than a permanently resident process; each run cold-starts from exchange snapshots.
-- Per-symbol recovery isolation: current recovery reconnects and reinitializes the affected shard. A terminal shard failure is reported; more granular per-symbol resubscription remains a future hardening step.
+- MEXC symbol-local recovery after sequence/version gaps or invalid snapshots: attempt a fresh snapshot, reconcile the triggering update against its version, use a complete depth-commit bridge when necessary, and retry with a second fresh snapshot. If it still cannot be reconciled, quarantine only that symbol and continue processing the healthy shard.
 - Durable event/checkpoint evidence is currently retained as GitHub Actions artifacts (90 days); no external long-term data warehouse or indefinite retention is configured.
 - Empirically calibrated liquidity, turnover, target-notional depth and fee assumptions.
 - Historical universe membership for expired/delisted instruments.
@@ -151,3 +151,13 @@ Current performance correction on main:
 - Incremental book updates no longer sort both full sides and scan max/min on every frame. Best bid/ask are cached and updated incrementally; top-N trimming runs only when a side exceeds its configured level cap.
 - MEXC REST request starts are now paced at 0.25 seconds (4 requests/second) with up to 8 in-flight requests, reducing rate-limit pressure while retaining parallelism.
 - Latest unit test workflow on the optimized order-book state machine: 121 passed. A new full-universe live validation is pending.
+
+
+## MEXC symbol-local recovery — 2026-12-01
+
+- Commit `7e1064d` adds symbol-local resnapshot recovery. A MEXC version gap, stale/reordered frame, or previously invalid book now triggers a fresh REST depth snapshot for that symbol.
+- The triggering WebSocket event is reconciled against the new snapshot version. If it is newer, the implementation applies a complete `depth_commits` chain only when the exact missing versions are present. If the bridge is not complete, it retries with another full snapshot.
+- If bounded recovery is exhausted, only that symbol is quarantined and updates for it are suppressed during a 30-second retry cooldown. The healthy 39 other symbols on the same connection continue processing.
+- Added tests for snapshot-covered events, contiguous post-snapshot updates, depth-commit bridging, retry after incomplete commit data, and symbol quarantine after exhausted recovery.
+- GitHub Actions test run [46543970727](https://github.com/takenthatusernameis-collab/EXCHANGE-CONVERGENCE/actions/runs/46543970727) passed: **123 tests**.
+- A 10-minute full-universe live validation on commit `7e1064d` is running as [46543970876](https://github.com/takenthatusernameis-collab/EXCHANGE-CONVERGENCE/actions/runs/46543970876). Operational acceptance remains pending until its evidence artifact shows full common-universe freshness and paired-quality coverage with no terminal shard failures.
