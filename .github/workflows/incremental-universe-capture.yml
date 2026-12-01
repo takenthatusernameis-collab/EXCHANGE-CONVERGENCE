@@ -175,12 +175,37 @@ jobs:
             --state-dir research-state \
             --limit 100
 
+      - name: Refresh paired executable books immediately before portfolio decision
+        timeout-minutes: 5
+        id: final-depth
+        if: always() && steps.depth.outcome == 'success'
+        continue-on-error: true
+        run: |
+          python -m exchange_convergence.depth_capture \
+            --output-dir final-depth-capture-output \
+            --duration-seconds 60 \
+            --max-symbols 0 \
+            --observation-interval-seconds 10 \
+            --max-quote-age-ms 15000 \
+            --max-source-skew-ms 10000
+          python -m exchange_convergence.depth_observation_adapter \
+            --input final-depth-capture-output/paired_depth_observations.jsonl \
+            --output final-depth-capture-output/research_observations.jsonl
+          python -m exchange_convergence.execution_research \
+            --capture-dir final-depth-capture-output \
+            --output execution-cost-report.json
+
       - name: Merge observations and evaluate matured convergence outcomes
         if: always()
         run: |
           python -m exchange_convergence.research_background \
             --append-file shadow-observation-output/shadow_observations.jsonl \
             --state-dir paper-state
+          if [[ -f final-depth-capture-output/research_observations.jsonl ]]; then
+            python -m exchange_convergence.research_background \
+              --append-file final-depth-capture-output/research_observations.jsonl \
+              --state-dir paper-state
+          fi
           python -m exchange_convergence.research_background \
             --state-dir paper-state \
             --evaluate
@@ -241,7 +266,7 @@ jobs:
             --funding-summary funding-capture-output/funding_summary.json \
             --event-study-report paper-state/background_event_study.json \
             --forecast-report paper-state/walk_forward_forecast.json \
-            --depth-dir depth-capture-output \
+            --depth-dir final-depth-capture-output \
             --funding-observations funding-capture-output/funding_observations.jsonl \
             --execution-risk-observations paper-state/recent_execution_risk_observations.jsonl
           mkdir -p paper-simulation-output
