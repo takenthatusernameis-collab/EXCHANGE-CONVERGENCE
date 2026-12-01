@@ -264,3 +264,19 @@ The main CPU hot path was also identified: the order-book state machine sorted b
 MEXC REST request-start pacing is reduced to 0.25 seconds (4 requests/second) while retaining up to eight in-flight requests. Full raw WebSocket journaling is now correctly opt-in on both venues; production artifacts retain protocol/control events, one-minute paired observations, hashed book checkpoints and per-symbol status without the 100 MB raw frame log.
 
 The new source/test state has 121 passing tests. Live full-universe validation remains pending; the next run must confirm that lower CPU cost and lower REST request pressure prevent consumer lag, 510 responses and unrecoverable version gaps.
+
+
+## MEXC symbol-local resnapshot recovery — 2026-12-01
+
+The earlier 10-minute run 46540741789 exposed one important failure mode: an incomplete `depth_commits` response raised through the consumer and caused every book in that 40-symbol shard to be invalidated, even though only one symbol had an unreconciled version gap.
+
+Commit `7e1064d` changes the behavior:
+- On a gap, stale/reordered update, or invalid book, reacquire a full REST depth snapshot for that symbol.
+- Replace that symbol's local book from the new snapshot.
+- If the triggering update is newer than the snapshot, apply a complete contiguous `depth_commits` bridge when available.
+- If the bridge is not complete, retry with a second fresh snapshot.
+- If bounded recovery still fails, quarantine only that symbol, record the reason, suppress further updates during a 30-second cooldown, and continue the other symbols on the shard.
+
+The tests cover snapshot-covered events, contiguous update after a fresh snapshot, exact depth-commit bridge, retry after a missing commit version, and per-symbol quarantine after recovery exhaustion. GitHub Actions test run [46543970727](https://github.com/takenthatusernameis-collab/EXCHANGE-CONVERGENCE/actions/runs/46543970727) passed with 123 tests.
+
+The full-universe validation run [46543970876](https://github.com/takenthatusernameis-collab/EXCHANGE-CONVERGENCE/actions/runs/46543970876) is currently running on the recovery change. It must still prove that 511/511 books are fresh on both venues and that all common symbols achieve paired screening-quality coverage. The service is not yet accepted as operational.
