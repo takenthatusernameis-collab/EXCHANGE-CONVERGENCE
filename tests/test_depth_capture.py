@@ -1,3 +1,4 @@
+import asyncio
 from dataclasses import replace
 from decimal import Decimal as D
 import csv
@@ -11,6 +12,7 @@ from exchange_convergence.depth_capture import (
     Jsonl,
     Level,
     _qualifies,
+    _run_periodic_sampler,
     _write_universe_files,
     parse_bitget_books15,
     parse_mexc_depth_full,
@@ -331,3 +333,27 @@ def test_mexc_depth_subscription_ack_is_counted_without_symbol(tmp_path):
     assert summary["mexc_no_depth_snapshot_symbols"] == ["BTC"]
     assert summary["no_paired_depth_snapshot_symbols"] == ["BTC"]
     assert summary["selected_pair_count"] == 1
+
+
+def test_periodic_sampler_never_sleeps_past_capture_deadline():
+    class Recorder:
+        def __init__(self):
+            self.calls = 0
+
+        def emit_due(self, timestamp_ms):
+            self.calls += 1
+
+    async def scenario():
+        loop = asyncio.get_running_loop()
+        recorder = Recorder()
+        started = loop.time()
+        await _run_periodic_sampler(
+            recorder,
+            deadline=started + 0.025,
+            observation_interval_ms=1_000,
+        )
+        return loop.time() - started, recorder.calls
+
+    elapsed, calls = asyncio.run(scenario())
+    assert elapsed < 0.2
+    assert calls == 0
