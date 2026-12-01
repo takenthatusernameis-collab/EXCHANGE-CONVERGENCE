@@ -240,8 +240,6 @@ def test_mexc_depth_merge_rejects_a_range_that_starts_after_next_missing_version
     book = mexc_book()
     with pytest.raises(BookIntegrityError, match="version_gap"):
         book.apply_delta(DepthDelta(
-            exchange=Exchange.MEXC,
-            symbol="BTC_USDT",
             bids=(("100", "4"),),
             asks=(),
             timestamp_ms=1100,
