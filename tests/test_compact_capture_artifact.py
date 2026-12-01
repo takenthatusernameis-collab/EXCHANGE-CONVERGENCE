@@ -88,6 +88,11 @@ def test_compact_capture_writes_one_final_record_per_asset_and_preserves_summary
     assert manifest["expected_symbols"] == 2
     assert manifest["rows_written"] == 2
     assert manifest["rows_with_final_acceptance_sample"] == 2
+    assert manifest["rows_with_final_acceptance_quality_pass"] == 1
+    assert manifest["final_sample_quality_pass_rate"] == 0.5
+    assert manifest["final_sample_data_quality_pass"] is False
+    assert manifest["final_sample_quality_rejection_reasons"] == {"mexc_book_unavailable": 1}
+    assert "does not assert" in manifest["operational_pass_semantics"]
     assert manifest["operational_pass"] is False
     with gzip.open(output / "research_sample.csv.gz", "rt", encoding="utf-8", newline="") as handle:
         rows = list(csv.DictReader(handle))
