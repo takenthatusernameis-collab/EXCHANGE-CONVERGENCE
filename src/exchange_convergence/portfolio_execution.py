@@ -34,6 +34,8 @@ MIN_FUNDING_HISTORY = 8
 MIN_SPREAD_CHANGES = 30
 CAPITAL_APR_ASSUMPTION = D("0.25")
 PAPER_CAPITAL_USDT = D("10")
+PAPER_MARGIN_PER_VENUE_USDT = D("5")
+PAPER_LEVERAGE = D("2")
 MINIMUM_NET_PROFIT_USDT = D("0.01")
 
 
@@ -202,20 +204,58 @@ def _legging_risk(
         except (KeyError, TypeError, ValueError):
             continue
     selected.sort()
-    changes = [
-        abs(right[1] - left[1])
-        for left, right in zip(selected, selected[1:])
-        if right[0] > left[0]
+    spread_changes = []
+    bitget_returns = []
+    mexc_returns = []
+    for left, right in zip(selected, selected[1:]):
+        elapsed_ms = right[0] - left[0]
+        if not 30_000 <= elapsed_ms <= 90_000:
+            continue
+        spread_changes.append(abs(right[1] - left[1]))
+    # Price-return risk is separately measured for both legs; a stable basis
+    # does not imply that either venue's individual leg is low-risk.
+    raw_rows = [
+        row for row in rows
+        if str(row.get("base_asset", "")).upper() == asset.upper()
+        and row.get("quality_pass") is True
     ]
-    if len(changes) < MIN_SPREAD_CHANGES:
+    raw_rows.sort(key=lambda row: int(row.get("observed_at_ms", 0) or 0))
+    for left, right in zip(raw_rows, raw_rows[1:]):
+        try:
+            elapsed_ms = int(right["observed_at_ms"]) - int(left["observed_at_ms"])
+            if not 30_000 <= elapsed_ms <= 90_000:
+                continue
+            b0, b1 = float(left["bitget_mid"]), float(right["bitget_mid"])
+            m0, m1 = float(left["mexc_mid"]), float(right["mexc_mid"])
+            if min(b0, b1, m0, m1) <= 0:
+                continue
+            bitget_returns.append(abs(math.log(b1 / b0) * 100))
+            mexc_returns.append(abs(math.log(m1 / m0) * 100))
+        except (KeyError, TypeError, ValueError, ZeroDivisionError):
+            continue
+    valid = min(len(spread_changes), len(bitget_returns), len(mexc_returns))
+    if valid < MIN_SPREAD_CHANGES:
         raise ValueError(
-            f"only {len(changes)} valid one-minute spread changes; {MIN_SPREAD_CHANGES} required for legging-risk calibration"
+            f"only {valid} synchronized one-minute spread/leg returns; "
+            f"{MIN_SPREAD_CHANGES} required for legging-risk calibration"
         )
-    p95, p99 = _percentile(changes, 0.95), _percentile(changes, 0.99)
+    p95_spread, p99_spread = _percentile(spread_changes, 0.95), _percentile(spread_changes, 0.99)
+    p95_bitget, p99_bitget = _percentile(bitget_returns, 0.95), _percentile(bitget_returns, 0.99)
+    p95_mexc, p99_mexc = _percentile(mexc_returns, 0.95), _percentile(mexc_returns, 0.99)
+    p95_total = p95_spread + p95_bitget + p95_mexc
+    p99_total = p99_spread + p99_bitget + p99_mexc
     return (
-        notional_usdt * D(str(p95)) / D("100"),
-        notional_usdt * D(str(p99)) / D("100"),
-        {"observations": len(changes), "p95_abs_spread_change_pct_points": p95, "p99_abs_spread_change_pct_points": p99},
+        notional_usdt * D(str(p95_total)) / D("100"),
+        notional_usdt * D(str(p99_total)) / D("100"),
+        {
+            "observations": valid,
+            "p95_abs_spread_change_pct_points": p95_spread,
+            "p99_abs_spread_change_pct_points": p99_spread,
+            "p95_bitget_abs_return_pct_points": p95_bitget,
+            "p99_bitget_abs_return_pct_points": p99_bitget,
+            "p95_mexc_abs_return_pct_points": p95_mexc,
+            "p99_mexc_abs_return_pct_points": p99_mexc,
+        },
     )
 
 
@@ -235,6 +275,8 @@ def build_candidate_authorization(
         raise ValueError("independent walk-forward forecast is not validated")
     if target_notional_usdt != TARGET_NOTIONAL_USDT:
         raise ValueError("the deployed paper sizing policy is fixed at $10 per leg")
+    if target_notional_usdt > PAPER_MARGIN_PER_VENUE_USDT * PAPER_LEVERAGE:
+        raise ValueError("target notional exceeds the $5-per-venue, 2x paper margin allocation")
 
     inventory = _load_inventory(depth_dir / "venue_contract_inventory.csv")
     common = {}
@@ -292,9 +334,15 @@ def build_candidate_authorization(
         ("rich", rich_inventory, pair_entry.rich_fill),
         ("cheap", cheap_inventory, pair_entry.cheap_fill),
     ):
-        minimum_base = D(row["min_order_qty_native"]) * D(row["contract_size_base"])
+        contract_size = D(row["contract_size_base"])
+        minimum_base = D(row["min_order_qty_native"]) * contract_size
         if fill.quantity_base < minimum_base:
             raise ValueError(f"{label} leg is below exchange minimum base quantity")
+        qty_step = D(row["qty_step"])
+        native_qty = fill.quantity_base / contract_size
+        step_count = native_qty / qty_step
+        if abs(step_count - step_count.to_integral_value()) > D("0.00000001"):
+            raise ValueError(f"{label} leg quantity does not conform to exchange quantity step")
         minimum_notional = row.get("min_notional_usdt", "")
         if minimum_notional and fill.notional_usdt < D(minimum_notional):
             raise ValueError(f"{label} leg is below exchange minimum notional")
@@ -430,6 +478,8 @@ def build_candidate_authorization(
         "execution_delay_cost_usdt": str(execution_delay),
         "legging_risk_reserve_usdt": str(legging_risk),
         "capital_lockup_apr_assumption": str(CAPITAL_APR_ASSUMPTION),
+        "paper_margin_per_venue_usdt": str(PAPER_MARGIN_PER_VENUE_USDT),
+        "paper_leverage_per_leg": str(PAPER_LEVERAGE),
         "capital_lockup_cost_usdt": str(capital_lockup),
         "pre_funded_both_venues_assumption": True,
         "minimum_net_profit_usdt": str(MINIMUM_NET_PROFIT_USDT),
@@ -617,6 +667,15 @@ def build_exit_plan(
         reasons.append("25_percent_adverse_basis_expansion_stop")
     if elapsed_ms >= maximum_holding_hours * 3_600_000:
         reasons.append("maximum_holding_horizon_reached")
+    if position.rich_entry_fill.notional_usdt > 0:
+        margin_loss_guard = -(PAPER_MARGIN_PER_VENUE_USDT * D("0.20"))
+        # Preserve at least 80% of the allocated per-venue margin under the
+        # mark-to-market paper risk guard.
+        if (
+            position.rich_entry_fill.notional_usdt - rich_fill.notional_usdt
+            + cheap_fill.notional_usdt - position.cheap_entry_fill.notional_usdt
+        ) <= margin_loss_guard:
+            reasons.append("per_venue_margin_loss_guard")
 
     funding_rows = _read_jsonl(funding_observations_path)
     bitget_symbol_for_funding = bitget_symbol
