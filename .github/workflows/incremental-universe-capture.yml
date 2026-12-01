@@ -90,6 +90,35 @@ jobs:
           fi
           python -m exchange_convergence.incremental_capture "${args[@]}"
 
+      - name: Verify paired-observation archive integrity
+        if: always()
+        run: |
+          python - <<'PY'
+          import gzip
+          import json
+          from pathlib import Path
+          path = Path("incremental-capture-output/paired_observations.jsonl.gz")
+          if not path.is_file():
+              raise SystemExit(f"paired observation archive missing: {path}")
+          rows = observations = quality_pass = 0
+          with gzip.open(path, "rt", encoding="utf-8") as source:
+              for line_number, line in enumerate(source, start=1):
+                  if not line.strip():
+                      continue
+                  row = json.loads(line)
+                  if not isinstance(row, dict):
+                      raise SystemExit(f"invalid row type at line {line_number}")
+                  rows += 1
+                  if row.get("observation_type") == "paired_market_observation":
+                      observations += 1
+                      quality_pass += row.get("quality_pass") is True
+          print({
+              "archive_bytes": path.stat().st_size,
+              "rows": rows,
+              "paired_market_observations": observations,
+              "quality_pass_rows": quality_pass,
+          })
+          PY
       - name: Build live shadow-observation and candidate ledger
         if: always()
         run: |
