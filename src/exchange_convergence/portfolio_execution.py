@@ -16,7 +16,7 @@ from decimal import ROUND_DOWN, Decimal
 from pathlib import Path
 from typing import Any
 
-from .execution import BookFill, PairEntry, simulate_sequential_pair_entry
+from .execution import BookFill, simulate_sequential_pair_entry
 from .models import BookLevel, Exchange, OrderBook, OrderSide
 from .paper import PaperPosition
 from .observation_quality import screen_research_observations
