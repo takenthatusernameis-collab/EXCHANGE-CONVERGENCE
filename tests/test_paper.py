@@ -234,6 +234,8 @@ def book_exit(ledger, position_id, *, rich_exit=None, cheap_exit=None):
         now_ms=101_000,
         funding_cash_flow_usdt=D("2"),
         additional_costs_usdt=D("0.50"),
+        funding_cash_flow_by_venue_usdt={"bitget": D("2"), "mexc": D("0")},
+        additional_costs_by_venue_usdt={"bitget": D("0.25"), "mexc": D("0.25")},
     )
 
 
@@ -367,3 +369,24 @@ def test_ledger_rejects_entry_when_margin_and_entry_fee_exceed_prefunded_balance
             entry_timestamp_ms=100_000,
             authorization=make_authorization(target_notional=D("10")),
         )
+
+
+
+def test_closed_pnl_is_reconciled_to_each_venue_balance(tmp_path):
+    path = tmp_path / "venue-pnl.jsonl"
+    ledger = _funded_ledger(path)
+    auth = make_authorization()
+    ledger.book_entry(
+        position_id="venue-pnl",
+        symbol="BTC/USDT",
+        entry_timestamp_ms=100_000,
+        authorization=auth,
+    )
+    before = ledger.venue_balances_usdt
+    closed = book_exit(ledger, "venue-pnl")
+    after = ledger.venue_balances_usdt
+    assert closed.venue_allocation_complete is True
+    assert closed.bitget_realized_net_pnl_usdt + closed.mexc_realized_net_pnl_usdt == closed.realized_net_pnl_usdt
+    assert after["bitget"] - before["bitget"] == closed.bitget_realized_net_pnl_usdt
+    assert after["mexc"] - before["mexc"] == closed.mexc_realized_net_pnl_usdt
+    assert sum(after.values()) - sum(before.values()) == closed.realized_net_pnl_usdt
