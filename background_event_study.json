@@ -1,0 +1,69 @@
+{
+  "assets_with_observations": 511,
+  "forecast_probabilities_emitted": false,
+  "generated_at_utc": "2026-12-01T03:21:41.528906+00:00",
+  "holdout_validated": false,
+  "horizons": {
+    "12h": {
+      "adverse_expansion_over_25pct_fraction_descriptive": null,
+      "convergence_fraction_descriptive": null,
+      "matured_observations": 0,
+      "median_relative_absolute_spread_change": null,
+      "status": "exploratory_only_not_forecast_validation"
+    },
+    "1h": {
+      "adverse_expansion_over_25pct_fraction_descriptive": null,
+      "convergence_fraction_descriptive": null,
+      "matured_observations": 0,
+      "median_relative_absolute_spread_change": null,
+      "status": "exploratory_only_not_forecast_validation"
+    },
+    "24h": {
+      "adverse_expansion_over_25pct_fraction_descriptive": null,
+      "convergence_fraction_descriptive": null,
+      "matured_observations": 0,
+      "median_relative_absolute_spread_change": null,
+      "status": "exploratory_only_not_forecast_validation"
+    },
+    "3d": {
+      "adverse_expansion_over_25pct_fraction_descriptive": null,
+      "convergence_fraction_descriptive": null,
+      "matured_observations": 0,
+      "median_relative_absolute_spread_change": null,
+      "status": "exploratory_only_not_forecast_validation"
+    },
+    "4h": {
+      "adverse_expansion_over_25pct_fraction_descriptive": null,
+      "convergence_fraction_descriptive": null,
+      "matured_observations": 0,
+      "median_relative_absolute_spread_change": null,
+      "status": "exploratory_only_not_forecast_validation"
+    },
+    "7d": {
+      "adverse_expansion_over_25pct_fraction_descriptive": null,
+      "convergence_fraction_descriptive": null,
+      "matured_observations": 0,
+      "median_relative_absolute_spread_change": null,
+      "status": "exploratory_only_not_forecast_validation"
+    }
+  },
+  "limitations": [
+    "Observational outcomes are not causal or calibrated forecasts.",
+    "Overlapping origin observations are dependent and are not independent samples.",
+    "This report does not apply contract-identity anomaly quarantine or executable fill costs.",
+    "Only strictly matured forward observations are included at each horizon.",
+    "The untouched chronological holdout and probability calibration gates remain separate."
+  ],
+  "next_background_tasks": [
+    "contract identity and price-scale anomaly audit",
+    "non-overlapping event sampling and chronological train/holdout split",
+    "paired depth replay with partial and sequential fills",
+    "venue fee-tier and funding-history reconciliation",
+    "capital-transfer and unavailable-capital cost model"
+  ],
+  "paper_entry_authorized": false,
+  "raw_observation_rows": 4444,
+  "research_status": "background_event_study_exploratory",
+  "schema_version": 1,
+  "source_file": "research_observations.jsonl"
+}
