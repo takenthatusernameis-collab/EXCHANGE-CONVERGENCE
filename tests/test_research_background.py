@@ -51,3 +51,14 @@ def test_event_study_does_not_count_quality_rejected_rows(tmp_path: Path) -> Non
     ])
     report = build_report(source, tmp_path / "report.json")
     assert report["horizons"]["1h"]["matured_observations"] == 0
+
+
+def test_event_study_excludes_delayed_observation_outside_horizon_window(tmp_path: Path) -> None:
+    source = tmp_path / "observations.jsonl"
+    one_hour = 60 * 60 * 1000
+    _write_rows(source, [
+        {"base_asset": "BTC", "observed_at_ms": 1000, "signed_spread_100_ln": "2", "quality_pass": True},
+        {"base_asset": "BTC", "observed_at_ms": 1000 + one_hour + 10 * 60 * 1000, "signed_spread_100_ln": "1", "quality_pass": True},
+    ])
+    report = build_report(source, tmp_path / "report.json")
+    assert report["horizons"]["1h"]["matured_observations"] == 0
