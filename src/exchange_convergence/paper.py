@@ -533,8 +533,8 @@ class PaperLedger:
         if expected_net <= decision.minimum_net_profit_usdt:
             raise ValueError("blocked: expected net profit does not clear minimum hurdle")
 
-    @staticmethod
     def _entry_event(
+        self,
         *,
         position_id: str,
         symbol: str,
@@ -582,8 +582,8 @@ class PaperLedger:
                 cheap_venue: dec(cheap_entry_fee),
             },
             "margin_reserved_by_venue_usdt": {
-                "bitget": dec(self.margin_per_venue_usdt) if hasattr(self, "margin_per_venue_usdt") else "5",
-                "mexc": dec(self.margin_per_venue_usdt) if hasattr(self, "margin_per_venue_usdt") else "5",
+                "bitget": dec(self.margin_per_venue_usdt),
+                "mexc": dec(self.margin_per_venue_usdt),
             },
             "forecast": {
                 "horizon": forecast.horizon,
