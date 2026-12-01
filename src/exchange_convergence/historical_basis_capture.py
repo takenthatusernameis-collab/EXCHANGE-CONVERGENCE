@@ -20,7 +20,7 @@ from urllib.parse import quote
 from .adapters import BitgetPublicAdapter, MexcPublicAdapter, PublicApiError
 
 DAY_MS = 86_400_000
-DEFAULT_LOOKBACK_DAYS = 120
+DEFAULT_LOOKBACK_DAYS = 180
 BITGET_CHUNK_DAYS = 89
 
 
@@ -146,6 +146,9 @@ def capture_daily_basis(
     except (OSError, json.JSONDecodeError):
         status = {}
     completed = set(status.get("full_backfill_completed_assets", []))
+    previous_lookback_days = int(status.get("lookback_days", 0) or 0)
+    if previous_lookback_days < lookback_days:
+        completed.clear()
     completed.intersection_update(latest_by_asset)
     bitget = bitget_adapter or BitgetPublicAdapter()
     mexc = mexc_adapter or MexcPublicAdapter()
