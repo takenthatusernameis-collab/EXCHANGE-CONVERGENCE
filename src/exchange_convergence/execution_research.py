@@ -95,13 +95,18 @@ def build_report(capture_dir: Path, output: Path, *, now_ms: int | None = None) 
             if price_ratio < Decimal("0.5") or price_ratio > Decimal("2"):
                 reasons["contract_identity_or_price_scale_anomaly"] = reasons.get("contract_identity_or_price_scale_anomaly", 0) + 1
                 continue
-            rich, cheap = (("bitget", b, m) if bmid > mmid else ("mexc", m, b))
-            rich_inv = inventory[(rich, bsym if rich == "bitget" else msym)]
-            cheap_inv = inventory[("mexc" if rich == "bitget" else "bitget", msym if rich == "bitget" else bsym)]
-            rich_entry_qty, rich_entry_notional = _walk_notional(rich["bids"], TARGET_NOTIONAL)
-            cheap_entry_qty, cheap_entry_notional = _walk_notional(cheap["asks"], TARGET_NOTIONAL)
-            rich_exit_notional, rich_exit_vwap = _walk_quantity(rich["asks"], rich_entry_qty)
-            cheap_exit_notional, cheap_exit_vwap = _walk_quantity(cheap["bids"], cheap_entry_qty)
+            rich_venue, rich_book, cheap_book = (
+                ("bitget", b, m) if bmid > mmid else ("mexc", m, b)
+            )
+            rich_symbol = bsym if rich_venue == "bitget" else msym
+            cheap_venue = "mexc" if rich_venue == "bitget" else "bitget"
+            cheap_symbol = msym if rich_venue == "bitget" else bsym
+            rich_inv = inventory[(rich_venue, rich_symbol)]
+            cheap_inv = inventory[(cheap_venue, cheap_symbol)]
+            rich_entry_qty, rich_entry_notional = _walk_notional(rich_book["bids"], TARGET_NOTIONAL)
+            cheap_entry_qty, cheap_entry_notional = _walk_notional(cheap_book["asks"], TARGET_NOTIONAL)
+            rich_exit_notional, rich_exit_vwap = _walk_quantity(rich_book["asks"], rich_entry_qty)
+            cheap_exit_notional, cheap_exit_vwap = _walk_quantity(cheap_book["bids"], cheap_entry_qty)
             rich_entry_vwap = rich_entry_notional / rich_entry_qty
             cheap_entry_vwap = cheap_entry_notional / cheap_entry_qty
             gross = (rich_entry_vwap - rich_exit_vwap) * rich_entry_qty + (cheap_exit_vwap - cheap_entry_vwap) * cheap_entry_qty
@@ -116,7 +121,7 @@ def build_report(capture_dir: Path, output: Path, *, now_ms: int | None = None) 
                 "base_asset": asset,
                 "bitget_symbol": bsym,
                 "mexc_symbol": msym,
-                "rich_venue": rich,
+                "rich_venue": rich_venue,
                 "target_notional_per_leg_usdt": str(TARGET_NOTIONAL),
                 "rich_entry_vwap": str(rich_entry_vwap),
                 "cheap_entry_vwap": str(cheap_entry_vwap),
