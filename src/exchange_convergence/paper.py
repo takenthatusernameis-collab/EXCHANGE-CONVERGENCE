@@ -88,6 +88,38 @@ class PaperLedger:
     def closed_positions(self) -> tuple[PaperClosedPosition, ...]:
         return tuple(self._closed_positions.values())
 
+    @property
+    def venue_balances_usdt(self) -> dict[str, Decimal]:
+        """Cash balances remain separate; no implicit inter-venue transfers."""
+        balances = {
+            "bitget": self.initial_balance_per_venue_usdt,
+            "mexc": self.initial_balance_per_venue_usdt,
+        }
+        for closed in self._closed_positions.values():
+            balances["bitget"] += closed.bitget_realized_net_pnl_usdt
+            balances["mexc"] += closed.mexc_realized_net_pnl_usdt
+        for position in self._positions.values():
+            cheap_venue = "mexc" if position.rich_venue == "bitget" else "bitget"
+            balances[position.rich_venue] -= position.rich_entry_fee_usdt
+            balances[cheap_venue] -= position.cheap_entry_fee_usdt
+        return balances
+
+    @property
+    def reserved_margin_by_venue_usdt(self) -> dict[str, Decimal]:
+        reserved = ZERO
+        if self._positions:
+            reserved = self.margin_per_venue_usdt
+        return {"bitget": reserved, "mexc": reserved}
+
+    @property
+    def available_margin_by_venue_usdt(self) -> dict[str, Decimal]:
+        balances = self.venue_balances_usdt
+        reserved = self.reserved_margin_by_venue_usdt
+        return {
+            venue: max(ZERO, balances[venue] - reserved[venue])
+            for venue in ("bitget", "mexc")
+        }
+
     def book_entry(
         self,
         *,
@@ -108,6 +140,13 @@ class PaperLedger:
             raise ValueError(f"duplicate paper position id: {position_id}")
         if self._positions:
             raise ValueError("only one underlying spread may be open at a time")
+        balances = self.venue_balances_usdt
+        for venue in ("bitget", "mexc"):
+            if balances[venue] < self.margin_per_venue_usdt:
+                raise ValueError(
+                    f"blocked: {venue} paper balance {balances[venue]} is below "
+                    f"required margin {self.margin_per_venue_usdt}; transfers are disabled"
+                )
 
         event = self._entry_event(
             position_id=position_id,
@@ -126,6 +165,14 @@ class PaperLedger:
             rich_entry_fill=authorization.pair_entry.rich_fill,
             cheap_entry_fill=authorization.pair_entry.cheap_fill,
             entry_fees_usdt=authorization.frictions.entry_fees_usdt,
+            rich_entry_fee_usdt=(
+                authorization.entry_fills[0].fill.notional_usdt
+                * authorization.entry_fills[0].fee_rate
+            ),
+            cheap_entry_fee_usdt=(
+                authorization.entry_fills[1].fill.notional_usdt
+                * authorization.entry_fills[1].fee_rate
+            ),
         )
         self._positions[position_id] = position
         self._entry_ids.add(position_id)
@@ -470,6 +517,19 @@ class PaperLedger:
         expected_net = forecast.expected_gross_pnl_usdt - frictions.net_frictions_usdt
         if decision.expected_net_pnl_usdt != expected_net:
             raise ValueError("blocked: expected net PnL does not reconcile")
+        if len(authorization.entry_fills) != 2:
+            raise ValueError("blocked: per-venue entry fee inputs are missing")
+        if (
+            authorization.entry_fills[0].fill != authorization.pair_entry.rich_fill
+            or authorization.entry_fills[1].fill != authorization.pair_entry.cheap_fill
+        ):
+            raise ValueError("blocked: entry fee inputs do not match authorized fills")
+        entry_fee_total = sum(
+            (item.fill.notional_usdt * item.fee_rate for item in authorization.entry_fills),
+            ZERO,
+        )
+        if entry_fee_total != frictions.entry_fees_usdt:
+            raise ValueError("blocked: per-venue entry fees do not reconcile")
         if expected_net <= decision.minimum_net_profit_usdt:
             raise ValueError("blocked: expected net profit does not clear minimum hurdle")
 
