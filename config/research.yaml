@@ -79,7 +79,7 @@ profitability_gate:
   require_complete_friction_breakdown: true
   require_fresh_paired_books_before_paper_fill: true
   require_explicit_clock_calibration_offsets: true
-  minimum_expected_net_profit_usdt: 0
+  minimum_expected_net_profit_usdt: 0.01 # Must match portfolio_execution.MINIMUM_NET_PROFIT_USDT.
   include: [entry_fees, exit_fees, entry_slippage, exit_slippage, funding, transfer_fees, capital_opportunity_cost, execution_delay, capital_lockup, cancel_replace, legging_risk_reserve, emergency_exit_reserve, model_uncertainty_reserve, other_costs]
   strict_net_profit_comparison: true # expected net must be greater than, not equal to, the hurdle
 
