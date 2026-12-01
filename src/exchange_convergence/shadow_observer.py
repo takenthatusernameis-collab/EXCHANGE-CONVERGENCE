@@ -274,7 +274,10 @@ def observe(input_path: Path, output_dir: Path, *, top_k: int = 20) -> dict[str,
             "matured non-overlapping 24h training and independent holdout evidence",
             "candidate-specific fresh-book, fee, funding-settlement, paired-fill and emergency-unwind authorization",
             "multi-day scheduled capture, state persistence and gap-recovery reliability evidence",
-        ],
+        ] + (
+            [f"capture_input_{capture_input_status}"]
+            if capture_input_status != "read_ok" else []
+        ),
     }
     (output_dir / "shadow_summary.json").write_text(
         json.dumps(summary, indent=2, sort_keys=True) + "\n", encoding="utf-8"
