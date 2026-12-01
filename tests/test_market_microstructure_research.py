@@ -99,3 +99,32 @@ def test_execution_research_rejects_stale_books(tmp_path: Path) -> None:
     report = build_report(tmp_path, tmp_path / "execution.json", now_ms=stale + 30_000)
     assert report["fully_evaluated_pairs"] == 0
     assert report["rejection_reasons"]["stale_or_future_depth_snapshot"] == 1
+
+
+def test_execution_research_quarantines_extreme_price_scale_mismatch(tmp_path: Path) -> None:
+    _write_csv(
+        tmp_path / "venue_contract_inventory.csv",
+        ["exchange", "symbol", "taker_fee_rate"],
+        [
+            {"exchange": "bitget", "symbol": "CATUSDT", "taker_fee_rate": "0.0006"},
+            {"exchange": "mexc", "symbol": "CAT_USDT", "taker_fee_rate": "0.0006"},
+        ],
+    )
+    _write_csv(
+        tmp_path / "common_universe.csv",
+        ["base_asset", "bitget_symbol", "mexc_symbol"],
+        [{"base_asset": "CAT", "bitget_symbol": "CATUSDT", "mexc_symbol": "CAT_USDT"}],
+    )
+    now = 1_800_000_000_000
+    rows = [
+        {"exchange": "bitget", "symbol": "CATUSDT", "received_timestamp_ms": now,
+         "bids": [["577", "1", "1"]], "asks": [["578", "1", "1"]]},
+        {"exchange": "mexc", "symbol": "CAT_USDT", "received_timestamp_ms": now,
+         "bids": [["0.000001", "1000000", "1000000"]], "asks": [["0.000002", "1000000", "1000000"]]},
+    ]
+    (tmp_path / "depth_snapshots.jsonl").write_text(
+        "".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8"
+    )
+    report = build_report(tmp_path, tmp_path / "execution.json", now_ms=now)
+    assert report["fully_evaluated_pairs"] == 0
+    assert report["rejection_reasons"]["contract_identity_or_price_scale_anomaly"] == 1
