@@ -18,6 +18,7 @@ from .decision_engine import decide_cycle
 from .paper import PaperLedger
 from .portfolio_execution import build_candidate_authorization, build_exit_plan
 from .operational_reliability import evaluate_operational_reliability
+from .equity_curve import update_equity_curve
 
 
 INITIAL_CAPITAL_USDT = 10.0
@@ -504,6 +505,12 @@ def run_cycle(
         "operational_warnings": operational_warnings,
         "activation_blockers": cycle["activation_blockers"],
     }
+    portfolio["equity_curve"] = update_equity_curve(
+        state_dir,
+        cycle=cycle,
+        portfolio=portfolio,
+        initial_capital_usdt=initial_capital,
+    )
     state_path.write_text(json.dumps(portfolio, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     report = {"cycle": cycle, "portfolio": portfolio, "ledger_path": str(ledger_path), "position_ledger_path": str(position_ledger_path), "closed_position_count": len(position_ledger.closed_positions), "open_position_count": len(open_positions)}
     (state_dir / "latest_cycle_report.json").write_text(
