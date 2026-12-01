@@ -51,7 +51,7 @@ def test_shadow_observer_rejects_bad_quality_stale_and_skewed_books(tmp_path):
     source = tmp_path / "paired_observations.jsonl.gz"
     write_rows(source, [
         row("A", quality=False),
-        row("B", age=MAX_AGE := 15_001),
+        row("B", age=15_001),
         row("C", skew=10_001),
     ])
     summary = observe(source, tmp_path / "out")
