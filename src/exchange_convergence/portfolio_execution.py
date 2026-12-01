@@ -480,35 +480,17 @@ def build_candidate_authorization(
     ).quantize(D("0.01"), rounding=ROUND_DOWN)
     if effective_target_notional <= 0:
         raise ValueError("venue balances cannot cover paired margin and entry fees")
-    sequential = simulate_sequential_pair_entry(
-        rich_venue=rich_venue,
-        bitget_book=bitget_book,
-        mexc_book=mexc_book,
-        target_notional_per_leg_usdt=effective_target_notional,
-        second_leg_depth_haircut=D("0.25"),
-    )
-    if not sequential.complete or sequential.pair_entry is None:
-        raise ValueError(
-            f"sequential pair execution failed closed: {sequential.reason}; "
-            f"emergency unwind cost={sequential.emergency_unwind_cost_usdt}"
-        )
-    pair_entry: PairEntry = sequential.pair_entry
-    emergency_stress = simulate_sequential_pair_entry(
-        rich_venue=rich_venue,
-        bitget_book=bitget_book,
-        mexc_book=mexc_book,
-        target_notional_per_leg_usdt=target_notional_usdt,
-        second_leg_depth_haircut=D("0.75"),
-    )
-    if not emergency_stress.complete and emergency_stress.residual_unhedged_notional_usdt != 0:
-        raise ValueError("emergency partial-fill replay leaves residual unhedged notional")
-    def round_fill_to_exchange_step(fill: BookFill, row: dict[str, str], label: str) -> BookFill:
+    def round_fill_to_exchange_step(
+        fill: BookFill, row: dict[str, str], label: str
+    ) -> BookFill:
         contract_size = D(row["contract_size_base"])
         qty_step = D(row["qty_step_native"])
         if contract_size <= 0 or qty_step <= 0:
             raise ValueError(f"{label} contract size or quantity step is invalid")
         native_qty = fill.quantity_base / contract_size
-        rounded_native = (native_qty / qty_step).to_integral_value(rounding=ROUND_DOWN) * qty_step
+        rounded_native = (
+            (native_qty / qty_step).to_integral_value(rounding=ROUND_DOWN) * qty_step
+        )
         rounded_base = rounded_native * contract_size
         if rounded_base <= 0:
             raise ValueError(f"{label} leg rounds below zero at exchange quantity precision")
@@ -528,12 +510,96 @@ def build_candidate_authorization(
             raise ValueError(f"{label} leg is below exchange minimum notional")
         return rounded
 
-    rounded_rich = round_fill_to_exchange_step(pair_entry.rich_fill, rich_inventory, "rich")
-    rounded_cheap = round_fill_to_exchange_step(pair_entry.cheap_fill, cheap_inventory, "cheap")
-    notional_gap = abs(rounded_rich.notional_usdt - rounded_cheap.notional_usdt)
-    if notional_gap > effective_target_notional * D("0.01"):
-        raise ValueError("exchange quantity-step rounding creates more than 1% paired notional imbalance")
-    pair_entry = replace(pair_entry, rich_fill=rounded_rich, cheap_fill=rounded_cheap)
+    minimum_affordable_target = max(
+        D(rich_inventory.get("min_notional_usdt", "0") or "0"),
+        D(cheap_inventory.get("min_notional_usdt", "0") or "0"),
+        D("0.01"),
+    )
+    search_floor = max(
+        minimum_affordable_target,
+        max_notional_by_venue[rich_venue]
+        if max_notional_by_venue[rich_venue] < max_notional_by_venue[cheap_venue]
+        else max_notional_by_venue[cheap_venue],
+    )
+    max_affordable_target = min(
+        target_notional_usdt, *max_notional_by_venue.values()
+    ).quantize(D("0.01"), rounding=ROUND_DOWN)
+    if max_affordable_target <= 0:
+        raise ValueError("venue balances cannot cover paired margin and entry fees")
+    search_floor = max(
+        minimum_affordable_target,
+        max_affordable_target * D("0.90"),
+    )
+    trial_target = max_affordable_target
+    search_attempts = 0
+    last_search_error = "no_quantity_grid_candidate_evaluated"
+    selected_pair = None
+    while trial_target >= search_floor:
+        search_attempts += 1
+        trial = simulate_sequential_pair_entry(
+            rich_venue=rich_venue,
+            bitget_book=bitget_book,
+            mexc_book=mexc_book,
+            target_notional_per_leg_usdt=trial_target,
+            second_leg_depth_haircut=D("0.25"),
+        )
+        if not trial.complete or trial.pair_entry is None:
+            last_search_error = str(trial.reason)
+        else:
+            try:
+                rounded_rich = round_fill_to_exchange_step(
+                    trial.pair_entry.rich_fill, rich_inventory, "rich"
+                )
+                rounded_cheap = round_fill_to_exchange_step(
+                    trial.pair_entry.cheap_fill, cheap_inventory, "cheap"
+                )
+                notional_gap = abs(
+                    rounded_rich.notional_usdt - rounded_cheap.notional_usdt
+                )
+                paired_notional = min(
+                    rounded_rich.notional_usdt, rounded_cheap.notional_usdt
+                )
+                if (
+                    paired_notional >= max_affordable_target * D("0.90")
+                    and notional_gap <= paired_notional * D("0.01")
+                ):
+                    selected_pair = (
+                        trial,
+                        replace(
+                            trial.pair_entry,
+                            rich_fill=rounded_rich,
+                            cheap_fill=rounded_cheap,
+                        ),
+                        trial_target,
+                        paired_notional,
+                        notional_gap,
+                    )
+                    break
+                last_search_error = (
+                    f"rounded rich={rounded_rich.notional_usdt} "
+                    f"cheap={rounded_cheap.notional_usdt} "
+                    f"gap={notional_gap} target={trial_target}"
+                )
+            except ValueError as exc:
+                last_search_error = str(exc)
+        trial_target = (trial_target - D("0.01")).quantize(
+            D("0.01"), rounding=ROUND_DOWN
+        )
+    if selected_pair is None:
+        raise ValueError(
+            "no balanced executable pair within 10% of balance-capped target; "
+            f"last precision/depth result: {last_search_error}"
+        )
+    sequential, pair_entry, grid_search_target, effective_target_notional, notional_gap = selected_pair
+    emergency_stress = simulate_sequential_pair_entry(
+        rich_venue=rich_venue,
+        bitget_book=bitget_book,
+        mexc_book=mexc_book,
+        target_notional_per_leg_usdt=effective_target_notional,
+        second_leg_depth_haircut=D("0.75"),
+    )
+    if not emergency_stress.complete and emergency_stress.residual_unhedged_notional_usdt != 0:
+        raise ValueError("emergency partial-fill replay leaves residual unhedged notional")
 
     rich_book, cheap_book = (
         (bitget_book, mexc_book) if rich_venue == "bitget" else (mexc_book, bitget_book)
@@ -670,7 +736,18 @@ def build_candidate_authorization(
         "maximum_fee_and_margin_funded_notional_by_venue_usdt": {
             venue: str(value) for venue, value in max_notional_by_venue.items()
         },
-        "balance_limited_sizing": effective_target_notional < target_notional_usdt,
+        "balance_limited_sizing": max_affordable_target < target_notional_usdt,
+        "precision_limited_sizing": effective_target_notional < max_affordable_target,
+        "quantity_grid_search": {
+            "attempts": search_attempts,
+            "balance_capped_target_notional_usdt": str(max_affordable_target),
+            "selected_trial_target_notional_usdt": str(grid_search_target),
+            "paired_executable_notional_usdt": str(effective_target_notional),
+            "notional_gap_usdt": str(notional_gap),
+            "size_utilization_of_balance_cap": str(
+                effective_target_notional / max_affordable_target
+            ),
+        },
         "expected_gross_pnl_usdt": str(authorization.decision.expected_gross_pnl_usdt),
         "net_frictions_usdt": str(authorization.decision.net_frictions_usdt),
         "expected_net_pnl_usdt": str(authorization.decision.expected_net_pnl_usdt),

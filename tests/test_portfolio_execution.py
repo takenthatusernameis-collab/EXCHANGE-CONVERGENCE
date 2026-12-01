@@ -14,7 +14,9 @@ from exchange_convergence.portfolio_execution import (
 )
 
 
-def _write_common_inputs(tmp_path, now_ms):
+def _write_common_inputs(
+    tmp_path, now_ms, bitget_qty_step="0.000001", mexc_qty_step="0.000001"
+):
     depth = tmp_path / "depth"
     depth.mkdir()
     with (depth / "common_universe.csv").open("w", newline="", encoding="utf-8") as handle:
@@ -29,11 +31,11 @@ def _write_common_inputs(tmp_path, now_ms):
         writer.writeheader()
         writer.writerow({
             "exchange": "bitget", "symbol": "BTCUSDT", "min_order_qty_native": "0.001",
-            "contract_size_base": "1", "min_notional_usdt": "1", "taker_fee_rate": "0.0001", "qty_step_native": "0.000001",
+            "contract_size_base": "1", "min_notional_usdt": "1", "taker_fee_rate": "0.0001", "qty_step_native": bitget_qty_step,
         })
         writer.writerow({
             "exchange": "mexc", "symbol": "BTC_USDT", "min_order_qty_native": "0.001",
-            "contract_size_base": "1", "min_notional_usdt": "1", "taker_fee_rate": "0.0001", "qty_step_native": "0.000001",
+            "contract_size_base": "1", "min_notional_usdt": "1", "taker_fee_rate": "0.0001", "qty_step_native": mexc_qty_step,
         })
     snapshots = []
     for exchange, symbol, bid, ask in (
@@ -99,7 +101,9 @@ def test_funding_forecast_respects_next_rate_update_vs_next_settlement():
 
 def test_candidate_authorization_joins_forecast_books_funding_and_all_costs(tmp_path):
     now = 1_700_000_000_000
-    depth = _write_common_inputs(tmp_path, now)
+    depth = _write_common_inputs(
+        tmp_path, now, bitget_qty_step="0.0098", mexc_qty_step="0.006"
+    )
     funding_path = tmp_path / "funding.jsonl"
     funding_rows = []
     for venue, symbol, rate in (
@@ -176,6 +180,9 @@ def test_candidate_authorization_joins_forecast_books_funding_and_all_costs(tmp_
     assert diagnostic["requested_target_notional_per_leg_usdt"] == "10"
     assert D(diagnostic["target_notional_per_leg_usdt"]) <= D("9.99")
     assert diagnostic["balance_limited_sizing"] is True
+    assert diagnostic["precision_limited_sizing"] is True
+    assert diagnostic["quantity_grid_search"]["attempts"] > 1
+    assert D(diagnostic["quantity_grid_search"]["paired_executable_notional_usdt"]) >= D("8.99")
     assert diagnostic["venue_balances_usdt"] == {"bitget": "5", "mexc": "5"}
 
 
