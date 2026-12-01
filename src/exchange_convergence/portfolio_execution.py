@@ -754,6 +754,9 @@ def _realized_funding_since_entry(
         if not current or len(historical) < MIN_FUNDING_HISTORY:
             raise ValueError(f"cannot reconcile realized funding for {venue}:{symbol}")
         current_row = max(current, key=lambda x: int(x.get("captured_at_ms", 0) or 0))
+        captured_at_ms = int(current_row.get("captured_at_ms", 0) or 0)
+        if captured_at_ms <= 0 or captured_at_ms > now_ms + 1_000 or now_ms - captured_at_ms > 15 * 60 * 1000:
+            raise ValueError(f"current funding interval metadata is stale or invalid for {venue}:{symbol}")
         historical.sort(key=lambda x: int(x["settlement_timestamp_ms"]))
         interval_raw = current_row.get("funding_interval_hours")
         if interval_raw in (None, ""):
@@ -765,8 +768,8 @@ def _realized_funding_since_entry(
             interval_hours = statistics.median(intervals) if intervals else None
         else:
             interval_hours = float(interval_raw)
-        if interval_hours is None or interval_hours <= 0:
-            raise ValueError(f"funding interval is unknown for {venue}:{symbol}")
+        if interval_hours is None or not math.isfinite(float(interval_hours)) or interval_hours <= 0:
+            raise ValueError(f"funding interval is unknown or invalid for {venue}:{symbol}")
         interval_ms = int(interval_hours * 3_600_000)
         before = [
             int(row["settlement_timestamp_ms"])
