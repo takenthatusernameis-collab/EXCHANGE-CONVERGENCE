@@ -228,3 +228,14 @@ Current performance correction on main:
 - This moves observation accumulation and exploratory event-study analysis into an independent background process. It does **not** claim the remaining hard gates are solved: independent holdout/calibration, contract-identity anomaly quarantine, executable depth/legging replay, verified fee/funding/transfer costs and the existing authorization object remain mandatory for actual strategy entries.
 - Operating guide: [docs/BACKGROUND_RESEARCH.md](docs/BACKGROUND_RESEARCH.md).
 - Validation of the newly added worker and the next integrated foreground cycle is pending CI/Actions results.
+
+
+## Automated research workstreams — 2026-12-01
+
+- Added `funding_capture.py`: public Bitget V3 and MEXC historical funding ingestion, per-contract error accounting, no zero imputation, and idempotent persistence by venue/symbol/settlement timestamp.
+- Added `execution_research.py`: $10-per-leg full-depth entry and exact-quantity immediate exit walk, using public contract taker fee metadata for both sides. Extreme Bitget/MEXC mid-price ratios outside [0.5, 2.0] are quarantined to catch likely contract identity or price-scale anomalies such as the previously observed CAT mismatch.
+- Added **🧰 MARKET MICROSTRUCTURE — BACKGROUND RESEARCH**, scheduled hourly, triggered after foreground runner completion, and manually triggerable. It captures full-universe depth, fee metadata, funding history and execution-cost diagnostics; persists funding and latest research reports on the dedicated `research-state` branch; uploads 30-day evidence.
+- Added tests for both venue funding response schemas, missing funding data, executable depth/fee calculations, stale books and price-scale anomaly quarantine.
+- Latest test run before final documentation changes: 153 passed; the earlier execution-cost test failure was traced to an invalid tuple unpack and corrected. Latest main commit CI still needs final verification.
+- **Activation boundary unchanged:** the new automation accelerates data collection and execution-cost measurement, but it does not yet create production-authorized paper positions. The event study is descriptive; future funding, transfer/capital opportunity costs and sequential-leg risk remain unvalidated. No gate was bypassed, and no private endpoints or real orders are used.
+- Operating guide: [docs/MARKET_MICROSTRUCTURE_RESEARCH.md](docs/MARKET_MICROSTRUCTURE_RESEARCH.md).
