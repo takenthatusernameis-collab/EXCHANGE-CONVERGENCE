@@ -30,7 +30,7 @@ A green workflow, a successful heartbeat, a large spread, or a shadow ranking is
 1. Keep one prominent foreground workflow: `🚦 LIVE PAPER SIMULATION — ACTION RUNNER`.
 2. Run it every 15 minutes and allow manual dispatch.
 3. Do not launch a full 10-minute capture because source files were pushed. Code changes should run CI; the next scheduled cycle or an explicit manual run validates the deployed strategy.
-4. Keep the runner and paper-state writer serialized. Preserve compare-before-push protection for both `paper-state` and `research-state`.
+4. Keep the runner and paper-state writer serialized. Preserve compare-before-push protection for both `paper-state` and `research-state`; verify the current-main job-level state-writer lock under an actual scheduled run.
 5. Keep auxiliary diagnostics manual-only unless deliberately incorporated into the foreground cycle.
 6. Align README, operating guide, workflow YAML and STATUS so schedule, retention and scope agree.
 
@@ -187,6 +187,7 @@ A green workflow, a successful heartbeat, a large spread, or a shadow ranking is
 - The latest repository status records 153 tests passing before final documentation changes. The current CI run must be used as the authoritative result for the current commit.
 - The current paper runner has a persistent heartbeat and candidate diagnostics, but its own operating guide explicitly says it does not yet execute strategy entries.
 - The 15-minute cron is a trigger cadence, not a guarantee of 15-minute completed cycles: the foreground job contains a 600-second capture, up to 120 seconds of recovery, a further 300-second depth capture and subsequent research/accounting steps. GitHub concurrency serializes runs; actual start gaps and skipped/replaced pending schedules must be measured and disclosed.
+- Legacy run #207 failed closed on both state-branch writes because its restored base SHA became stale while another run persisted newer state. The guard prevented overwriting newer state. Current main contains a dedicated job-level state-writer concurrency group; it still needs verification in a fresh scheduled run. Legacy run #208 was still running when inspected and must not be mistaken for that verification.
 - Historical daily closes are basis proxies, not historical executable books. Forward paired-book evidence is required for execution validation.
 - Forecast, current book, fee, funding, transfer/capital and sequential-leg gates must be verified from actual artifacts. Code presence and unit tests alone do not prove their live inputs are complete.
 - The minimum-profit hurdle has now been aligned to 0.01 USDT in configuration, matching the portfolio execution constant. Keep a regression check so these cannot drift again.
