@@ -36,6 +36,7 @@ def test_append_observations_is_idempotent(tmp_path: Path) -> None:
     assert append_observations(source, state, now_ms=1000) == 1
     assert append_observations(source, state, now_ms=1000) == 0
     assert len((state / "research_observations.jsonl").read_text().splitlines()) == 1
+    assert len((state / "recent_execution_risk_observations.jsonl").read_text().splitlines()) == 1
 
 
 def test_event_study_counts_only_matured_forward_observations(tmp_path: Path) -> None:
@@ -91,6 +92,8 @@ def test_append_observations_compacts_to_latest_sample_per_asset_hour(tmp_path: 
     assert len(rows) == 2
     btc = next(row for row in rows if row["base_asset"] == "BTC")
     assert btc["observed_at_ms"] == 2_000
+    risk_rows = (state / "recent_execution_risk_observations.jsonl").read_text().splitlines()
+    assert len(risk_rows) == 3
     assert append_observations(source, state, now_ms=3_000) == 0
 
 
@@ -108,3 +111,8 @@ def test_append_observations_prunes_expired_live_cache_rows(tmp_path: Path) -> N
         for line in (state / "research_observations.jsonl").read_text().splitlines()
     ]
     assert [row["base_asset"] for row in rows] == ["BTC"]
+    risk_rows = [
+        json.loads(line)
+        for line in (state / "recent_execution_risk_observations.jsonl").read_text().splitlines()
+    ]
+    assert [row["base_asset"] for row in risk_rows] == ["BTC"]
