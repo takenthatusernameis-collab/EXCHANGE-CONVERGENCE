@@ -513,8 +513,14 @@ class PaperLedger:
         net = gross - position.entry_fees_usdt - exit_fees - additional + funding
         rich_venue = position.rich_venue
         cheap_venue = "mexc" if rich_venue == "bitget" else "bitget"
-        rich_gross = position.rich_entry_fill.notional_usdt - rich_exit.fill.notional_usdt
-        cheap_gross = cheap_exit.fill.notional_usdt - position.cheap_entry_fill.notional_usdt
+        rich_gross = (
+            position.rich_entry_fill.quantity_base
+            * (position.rich_entry_fill.average_price - rich_exit.fill.average_price)
+        )
+        cheap_gross = (
+            position.cheap_entry_fill.quantity_base
+            * (cheap_exit.fill.average_price - position.cheap_entry_fill.average_price)
+        )
         rich_exit_fee = rich_exit.fill.notional_usdt * rich_exit.fee_rate
         cheap_exit_fee = cheap_exit.fill.notional_usdt * cheap_exit.fee_rate
         venue_net = {
