@@ -1,7 +1,7 @@
 {
-  "assets_with_observations": 507,
+  "assets_with_observations": 509,
   "forecast_probabilities_emitted": false,
-  "generated_at_utc": "2026-12-01T05:51:57.621124+00:00",
+  "generated_at_utc": "2026-12-01T10:50:14.544544+00:00",
   "holdout_validated": false,
   "horizons": {
     "12h": {
@@ -67,10 +67,12 @@
     "retention_days": 16
   },
   "paper_entry_authorized": false,
-  "quality_accepted_observations": 1517,
-  "quality_rejected_observations": 0,
-  "quality_rejection_reasons": {},
-  "raw_observation_rows": 1517,
+  "quality_accepted_observations": 2021,
+  "quality_rejected_observations": 1,
+  "quality_rejection_reasons": {
+    "cross_sectional_spread_outlier_review_required": 1
+  },
+  "raw_observation_rows": 2022,
   "research_status": "background_event_study_exploratory",
   "schema_version": 1,
   "source_file": "research_observations.jsonl"
