@@ -851,6 +851,28 @@ async def _run_mexc(
             await asyncio.sleep(min(2.0, max(0.0, deadline - loop.time())))
 
 
+async def _run_periodic_sampler(
+    state: DepthState,
+    deadline: float,
+    observation_interval_ms: int,
+) -> None:
+    """Emit screening observations on cadence without sleeping beyond capture deadline."""
+    loop = asyncio.get_running_loop()
+    interval_seconds = observation_interval_ms / 1000
+    next_sample = loop.time() + interval_seconds
+    while True:
+        remaining = deadline - loop.time()
+        if remaining <= 0:
+            return
+        delay = min(max(0.0, next_sample - loop.time()), remaining)
+        if delay:
+            await asyncio.sleep(delay)
+        if loop.time() >= deadline:
+            return
+        state.emit_due(time.time_ns() // 1_000_000)
+        next_sample += interval_seconds
+
+
 async def run_depth_capture(
     output_dir: Path,
     duration_seconds: int = 300,
@@ -936,14 +958,9 @@ async def run_depth_capture(
         for index, shard in enumerate(mexc_shards, start=1)
     )
 
-    async def periodic_sampler() -> None:
-        next_sample = loop.time() + observation_interval_ms / 1000
-        while loop.time() < deadline:
-            await asyncio.sleep(max(0.0, next_sample - loop.time()))
-            state.emit_due(time.time_ns() // 1_000_000)
-            next_sample += observation_interval_ms / 1000
-
-    tasks.append(asyncio.create_task(periodic_sampler()))
+    tasks.append(asyncio.create_task(
+        _run_periodic_sampler(state, deadline, observation_interval_ms)
+    ))
     try:
         await asyncio.wait_for(
             asyncio.gather(*tasks),
