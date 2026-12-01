@@ -242,13 +242,9 @@ def observe(input_path: Path, output_dir: Path, *, top_k: int = 20) -> dict[str,
         "forecast_probabilities_emitted": False,
         "execution_fills_simulated": False,
         "activation_blockers": [
-            "independently validated chronological convergence forecast",
-            "target-notional liquidity and venue fee calibration",
-            "partial/sequential paired execution and legging-risk model",
-            "independent funding ingestion and reconciliation",
-            "cross-venue capital-transfer and unavailable-capital accounting",
-            "initial paper capital and portfolio risk limits",
-            "multi-day scheduled reliability and gap evidence",
+            "matured non-overlapping 24h training and independent holdout evidence",
+            "candidate-specific fresh-book, fee, funding-settlement, paired-fill and emergency-unwind authorization",
+            "multi-day scheduled capture, state persistence and gap-recovery reliability evidence",
         ],
     }
     (output_dir / "shadow_summary.json").write_text(

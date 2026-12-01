@@ -143,10 +143,9 @@ def build_report(source: Path, output: Path, *, now_ms: int | None = None) -> di
             "The untouched chronological holdout and probability calibration gates remain separate.",
         ],
         "next_background_tasks": [
-            "non-overlapping event sampling and chronological train/holdout split",
-            "paired depth replay with partial and sequential fills",
-            "venue fee-tier and funding-history reconciliation",
-            "capital-transfer and unavailable-capital cost model",
+            "accumulate enough matured non-overlapping 24h events for the predefined training and holdout minimums",
+            "test forecast calibration and adverse-expansion stability across independent time periods",
+            "verify multi-day capture coverage, state-branch persistence and rerun idempotency",
         ],
     }
     output.parent.mkdir(parents=True, exist_ok=True)
