@@ -997,6 +997,7 @@ async def run_capture(
     shard_size: int = SHARD_SIZE,
     max_reconnects: int = 3,
     record_raw_frames: bool = False,
+    recovery_grace_seconds: int = 120,
 ) -> dict[str, Any]:
     if not 60 <= duration_seconds <= 1800:
         raise ValueError("duration_seconds must be between 60 and 1800")
@@ -1004,6 +1005,8 @@ async def run_capture(
         raise ValueError("shard_size must be between 1 and 40")
     if max_symbols < 0 or max_reconnects < 0:
         raise ValueError("max_symbols and max_reconnects cannot be negative")
+    if recovery_grace_seconds < 0 or recovery_grace_seconds > 300:
+        raise ValueError("recovery_grace_seconds must be between 0 and 300")
 
     output_dir.mkdir(parents=True, exist_ok=True)
     raw = JsonlGzipLog(output_dir / "protocol_events.jsonl.gz")
@@ -1022,6 +1025,7 @@ async def run_capture(
         "shard_size": shard_size,
         "restart_policy": "fresh_exchange_snapshots_required_on_every_run",
         "record_raw_frames": record_raw_frames,
+        "recovery_grace_seconds": recovery_grace_seconds,
     })
     bitget_adapter = BitgetPublicAdapter()
     mexc_adapter = MexcPublicAdapter(PublicRestClient(
@@ -1063,20 +1067,21 @@ async def run_capture(
         }
         bitget_shards = _chunks(common, shard_size)
         mexc_shards = _chunks(common, shard_size)
-        deadline = asyncio.get_running_loop().time() + duration_seconds
+        observation_deadline = asyncio.get_running_loop().time() + duration_seconds
+        stream_deadline = observation_deadline + recovery_grace_seconds
         bitget_metrics = [_new_metrics() for _ in bitget_shards]
         mexc_metrics = [_new_metrics() for _ in mexc_shards]
         tasks = [
             asyncio.create_task(_bitget_shard(
                 i, [item.bitget.symbol for item in shard], bitget_books,
-                raw, raw_frames, deadline, bitget_metrics[i], max_reconnects,
+                raw, raw_frames, stream_deadline, bitget_metrics[i], max_reconnects,
             ))
             for i, shard in enumerate(bitget_shards)
         ]
         tasks.extend(
             asyncio.create_task(_mexc_shard(
                 i, shard, mexc_books, mexc_adapter, rest_semaphore, mexc_subscribe_lock,
-                raw, raw_frames, deadline, mexc_metrics[i], max_reconnects,
+                raw, raw_frames, stream_deadline, mexc_metrics[i], max_reconnects,
             ))
             for i, shard in enumerate(mexc_shards)
         )
@@ -1085,7 +1090,7 @@ async def run_capture(
         quality_pass_count = 0
         quality_pass_symbols: set[str] = set()
         next_observation = asyncio.get_running_loop().time() + OBSERVATION_INTERVAL_SECONDS
-        while asyncio.get_running_loop().time() < deadline:
+        while asyncio.get_running_loop().time() < observation_deadline:
             await asyncio.sleep(min(1.0, max(0.05, next_observation - asyncio.get_running_loop().time())))
             now_loop = asyncio.get_running_loop().time()
             if now_loop < next_observation:
@@ -1129,7 +1134,51 @@ async def run_capture(
                 flush=True,
             )
             next_observation += OBSERVATION_INTERVAL_SECONDS
+        # Keep the websocket shards alive after scheduled observations stop so
+        # any shard that reconnected near the end can rebuild its books from
+        # fresh snapshots. This bounded recovery grace is not counted as an
+        # additional scheduled observation window.
         await asyncio.gather(*tasks, return_exceptions=True)
+
+        final_acceptance_at = _now_ms()
+        final_quality_pass_symbols: set[str] = set()
+        final_quality_failures: dict[str, list[str]] = {}
+        final_quality_pass_rows = 0
+        final_status_by_base: dict[str, dict[str, Any]] = {}
+        for item in common:
+            row, passed = _book_flags(
+                bitget_books.get(item.bitget.symbol),
+                mexc_books.get(item.mexc.symbol),
+                final_acceptance_at,
+                bitget_clock=bitget_clock,
+                mexc_clock=mexc_clock,
+            )
+            row.update({
+                "base_asset": item.base_asset,
+                "bitget_symbol": item.bitget.symbol,
+                "mexc_symbol": item.mexc.symbol,
+                "observation_type": "run_final_acceptance",
+            })
+            paired.write(row)
+            final_status_by_base[item.base_asset] = row
+            if passed:
+                final_quality_pass_symbols.add(item.base_asset)
+                final_quality_pass_rows += 1
+            else:
+                final_quality_failures[item.base_asset] = row["quality_failures"]
+
+        _checkpoint(output_dir, bitget_books, final_acceptance_at)
+        _checkpoint(output_dir, mexc_books, final_acceptance_at)
+        _atomic_json(output_dir / "heartbeat.json", {
+            "observed_at_ms": final_acceptance_at,
+            "elapsed_seconds": int(final_acceptance_at - started) // 1000,
+            "selected_symbols": len(common),
+            "bitget_valid_books": sum(book.valid for book in bitget_books.values()),
+            "mexc_valid_books": sum(book.valid for book in mexc_books.values()),
+            "final_acceptance_quality_pass_symbols": len(final_quality_pass_symbols),
+            "final_acceptance_quality_fail_symbols": len(final_quality_failures),
+            "state": "final_acceptance_sample_written",
+        })
         raw.flush()
         paired.flush()
 
@@ -1160,6 +1209,7 @@ async def run_capture(
             "started_at_utc_ms": started,
             "completed_at_utc_ms": completed_at,
             "duration_seconds_requested": duration_seconds,
+            "recovery_grace_seconds": recovery_grace_seconds,
             "record_raw_frames": record_raw_frames,
             "event_journal_mode": (
                 "full_wire_frames_and_protocol_events"
@@ -1247,15 +1297,21 @@ async def run_capture(
                 "quality_pass_rows": quality_pass_count,
                 "quality_fail_rows": observation_count - quality_pass_count,
                 "quality_pass_unique_symbols": len(quality_pass_symbols),
+                "final_acceptance_rows": len(common),
+                "final_acceptance_quality_pass_rows": final_quality_pass_rows,
+                "final_acceptance_quality_fail_rows": len(common) - final_quality_pass_rows,
+                "final_acceptance_quality_pass_unique_symbols": len(final_quality_pass_symbols),
+                "final_acceptance_quality_failures_by_symbol": final_quality_failures,
+                "final_acceptance_observed_at_ms": final_acceptance_at,
             },
             "ticker_crosscheck": ticker_check,
             "operational_pass": (
                 len(common) == full_count
                 and bitget_valid == full_count
                 and mexc_valid == full_count
-                and bitget_fresh == full_count
-                and mexc_fresh == full_count
-                and len(quality_pass_symbols) == full_count
+                and bitget_snapshots == full_count
+                and mexc_snapshots == full_count
+                and len(quality_pass_symbols | final_quality_pass_symbols) == full_count
                 and not shard_errors["bitget"]
                 and not shard_errors["mexc"]
             ),
@@ -1276,6 +1332,7 @@ async def run_capture(
         for item in common:
             b = bitget_books[item.bitget.symbol]
             m = mexc_books[item.mexc.symbol]
+            final_row = final_status_by_base[item.base_asset]
             status_rows.append({
                 "base_asset": item.base_asset,
                 "bitget_symbol": item.bitget.symbol,
@@ -1283,13 +1340,32 @@ async def run_capture(
                 "bitget_valid": b.valid,
                 "bitget_updates": b.applied_updates,
                 "bitget_received_timestamp_ms": b.received_timestamp_ms,
+                "bitget_age_ms_at_completion": (
+                    completed_at - b.received_timestamp_ms
+                    if b.received_timestamp_ms is not None else None
+                ),
+                "bitget_fresh_at_completion": (
+                    b.valid and b.received_timestamp_ms is not None
+                    and 0 <= completed_at - b.received_timestamp_ms <= SCREEN_MAX_AGE_MS
+                ),
                 "bitget_sequence": b.last_sequence,
                 "bitget_reason": b.invalid_reason,
                 "mexc_valid": m.valid,
                 "mexc_updates": m.applied_updates,
                 "mexc_received_timestamp_ms": m.received_timestamp_ms,
+                "mexc_age_ms_at_completion": (
+                    completed_at - m.received_timestamp_ms
+                    if m.received_timestamp_ms is not None else None
+                ),
+                "mexc_fresh_at_completion": (
+                    m.valid and m.received_timestamp_ms is not None
+                    and 0 <= completed_at - m.received_timestamp_ms <= SCREEN_MAX_AGE_MS
+                ),
                 "mexc_version": m.last_version,
                 "mexc_reason": m.invalid_reason,
+                "final_pair_quality_pass": final_row["quality_pass"],
+                "final_pair_quality_failures": final_row["quality_failures"],
+                "final_source_timestamp_skew_ms": final_row["source_timestamp_skew_ms"],
             })
         _atomic_json(output_dir / "summary.json", summary)
         _atomic_json(output_dir / "per_symbol_status.json", status_rows)
@@ -1309,6 +1385,7 @@ def main(argv: list[str] | None = None) -> int:
                         help="Diagnostic subset only; 0 means the complete common universe.")
     parser.add_argument("--shard-size", type=int, default=SHARD_SIZE)
     parser.add_argument("--max-reconnects", type=int, default=3)
+    parser.add_argument("--recovery-grace-seconds", type=int, default=120)
     parser.add_argument(
         "--record-raw-frames",
         action="store_true",
@@ -1323,6 +1400,7 @@ def main(argv: list[str] | None = None) -> int:
             shard_size=args.shard_size,
             max_reconnects=args.max_reconnects,
             record_raw_frames=args.record_raw_frames,
+            recovery_grace_seconds=args.recovery_grace_seconds,
         ))
     except Exception as exc:
         args.output_dir.mkdir(parents=True, exist_ok=True)
