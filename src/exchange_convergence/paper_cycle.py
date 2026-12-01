@@ -53,7 +53,7 @@ def run_cycle(
     )
     if not summary:
         blockers = ["shadow observation summary missing or unreadable"]
-    elif not input_present:
+    if not input_present:
         blockers = [*blockers, "current paired capture input missing"]
 
     # Do not infer authorization from a spread ranking or from data availability.
