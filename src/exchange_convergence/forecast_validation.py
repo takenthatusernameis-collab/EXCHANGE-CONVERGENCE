@@ -166,6 +166,46 @@ def _block_delta(samples: list[dict[str, Any]], outcome: str) -> float | None:
     return statistics.mean(means) if means else None
 
 
+def _candidate_scenarios(
+    *,
+    conservative_convergence_probability: float,
+    adverse_probability_conditional_on_failure: float,
+    convergence_delta: float,
+    adverse_delta: float,
+    other_delta: float | None,
+) -> list[dict[str, Any]] | None:
+    """Build a complete probability partition without dropping unknown outcomes."""
+    p_success = conservative_convergence_probability
+    p_failure = 1.0 - p_success
+    p_adverse = p_failure * adverse_probability_conditional_on_failure
+    p_other = p_failure - p_adverse
+    if p_other > 1e-12 and other_delta is None:
+        return None
+    scenarios = [
+        {
+            "name": "convergence",
+            "probability": p_success,
+            "gross_pnl_per_10_usdt_leg": TARGET_NOTIONAL_USDT * convergence_delta / 100,
+        },
+        {
+            "name": "adverse_expansion",
+            "probability": p_adverse,
+            "gross_pnl_per_10_usdt_leg": TARGET_NOTIONAL_USDT * adverse_delta / 100,
+        },
+    ]
+    if p_other > 1e-12:
+        assert other_delta is not None
+        scenarios.append({
+            "name": "other",
+            "probability": p_other,
+            "gross_pnl_per_10_usdt_leg": TARGET_NOTIONAL_USDT * other_delta / 100,
+        })
+    probability_sum = sum(item["probability"] for item in scenarios)
+    if abs(probability_sum - 1.0) > 1e-8:
+        return None
+    return scenarios
+
+
 def build_report(
     source: Path,
     output: Path,
@@ -282,32 +322,20 @@ def build_report(
             gain, adverse_delta = stats["mean_convergence_delta"], stats["mean_adverse_delta"]
             if p_success is None or gain is None or adverse_delta is None:
                 continue
-            p_failure = 1.0 - float(p_success)
-            p_adverse = p_failure * float(stats["adverse_probability_conditional_on_failure"])
-            p_other = p_failure - p_adverse
-            scenarios = [
-                {
-                    "name": "convergence",
-                    "probability": float(p_success),
-                    "gross_pnl_per_10_usdt_leg": TARGET_NOTIONAL_USDT * float(gain) / 100,
-                },
-                {
-                    "name": "adverse_expansion",
-                    "probability": p_adverse,
-                    "gross_pnl_per_10_usdt_leg": TARGET_NOTIONAL_USDT * float(adverse_delta) / 100,
-                },
-            ]
-            other_delta = stats["mean_other_delta"]
-            if p_other > 0 and other_delta is not None:
-                scenarios.append({
-                    "name": "other",
-                    "probability": p_other,
-                    "gross_pnl_per_10_usdt_leg": TARGET_NOTIONAL_USDT * float(other_delta) / 100,
-                })
-            total_probability = sum(x["probability"] for x in scenarios)
-            if total_probability <= 0:
+            scenarios = _candidate_scenarios(
+                conservative_convergence_probability=float(p_success),
+                adverse_probability_conditional_on_failure=float(
+                    stats["adverse_probability_conditional_on_failure"]
+                ),
+                convergence_delta=float(gain),
+                adverse_delta=float(adverse_delta),
+                other_delta=(
+                    float(stats["mean_other_delta"])
+                    if stats["mean_other_delta"] is not None else None
+                ),
+            )
+            if scenarios is None:
                 continue
-            scenarios = [{**x, "probability": x["probability"] / total_probability} for x in scenarios]
             candidate_forecasts[asset] = {
                 **feature,
                 "z_bucket": _bucket(z),
