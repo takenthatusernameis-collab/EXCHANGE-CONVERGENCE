@@ -58,7 +58,7 @@ def run_cycle(
     if not input_present:
         blockers = [*blockers, "current paired capture input missing"]
 
-     state_path = state_dir / "portfolio_state.json"
+    state_path = state_dir / "portfolio_state.json"
     ledger_path = state_dir / "paper_cycle_events.jsonl"
     previous = _read_json(state_path)
     initial_capital = float(previous.get("initial_capital_usdt", INITIAL_CAPITAL_USDT))
