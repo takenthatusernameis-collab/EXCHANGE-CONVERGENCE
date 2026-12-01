@@ -361,31 +361,51 @@ def run_cycle(
             p.position_id
             for p in (*position_ledger.open_positions, *position_ledger.closed_positions)
         }
+        entry_error = None
         if position_id not in known_ids:
-            position_ledger.book_entry(
-                position_id=position_id,
-                symbol=asset,
-                entry_timestamp_ms=int(now.timestamp() * 1000),
-                authorization=authorization,
-            )
-            opened_this_cycle = 1
+            try:
+                position_ledger.book_entry(
+                    position_id=position_id,
+                    symbol=asset,
+                    entry_timestamp_ms=int(now.timestamp() * 1000),
+                    authorization=authorization,
+                )
+                opened_this_cycle = 1
+            except (OSError, ValueError, KeyError, TypeError, ArithmeticError) as exc:
+                entry_error = f"{type(exc).__name__}: {exc}"
+                execution_diagnostics.append({
+                    "base_asset": asset,
+                    "authorization_status": "blocked_by_ledger",
+                    "reason": entry_error,
+                })
         if opened_this_cycle:
             unrealized_pnl = None
             equity_status = "new_position_opened_marking_deferred_until_next_fresh_cycle"
         decision = {
             **decision,
-            "decision": "ENTER" if opened_this_cycle else "NO_OP",
+            "decision": (
+                "ENTER" if opened_this_cycle
+                else "NO_TRADE" if entry_error
+                else "NO_OP"
+            ),
             "reason": (
-                "highest expected-net candidate passed chronological forecast, "
-                "fresh paired books, fee, funding, capital, sequential-fill and emergency-unwind gates"
-                if opened_this_cycle else "this cycle's deterministic paper position id already exists"
+                "highest expected-net candidate passed all gates and was persisted "
+                "to the append-only paper ledger"
+                if opened_this_cycle
+                else f"paper ledger rejected the selected candidate: {entry_error}"
+                if entry_error
+                else "this cycle's deterministic paper position id already exists"
             ),
             "entry_authorized": bool(opened_this_cycle),
-            "selected_asset": asset,
-            "selected_expected_net_pnl_usdt": str(authorization.decision.expected_net_pnl_usdt),
-            "activation_blockers": [],
+            "selected_asset": asset if opened_this_cycle else None,
+            "selected_expected_net_pnl_usdt": (
+                str(authorization.decision.expected_net_pnl_usdt) if opened_this_cycle else None
+            ),
+            "activation_blockers": (
+                [f"paper ledger rejected candidate entry: {entry_error}"] if entry_error else []
+            ),
         }
-        blockers = []
+        blockers = list(decision["activation_blockers"])
     else:
         if execution_diagnostics:
             decision = {
