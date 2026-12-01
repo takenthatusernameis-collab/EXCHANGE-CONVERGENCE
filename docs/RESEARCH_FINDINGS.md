@@ -280,3 +280,18 @@ Commit `7e1064d` changes the behavior:
 The tests cover snapshot-covered events, contiguous update after a fresh snapshot, exact depth-commit bridge, retry after a missing commit version, and per-symbol quarantine after recovery exhaustion. GitHub Actions test run [46543970727](https://github.com/takenthatusernameis-collab/EXCHANGE-CONVERGENCE/actions/runs/46543970727) passed with 123 tests.
 
 The full-universe validation run [46543970876](https://github.com/takenthatusernameis-collab/EXCHANGE-CONVERGENCE/actions/runs/46543970876) is currently running on the recovery change. It must still prove that 511/511 books are fresh on both venues and that all common symbols achieve paired screening-quality coverage. The service is not yet accepted as operational.
+
+
+## MEXC shard reconnect grace and revised capture acceptance — 2026-12-01
+
+The ninth attempt, run 46543970876, reached all 511 Bitget books and 510 unique MEXC snapshots. The MEXC symbol-local recovery code recovered all 10 version-gap incidents successfully. It did not, however, recover the full universe after three remote MEXC connections closed without a close frame. Those three shard reconnects left 89 MEXC books invalid at the end of the 10-minute capture window; a further symbol had not yet received its initial snapshot. The service failed closed as intended.
+
+The next correction changes the run lifecycle rather than relaxing the book integrity checks:
+- Keep the observation window at 600 seconds.
+- Keep all WebSocket shards active for a bounded additional 120 seconds after observations stop.
+- Let reconnecting shards finish fresh snapshot initialization during this grace period.
+- Write a final 511-row paired acceptance sample after recovery grace, with final per-symbol quality reasons.
+- Require complete source snapshots, valid books at run completion, every common symbol to have at least one quality-passing paired observation during the run, and no terminal shard failures.
+- Continue to report end-of-run freshness counts and final pair-quality failures. The 120-second book-age and 60-second corrected source-skew gates remain unchanged for each paired observation. A book with no new delta can remain sequence-valid when the stream is healthy; it is not misrepresented as a fresh paired observation.
+
+The explicit gate is implemented as a separately tested helper, and workflow manual-run timeout allows the recovery grace. A new live full-universe run is required before the pipeline can be accepted.
