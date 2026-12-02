@@ -82,10 +82,11 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          if [[ ! -s /tmp/exchange-convergence-risk-state/risk_observations.jsonl ]]; then
-            echo "No accepted candidate observations were added; no sampler-state commit is required."
+          if [[ ! -s /tmp/exchange-convergence-risk-state/sampling_summary.json ]]; then
+            echo "Sampler diagnostics were not produced; no sampler-state commit is required."
             exit 0
           fi
+          touch /tmp/exchange-convergence-risk-state/risk_observations.jsonl
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           if git ls-remote --exit-code origin refs/heads/execution-risk-state >/dev/null 2>&1; then
