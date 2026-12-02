@@ -419,6 +419,7 @@ jobs:
             git checkout -B main origin/main
             cp "$publish_dir/equity_curve.svg" equity_curve.svg
             cp "$publish_dir/equity_curve.csv" equity_curve.csv
+            cp "$publish_dir/equity_curve.md" equity_curve.md
             git add equity_curve.svg equity_curve.csv equity_curve.md
             if git diff --cached --quiet; then
               echo "Published equity curve is already current on main."
