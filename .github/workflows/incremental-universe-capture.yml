@@ -346,7 +346,7 @@ jobs:
           cp "${GITHUB_WORKSPACE}/paper-state/portfolio_state.json" .
           cp "${GITHUB_WORKSPACE}/paper-state/paper_cycle_events.jsonl" .
           cp "${GITHUB_WORKSPACE}/paper-state/latest_cycle_report.json" .
-          for file in equity_curve.jsonl equity_curve.csv equity_curve.svg; do
+          for file in equity_curve.jsonl equity_curve.csv equity_curve.svg equity_curve.md; do
             if [[ -f "${GITHUB_WORKSPACE}/paper-state/$file" ]]; then
               cp "${GITHUB_WORKSPACE}/paper-state/$file" .
             fi
@@ -397,7 +397,7 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git fetch --quiet origin paper-state
-          for file in equity_curve.svg equity_curve.csv; do
+          for file in equity_curve.svg equity_curve.csv equity_curve.md; do
             git show FETCH_HEAD:"$file" > "$publish_dir/$file"
             test -s "$publish_dir/$file"
           done
@@ -406,7 +406,7 @@ jobs:
             git checkout -B main origin/main
             cp "$publish_dir/equity_curve.svg" equity_curve.svg
             cp "$publish_dir/equity_curve.csv" equity_curve.csv
-            git add equity_curve.svg equity_curve.csv
+            git add equity_curve.svg equity_curve.csv equity_curve.md
             if git diff --cached --quiet; then
               echo "Published equity curve is already current on main."
               exit 0
