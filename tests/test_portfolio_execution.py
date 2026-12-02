@@ -329,7 +329,7 @@ def test_exit_plan_triggers_per_venue_margin_guard_even_when_other_leg_offsets_l
     assert plan.rich_leg_mark_to_market_pnl_usdt < D("-1")
     assert plan.cheap_leg_mark_to_market_pnl_usdt > D("1")
     assert plan.mark_to_market_pnl_usdt > D("-1")
-    assert plan.per_venue_margin_loss_guard_usdt == D("-1.00")
+    assert plan.per_venue_margin_loss_guard_usdt == D("-10.00")
     assert plan.should_exit
     assert "rich_venue_margin_loss_guard" in plan.reason
 

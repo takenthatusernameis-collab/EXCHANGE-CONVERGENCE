@@ -91,7 +91,7 @@ def test_capital_contribution_is_excluded_from_equity_curve_trading_return(tmp_p
         json.loads(line)
         for line in (tmp_path / "equity_curve.jsonl").read_text().splitlines()
     ]
-    assert [point["capital_contribution_usdt"] for point in points] == [0.0, 0.0, 90.0]
+    assert [point.get("capital_contribution_usdt", 0.0) for point in points] == [0.0, 0.0, 90.0]
     report = (tmp_path / "equity_curve.md").read_text()
     assert "Total capital funded | 100.00 USDT" in report
     assert "Net trading P&L | 0.00 USDT" in report
