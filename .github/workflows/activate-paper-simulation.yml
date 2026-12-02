@@ -1,0 +1,144 @@
+name: Activate queued live paper simulation
+run-name: "Activate live paper simulation • issue #${{ github.event.issue.number }}"
+
+on:
+  issue_comment:
+    types: [created]
+
+permissions:
+  actions: write
+  contents: read
+
+jobs:
+  activate:
+    if: >-
+      github.event.issue.pull_request == null &&
+      github.event.issue.state == 'open' &&
+      github.event.comment.user.login == github.repository_owner &&
+      github.event.comment.body == '/activate-live-paper-simulation'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Clear stale foreground runs and start one serialized paper cycle
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+
+          repo="$GITHUB_REPOSITORY"
+          workflow_id=436293377
+          stale_after_seconds=7200
+          cutoff_epoch=$(( $(date -u +%s) - stale_after_seconds ))
+
+          get_runs() {
+            gh api "repos/$repo/actions/workflows/$workflow_id/runs?per_page=100"
+          }
+
+          cancel_and_wait() {
+            local run_id="$1"
+            local status=""
+            echo "Cancelling stale paper-simulation run $run_id"
+            gh api --method POST "repos/$repo/actions/runs/$run_id/cancel" >/dev/null 2>&1 || true
+
+            for attempt in $(seq 1 12); do
+              status="$(gh api "repos/$repo/actions/runs/$run_id" --jq .status)"
+              if [[ "$status" == "completed" ]]; then
+                echo "Run $run_id is now completed."
+                return 0
+              fi
+              sleep 5
+            done
+
+            echo "Normal cancellation did not finish; requesting force-cancel for $run_id."
+            gh api --method POST "repos/$repo/actions/runs/$run_id/force-cancel" >/dev/null 2>&1 || true
+            for attempt in $(seq 1 24); do
+              status="$(gh api "repos/$repo/actions/runs/$run_id" --jq .status)"
+              if [[ "$status" == "completed" ]]; then
+                echo "Force-cancel completed for $run_id."
+                return 0
+              fi
+              sleep 5
+            done
+
+            echo "::error::Stale run $run_id did not reach a terminal state; refusing to dispatch a competing writer."
+            return 1
+          }
+
+          # The foreground job timeout is 90 minutes. Two hours is a conservative
+          # stale threshold that leaves headroom but catches executions that have
+          # exceeded their configured maximum.
+          runs_json="$(get_runs)"
+          stale_ids="$(jq -r --argjson cutoff "$cutoff_epoch" --argjson workflow "$workflow_id" '
+            .workflow_runs[]
+            | select(.workflow_id == $workflow and .status != "completed")
+            | select((.created_at | fromdateiso8601) < $cutoff)
+            | .id
+          ' <<< "$runs_json")"
+
+          for run_id in $stale_ids; do
+            cancel_and_wait "$run_id"
+          done
+
+          # Preserve any recent scheduled/manual run that is already queued or
+          # running. The existing concurrency groups remain authoritative.
+          runs_json="$(get_runs)"
+          active_json="$(jq -c --argjson workflow "$workflow_id" '
+            [.workflow_runs[] | select(.workflow_id == $workflow and .status != "completed")]
+          ' <<< "$runs_json")"
+          active_count="$(jq 'length' <<< "$active_json")"
+          if (( active_count > 0 )); then
+            active_run="$(jq -c 'sort_by(.created_at) | last' <<< "$active_json")"
+            active_number="$(jq -r '.run_number' <<< "$active_run")"
+            active_status="$(jq -r '.status' <<< "$active_run")"
+            active_url="$(jq -r '.html_url' <<< "$active_run")"
+            echo "Foreground run #$active_number ($active_status) already exists; preserving it rather than creating a duplicate."
+            echo "Run URL: $active_url"
+            exit 0
+          fi
+
+          main_sha="$(gh api "repos/$repo/commits/main" --jq .sha)"
+          dispatch_epoch="$(date -u +%s)"
+          echo "No active foreground run remains. Dispatching the current main commit $main_sha."
+          gh workflow run .github/workflows/incremental-universe-capture.yml             --ref main             -f duration-seconds=600             -f recovery-grace-seconds=120             -f record-raw-frames=false
+
+          for attempt in $(seq 1 60); do
+            runs_json="$(get_runs)"
+            new_run="$(jq -c --argjson workflow "$workflow_id" --arg sha "$main_sha" --argjson started "$dispatch_epoch" '
+              [
+                .workflow_runs[]
+                | select(
+                    .workflow_id == $workflow
+                    and .event == "workflow_dispatch"
+                    and .head_sha == $sha
+                    and (.created_at | fromdateiso8601) >= $started
+                  )
+              ]
+              | sort_by(.run_number)
+              | last // empty
+            ' <<< "$runs_json")"
+
+            if [[ -n "$new_run" ]]; then
+              run_number="$(jq -r '.run_number' <<< "$new_run")"
+              run_status="$(jq -r '.status' <<< "$new_run")"
+              run_url="$(jq -r '.html_url' <<< "$new_run")"
+              if [[ "$run_status" == "in_progress" ]]; then
+                echo "Live paper simulation #$run_number has started."
+                echo "Run URL: $run_url"
+                exit 0
+              fi
+              if [[ "$run_status" == "completed" ]]; then
+                conclusion="$(jq -r '.conclusion' <<< "$new_run")"
+                echo "::error::Paper simulation #$run_number completed before activation could be verified (conclusion=$conclusion)."
+                echo "Run URL: $run_url"
+                [[ "$conclusion" == "success" ]] && exit 0
+                exit 1
+              fi
+            fi
+            sleep 5
+          done
+
+          echo "::error::A dispatch was sent, but the run did not enter in_progress within five minutes."
+          if [[ -n "${new_run:-}" ]]; then
+            echo "Run URL: $(jq -r '.html_url' <<< "$new_run")"
+          fi
+          exit 1

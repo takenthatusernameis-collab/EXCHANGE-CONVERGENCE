@@ -32,7 +32,9 @@ def test_cycle_records_observation_but_never_authorizes_entry(tmp_path: Path) ->
     assert report["portfolio"]["equity_usdt"] == 100.0
     assert report["portfolio"]["venue_cash_balances_usdt"] == {"bitget": "50", "mexc": "50"}
     assert report["portfolio"]["capital_contribution_this_cycle_usdt"] == 0.0
-    assert report["portfolio"]["strategy_entries_enabled"] is False
+    assert report["portfolio"]["strategy_entries_enabled"] is True
+    assert report["portfolio"]["strategy_entry_mode"] == "evidence_gated_paper_only"
+    assert report["portfolio"]["paper_entry_authorized"] is False
 
 
 def test_cycle_is_idempotent_for_workflow_rerun(tmp_path: Path) -> None:

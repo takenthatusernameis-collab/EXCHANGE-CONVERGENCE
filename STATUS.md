@@ -1,19 +1,26 @@
 # Project status
 
-**As of:** 2026-12-02. The unified hourly paper-simulation workflow, chronological forecast validation, full-universe funding capture, candidate refresh, portfolio lifecycle and durable paper-state persistence are implemented. The latest verified test suite passed on commit `63dbf3d4`: **224 tests passed**, including a real PaperLedger-backed ENTER → EXIT → restart reconstruction cycle.
+**As of:** 2026-12-03. The foreground paper-simulation workflow is scheduled every 15 minutes, with manual dispatch and serialized paper-state persistence. Current-main CI passed after the capture recovery and MEXC rate-limit fixes. Automated tests cover a complete PaperLedger-backed ENTER → EXIT → restart reconstruction cycle; end-to-end live paper entry remains to be verified.
 
-## Current operating state — deployed, entries still fail closed
+## Live activation and entry-gate correction — 2026-12-03
 
-**Paper capital configuration:** 100 USDT total, split 50 USDT per venue; 2× leverage per leg; target up to 100 USDT notional per leg (200 USDT combined gross notional), constrained by contract minimums, precision, depth and available paper balances. This is paper accounting only. The prior 10 USDT ledger has no recorded trades; the next successful scheduled cycle will record the 90 USDT increase as virtual capital contribution, separately from trading P&L.
+- The paper strategy evaluator and paper-entry authorization path are enabled on every completed cycle. `strategy_entries_enabled` means the evaluator is running; `paper_entry_authorized` reports whether a candidate passed this cycle's complete gates.
+- Multi-day capture, persistence and incremental-protocol canary metrics are reported as operational reliability warnings. They are not a global kill switch for exploratory paper entries in current `paper_cycle.py`; that behavior is covered by regression tests.
+- Candidate-specific controls remain mandatory: independent holdout forecast, fresh synchronized executable books, clock calibration, complete historical/current funding evidence, contract precision and minimums, balanced sequential fills, legging/emergency-unwind stress, complete costs, positive net expected value and venue margin. Missing evidence still produces `NO_TRADE`.
+- The owner-only GitHub recovery command is `/activate-live-paper-simulation` as a new comment on an open repository issue. Its bridge cancels only foreground runs older than two hours, preserves recent queued/running runs, and dispatches a fresh cycle only when the foreground runner is idle. No exchange orders or private endpoints are introduced.
 
-- The recurring workflow is a single integrated hourly cycle: full-universe capture → matched historical basis and funding → matured event outcomes → chronological forecast → candidate-scoped fresh books → full-friction execution authorization → ENTER / HOLD / EXIT / SWITCH / NO_TRADE → persistent ledger and evidence archive.
+## Current operating state — paper evaluator enabled, entries fail closed individually
+
+**Paper capital configuration:** 100 USDT total, split 50 USDT per venue; 2× leverage per leg; target up to 100 USDT notional per leg (200 USDT combined gross notional), constrained by contract minimums, precision, depth and available paper balances. This is paper accounting only. The prior 10 USDT ledger has no recorded trades; the 90 USDT increase is already recorded as a virtual capital contribution, separately from trading P&L.
+
+- The recurring workflow is a single integrated cycle on a 15-minute trigger cadence: full-universe capture → matched historical basis and funding → matured event outcomes → chronological forecast → candidate-scoped fresh books → full-friction execution authorization → ENTER / HOLD / EXIT / SWITCH / NO_TRADE → persistent ledger and evidence archive. A trigger cadence is not a guarantee that every long-running cycle finishes within 15 minutes.
 - Forecast validation is now real and independent rather than descriptive: the persisted report records **3,327 training events / 1,881 holdout events**, **51 training / 22 independent holdout blocks**, and four current candidate forecasts. The report is marked `validated_walk_forward_forecast`.
 - The 180-day daily-basis store contains **86,124 matched completed daily observations** across the 511-symbol common universe. These closes are a historical basis proxy, not historical executable order books.
-- The latest persisted funding summary reports complete common-universe coverage with zero errors.
-- The last persisted pre-migration snapshot remains **10.00 USDT equity**, **5.00 USDT cash per venue**, no open positions and no realized P&L. The new 100 USDT policy is deployed in code; its 90 USDT virtual top-up is recorded by the next successful scheduled cycle, without rewriting the historical 10 USDT marks.
-- The latest recorded candidate blockers included insufficient synchronized one-minute leg-risk samples (24 and 7 versus 30 required), exchange minimum/quantity-step incompatibility on two other candidates, and incomplete multi-day operational reliability evidence. These are explicit NO_TRADE outcomes, not successful trades.
+- Prior research backfills achieved complete common-universe funding coverage; the latest persisted paper cycle still reports missing Bitget history for BTCUSDT and EVAAUSDT, so those candidates remain fail-closed until fresh complete records are captured.
+- The latest persisted paper-state snapshot (cycle #221) is **100.00 USDT equity**, comprising the historical 10 USDT baseline plus a separately recorded 90 USDT virtual contribution; it has no open positions or realized P&L. This is simulated capital, not exchange funds or trading profit.
+- The latest persisted cycle #221 reported incomplete Bitget funding history for BTCUSDT and EVAAUSDT and an XAU paired-size mismatch after exchange precision rounding. These are candidate-specific NO_TRADE reasons; they should be resolved with fresh data and feasible contract sizing, not by weakening the controls.
 - The unified workflow now captures five minutes of synchronized full-universe depth per cycle to build the risk sample without weakening its 30-observation requirement. The portfolio cycle also records a ledger rejection as NO_TRADE instead of aborting the whole workflow.
-- Latest observed operational evidence at the last persisted portfolio snapshot: 16/24 successful scheduled cycles in the rolling seven-day window, one distinct UTC day; one protocol-canary run out of 12 required, also one distinct UTC day. The system must collect genuine repeated evidence; it does not fabricate elapsed days or canary passes.
+- Latest operational-reliability snapshot: 2/3 distinct capture days, 2/3 distinct canary days, and 13/15 successful protocol canaries (86.7%). Continue collecting genuine evidence and display these warnings; they are not a paper-entry kill switch.
 
 ## Completed capabilities
 
@@ -24,7 +31,7 @@
 - Chronological, non-overlapping 24-hour convergence model with independent holdout blocks, calibrated scenario probabilities, Brier baseline comparison and report-hash verification.
 - Candidate-specific execution authorization using exchange contract metadata, fee schedules, depth walking, precision/minimum-order constraints, sequential/partial-fill stress, emergency-unwind reserve, funding, capital lockup and empirical legging-risk observations.
 - Append-only paper ledger with separate venue cash, reserved margin, matched entry/exit fills, per-venue realized P&L, funding/cost reconciliation and restart reconstruction.
-- Unified portfolio state machine with ENTER, HOLD, EXIT, SWITCH and NO_TRADE decisions; switching requires a horizon-matched remaining-value forecast and complete switching-cost hurdle. Multi-day capture/persistence/canary reliability is now a binding entry gate; existing positions remain eligible for safe exit management while new entries are gated.
+- Unified portfolio state machine with ENTER, HOLD, EXIT, SWITCH and NO_TRADE decisions; switching requires a horizon-matched remaining-value forecast and complete switching-cost hurdle. Multi-day capture/persistence/canary reliability is reported as operational telemetry; candidate-specific authorization remains the entry gate. Existing positions remain eligible for safe exit management.
 - Durable `paper-state` and `research-state` branches, audit reports, compact artifacts and daily full-evidence Release publishing.
 - No real orders, private exchange endpoints, testnet orders, transfers or withdrawals.
 
@@ -32,7 +39,7 @@
 
 1. **The live workflow has not yet recorded an end-to-end position lifecycle.** The automated tests now execute a real paper-cycle entry, full paired exit and restart reconstruction through `PaperLedger`, but the latest persisted portfolio still has no position. A real paper entry and subsequent live-cycle management remain the final deployment verification.
 2. **Candidate execution feasibility is contract-specific.** Current candidates have failed minimum order size, quantity-step matching or legging-risk sample gates. More observations and feasible candidate contracts are required; do not lower precision, imbalance or risk gates to force a fill.
-3. **Multi-day operational reliability is still accumulating.** The rolling capture and incremental-depth canary thresholds require genuine repeated cycles across multiple UTC days. A same-day burst is not equivalent to multi-day reliability.
+3. **Multi-day operational reliability is still accumulating.** The rolling capture and incremental-depth canary thresholds require genuine repeated cycles across multiple UTC days. These metrics qualify infrastructure reliability but do not globally suppress exploratory paper-entry evaluation in current main.
 4. **Historical basis is a daily-close proxy.** It does not reconstruct historical bid/ask spreads, depth, fees, funding or fills. Execution and risk costs are therefore evaluated against current refreshed books and observed execution-risk data.
 5. **Venue capital is pre-funded in the paper model.** No real transfer or rebalancing occurs. Cross-venue transfer delays/costs are not part of this strategy policy because each venue is funded independently; this assumption must remain explicit.
 6. **No profitability claim is established.** A validated forecast is necessary but insufficient; net expected value must remain positive after all measured and reserved frictions.
@@ -70,13 +77,13 @@
 ## Not yet completed
 - A successful end-to-end GitHub Actions paper entry followed by subsequent HOLD, EXIT and restart-recovery cycles. Unit tests cover the lifecycle; the persisted live paper ledger currently has no open or closed positions.
 - Candidate-specific empirical execution feasibility for the current shortlist: the latest cycle rejected candidates for insufficient one-minute leg-risk samples, minimum order size and quantity-step imbalance.
-- Multi-day reliability, capture-gap monitoring and incremental-depth canary evidence. These are collecting automatically and remain a hard gate until the rolling thresholds pass.
+- Multi-day reliability, capture-gap monitoring and incremental-depth canary evidence. These continue collecting and remain required to claim sustained infrastructure reliability, but are not a global paper-entry gate.
 - Additional live fault-injection and naturally occurring incident evidence for MEXC symbol-local and whole-shard recovery. The recovery paths are implemented and covered by tests; run `46543970876` recovered 10 symbol-level incidents, while run `46551284607` required no resnapshots or reconnects.
 - Historical universe membership for expired/delisted instruments and longer-horizon forecast evaluation beyond the current 24-hour model.
 - No profitability claim or live-trading readiness is established. The system remains strictly paper-only.
 
 ## Critical limitation
-The 24-hour convergence forecast and full-universe funding evidence now exist, and the unified paper state machine is connected to candidate-scoped execution authorization and the append-only ledger. This is not yet a verified operating strategy: no candidate has passed all current minimum-size, quantity-precision, legging-risk, funding, net-profit and multi-day reliability gates, and no paper position has been opened. Preserve NO_TRADE until a candidate genuinely clears every gate. The ledger and lifecycle are paper-only; the workflow has no real-order capability.
+The 24-hour convergence forecast and full-universe funding evidence now exist, and the unified paper state machine is connected to candidate-scoped execution authorization and the append-only ledger. This is not yet a verified operating strategy: no candidate has passed all current minimum-size, quantity-precision, legging-risk, funding and net-profit gates, and no paper position has been opened. Multi-day reliability remains a separately reported infrastructure-quality measure. Preserve NO_TRADE until a candidate genuinely clears every gate. The ledger and lifecycle are paper-only; the workflow has no real-order capability.
 
 ## Safety boundary
 Public unauthenticated market-data endpoints only. No trading credentials, private endpoints, real orders, deposits, withdrawals or external bot control are implemented.
@@ -222,7 +229,7 @@ Current performance correction on main:
 - Replaced the former capture-only workflow display with one prominent **🚦 LIVE PAPER SIMULATION — ACTION RUNNER** workflow. It runs on the existing 15-minute schedule and supports manual `workflow_dispatch` runs with capture duration, recovery grace and opt-in raw-frame diagnostics.
 - The serialized pipeline now restores durable paper state, captures the full common Bitget–MEXC universe, builds the shadow candidate ledger, runs a paper-cycle heartbeat, persists the append-only event ledger and portfolio snapshot to the `paper-state` branch, and uploads 30-day artifacts plus a daily Release evidence bundle.
 - Added `paper_cycle.py` and regression tests. Each cycle records observed quality-pass counts, diagnostic candidates, activation blockers and an idempotent run identifier. The portfolio heartbeat starts at 10 USDT and carries forward capital/equity/peak/drawdown state without inventing fills or PnL.
-- **Important activation boundary:** this is the operational scheduled/manual runner and durable observation/accounting heartbeat. It does not yet execute strategy entries. Independent chronological forecast validation, executable paired-fill and friction modelling, funding/transfer reconciliation and the separate `AuthorizedPairEntry` object remain mandatory. No gate was weakened; no private endpoints, real orders, transfers or testnet actions were introduced.
+- **Historical activation boundary at this implementation commit:** the runner initially provided an observation/accounting heartbeat only. Current main subsequently integrated the candidate-specific `AuthorizedPairEntry` path. Its independent forecast, executable paired-fill, funding, friction and risk checks remain mandatory; rolling multi-day reliability is telemetry rather than a global entry gate. No real orders or private endpoints were introduced.
 - Initial validation runs were launched on the implementation commits. Their final CI and live-run outcomes must be recorded before calling this deployment fully accepted. A successful heartbeat does not establish strategy profitability or an open simulated position.
 - Operating guide: [docs/LIVE_PAPER_ACTION_RUNNER.md](docs/LIVE_PAPER_ACTION_RUNNER.md).
 
@@ -270,7 +277,7 @@ Current performance correction on main:
 - The first CI attempts after the change exposed three stale `SimpleNamespace` exit-plan fixtures that lacked the newly required uncertainty fields. Updated those fixtures; this was a test-fixture compatibility issue, not a reason to weaken the production gate.
 - Final CI on commit `ef07257`: lint passed and **226 tests passed**. Run [46649439355](https://github.com/takenthatusernameis-collab/EXCHANGE-CONVERGENCE/actions/runs/46649439355) succeeded.
 - The 15-minute cron is now configured, but the full foreground pipeline has at least 600 seconds of observation, up to 120 seconds of recovery and a further 300-second depth capture before research/accounting work. Treat 15 minutes as the scheduled trigger cadence, not a guaranteed completed-cycle cadence. Measure actual start gaps and keep the serialized state writer.
-- Strategy entries remain blocked pending fresh repeated full-universe acceptance and the independent forecast, execution, funding/capital and portfolio-state gates described in `docs/COMPLETION_PLAN.md`.
+- At this historical 2026-12-01 snapshot, strategy entries remained blocked. Current main now permits exploratory paper-entry evaluation while still requiring independent forecast, execution, funding/capital and portfolio-state authorization.
 
 ## Latest integrated live-paper evidence — run #206 — 2026-12-01
 
@@ -279,8 +286,8 @@ Current performance correction on main:
 - Depth capture covered all 511 pairs with 1,512/1,519 paired-depth observations passing. Seven candidate books were refreshed and all seven passed quality. Funding capture completed all 511 pairs, including 511 current funding records per venue, with zero errors.
 - The 24-hour forecast is validated: 51 independent training blocks, 22 independent holdout blocks, 487 training assets, 493 holdout assets, calibration error 0.0096, and holdout Brier 0.2295 versus the 0.2397 training-base-rate benchmark. Four forecasts were emitted: AXIS, EVAA, INJ and RUNE.
 - The integrated paper decision was `NO_TRADE`; no position opened, the ledger remained at 10 USDT equity with zero drawdown, and strategy entries remained disabled.
-- The current hard blocker is the multi-day reliability gate: 19/24 successful scheduled capture cycles, 1/3 distinct UTC days, 3/12 incremental-protocol canaries and 1/3 canary days. This is a time-based evidence requirement and must not be bypassed by lowering thresholds.
-- The candidate authorization diagnostics were not produced because operational reliability was not ready. Candidate-level full-cost profitability and paired execution authorization therefore remain unproven, despite complete funding capture and successful candidate-book refresh.
+- Historical #206 blocker (2026-12-01): the earlier paper runner still used multi-day reliability as a global entry gate. Current main has separated that infrastructure-quality metric from candidate authorization; candidate-specific evidence controls remain intact.
+- Candidate authorization diagnostics were not produced in that historical run. Current main now evaluates candidates before the multi-day reliability threshold is fully accumulated; full-cost profitability and paired execution still must be proven per candidate.
 
 ## State-branch concurrency finding — 2026-12-01
 

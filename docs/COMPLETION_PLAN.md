@@ -1,8 +1,12 @@
 # Exchange Convergence — Completion and Acceptance Plan
 
-**Status date:** 2026-12-01  
+**Status date:** 2026-12-03  
 **Scope:** Bitget–MEXC public-data-only, single-position convergence paper simulation  
 **Repository:** https://github.com/takenthatusernameis-collab/EXCHANGE-CONVERGENCE
+
+## 2026-12-03 activation correction
+
+Gate 1 measures sustained collector/infrastructure reliability. It is not a global kill switch for exploratory paper-entry evaluation in current main. The foreground paper runner is active while reliability evidence accumulates. A specific candidate may enter only after the independent forecast, fresh-book, funding, fee/cost, legging-risk, margin, precision-balanced paired-fill, positive-net-value and ledger checks pass. No control is bypassed and the project remains paper-only.
 
 ## 1. Completion objective
 
@@ -62,7 +66,7 @@ A green workflow, a successful heartbeat, a large spread, or a shadow ranking is
 - Runner run [#206](https://github.com/takenthatusernameis-collab/EXCHANGE-CONVERGENCE/actions/runs/46645116640) subsequently completed every pipeline step successfully. Its incremental capture selected all 511 common contracts, had 511 valid books at end on both venues, 509 unique symbols with at least one quality-passing paired observation, 1,206 quality-pass rows, and no reconnects or integrity failures. The capture's `operational_pass=true` is currently based on a 20-symbol minimum; it is not proof that every selected symbol passed. The two symbols without a quality-passing observation must be identified and explicitly quarantined or the quality coverage gate must be strengthened before full-universe certification.
 - The same run's depth capture covered all 511 pairs with 1,512/1,519 paired-depth observations passing; the seven candidate-book refreshes all passed quality. Funding capture completed all 511 pairs with zero errors and 511 current funding records per venue.
 - The 24-hour walk-forward forecast passed: 51 training blocks, 22 holdout blocks, 487 training assets, 493 holdout assets, calibration error 0.0096, and holdout Brier score 0.2295 versus a 0.2397 training-base-rate benchmark. Four candidate forecasts were emitted (AXIS, EVAA, INJ, RUNE). Forecast validation is therefore no longer the leading blocker.
-- The paper decision remained `NO_TRADE`: no position opened, equity remained 10 USDT, and strategy entry remained disabled. The current blocker was operational reliability: 19/24 successful scheduled cycles, only 1/3 distinct UTC days, 3/12 canary runs, and only 1/3 canary days.
+- Historical run #206 remained `NO_TRADE` with 10 USDT equity. At that time, the older runner still treated 19/24 scheduled cycles, 1/3 capture days, 3/12 canaries and 1/3 canary days as a global entry blocker. Current main has since separated those rolling infrastructure metrics from candidate-level paper-entry authorization; the metrics remain visible and required for an operational-reliability claim.
 
 ### Gate 2 — Accumulate defensible convergence history
 
@@ -177,7 +181,7 @@ A green workflow, a successful heartbeat, a large spread, or a shadow ranking is
 4. Record the current audit findings in STATUS.
 5. Inspect and classify the already queued push-triggered runs; do not treat a queued run as a scheduled acceptance test.
 6. Inspect the next scheduled full-universe run and its artifact before changing capture parameters.
-7. Work the hard gates in dependency order. Do not activate entries until Gates 1–6 pass for the candidate and the integrated pipeline is verified.
+7. Keep the integrated paper runner active while all evidence accumulates. Gate 1 must pass before claiming sustained full-universe infrastructure reliability, but it is not a global paper-entry kill switch. A specific paper entry requires its own Gates 2–6 evidence and a successful integrated pipeline/ledger authorization.
 
 ## 5. Known discrepancies and unresolved items at plan creation
 
@@ -185,7 +189,7 @@ A green workflow, a successful heartbeat, a large spread, or a shadow ranking is
 - The foreground workflow currently runs on source pushes, producing duplicate long capture runs during rapid commits despite documentation saying pushes should not start the capture cycle.
 - The last fully documented full-universe incremental capture (run 46543970876) failed the final operational gate because of whole-shard MEXC disconnect recovery. The later recovery-grace/final-sample change still needs a fresh passing live artifact and repeated scheduled confirmation.
 - The latest repository status records 153 tests passing before final documentation changes. The current CI run must be used as the authoritative result for the current commit.
-- The current paper runner has a persistent heartbeat and candidate diagnostics, but its own operating guide explicitly says it does not yet execute strategy entries.
+- The current paper runner evaluates candidate-specific paper entries and can open a simulated position only through `AuthorizedPairEntry`; current saved state has not yet demonstrated a live entry.
 - The 15-minute cron is a trigger cadence, not a guarantee of 15-minute completed cycles: the foreground job contains a 600-second capture, up to 120 seconds of recovery, a further 300-second depth capture and subsequent research/accounting steps. GitHub concurrency serializes runs; actual start gaps and skipped/replaced pending schedules must be measured and disclosed.
 - Legacy run #207 failed closed on both state-branch writes because its restored base SHA became stale while another run persisted newer state. The guard prevented overwriting newer state. Current main contains a dedicated job-level state-writer concurrency group; it still needs verification in a fresh scheduled run. Legacy run #208 was still running when inspected and must not be mistaken for that verification.
 - Historical daily closes are basis proxies, not historical executable books. Forward paired-book evidence is required for execution validation.

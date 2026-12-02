@@ -569,7 +569,10 @@ def run_cycle(
             {"position_id": p.position_id, "symbol": p.symbol, "rich_venue": p.rich_venue, "entry_timestamp_ms": p.entry_timestamp_ms}
             for p in open_positions
         ],
-        "strategy_entries_enabled": bool(open_positions),
+        # This flag describes the running paper-entry evaluator, not whether
+        # a position happens to be open. Per-cycle authorization remains separate.
+        "strategy_entries_enabled": True,
+        "strategy_entry_mode": "evidence_gated_paper_only",
         "paper_entry_authorized": decision["entry_authorized"],
         "last_decision": decision["decision"],
         "venue_cash_balances_usdt": {venue: str(value) for venue, value in venue_balances.items()} if isinstance(venue_balances, dict) else None,
