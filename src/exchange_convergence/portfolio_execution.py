@@ -592,6 +592,38 @@ def build_candidate_authorization(
                 rounded_cheap = round_fill_to_exchange_step(
                     trial.pair_entry.cheap_fill, cheap_inventory, "cheap"
                 )
+
+                # Quantity-step rounding is venue-specific. If it leaves one
+                # leg larger, cap that leg to the smaller leg's executable
+                # notional, then round DOWN again on the larger venue's own
+                # native quantity grid. Never round UP or enlarge the smaller
+                # leg merely to satisfy a balance threshold.
+                rich_was_capped = rounded_rich.notional_usdt > rounded_cheap.notional_usdt
+                cheap_was_capped = rounded_cheap.notional_usdt > rounded_rich.notional_usdt
+                if rich_was_capped:
+                    cap_scale = rounded_cheap.notional_usdt / rounded_rich.notional_usdt
+                    capped_rich = BookFill(
+                        side=rounded_rich.side,
+                        quantity_base=rounded_rich.quantity_base * cap_scale,
+                        notional_usdt=rounded_cheap.notional_usdt,
+                        average_price=rounded_rich.average_price,
+                        top_of_book_price=rounded_rich.top_of_book_price,
+                    )
+                    rounded_rich = round_fill_to_exchange_step(
+                        capped_rich, rich_inventory, "rich_capped_to_cheap_capacity"
+                    )
+                elif cheap_was_capped:
+                    cap_scale = rounded_rich.notional_usdt / rounded_cheap.notional_usdt
+                    capped_cheap = BookFill(
+                        side=rounded_cheap.side,
+                        quantity_base=rounded_cheap.quantity_base * cap_scale,
+                        notional_usdt=rounded_rich.notional_usdt,
+                        average_price=rounded_cheap.average_price,
+                        top_of_book_price=rounded_cheap.top_of_book_price,
+                    )
+                    rounded_cheap = round_fill_to_exchange_step(
+                        capped_cheap, cheap_inventory, "cheap_capped_to_rich_capacity"
+                    )
                 notional_gap = abs(
                     rounded_rich.notional_usdt - rounded_cheap.notional_usdt
                 )
