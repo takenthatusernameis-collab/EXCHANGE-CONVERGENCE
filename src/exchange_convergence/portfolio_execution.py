@@ -666,7 +666,7 @@ def build_candidate_authorization(
         )
     if selected_pair is None:
         raise ValueError(
-            "no balanced executable pair within 10% of balance-capped target; "
+            "no balanced executable pair above exchange-derived minimum capacity; "
             f"last precision/depth result: {last_search_error}"
         )
     sequential, pair_entry, grid_search_target, effective_target_notional, notional_gap = selected_pair
