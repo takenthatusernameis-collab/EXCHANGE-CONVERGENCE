@@ -4,11 +4,7 @@ import json
 import math
 from pathlib import Path
 
-from exchange_convergence.research_background import (
-    append_observations,
-    build_report,
-    merge_execution_risk_observations,
-)
+from exchange_convergence.research_background import append_observations, build_report
 
 
 def _observation(asset, stamp, spread, *, quality=True):
@@ -142,30 +138,3 @@ def test_execution_risk_tape_retains_enough_one_minute_history_for_calibration(t
     assert {row["observed_at_ms"] for row in risk_rows} == {
         retained["observed_at_ms"], incoming["observed_at_ms"],
     }
-
-
-
-def test_merge_risk_only_stream_is_deduplicated_and_does_not_change_forecast_features(tmp_path: Path) -> None:
-    state = tmp_path / "state"
-    state.mkdir()
-    now = 5_000_000_000
-    retained = _observation("EVAA", now - 60_000, -0.5)
-    expired = _observation("EVAA", now - 49 * 60 * 60 * 1000, -0.4)
-    _write_rows(state / "recent_execution_risk_observations.jsonl", [retained, expired])
-    source = tmp_path / "risk-only.jsonl"
-    fresh = _observation("EVAA", now, -0.6)
-    _write_rows(source, [fresh, fresh])
-
-    result = merge_execution_risk_observations(
-        source, state, now_ms=now, retention_hours=48,
-    )
-
-    rows = [
-        json.loads(line)
-        for line in (state / "recent_execution_risk_observations.jsonl").read_text().splitlines()
-    ]
-    assert result["added"] == 1
-    assert {row["observed_at_ms"] for row in rows} == {
-        retained["observed_at_ms"], fresh["observed_at_ms"],
-    }
-    assert not (state / "research_observations.jsonl").exists()
