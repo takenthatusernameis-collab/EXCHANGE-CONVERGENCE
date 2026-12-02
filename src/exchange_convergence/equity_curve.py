@@ -255,9 +255,8 @@ def _write_svg(path: Path, points: list[dict[str, Any]]) -> None:
     )
     if no_trades:
         activity_note = (
-            f"{len(points)} recorded cycles; every decision was NO_TRADE, no positions "
-            "were open, and recorded realized/unrealized P&L remained zero. The flat "
-            "line is the unchanged starting-capital baseline, not a trading return."
+            f"Flat baseline: {len(points)} cycles; every decision was NO_TRADE, "
+            "with zero open positions and zero P&L. This is not a trading return."
         )
     else:
         activity_note = (
