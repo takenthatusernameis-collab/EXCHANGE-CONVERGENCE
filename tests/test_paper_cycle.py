@@ -86,7 +86,7 @@ def test_legacy_ten_usdt_no_trade_account_is_migrated_with_audited_contribution(
             "timestamp_utc": f"2026-12-01T10:0{index}:00+00:00",
             "decision": "NO_TRADE",
             "paper_positions_opened_this_cycle": 0,
-            "paper_positions_closed_this_cycle": 0,
+            **({"paper_positions_closed_this_cycle": 0} if index else {}),
         }
         for index in range(2)
     ]
