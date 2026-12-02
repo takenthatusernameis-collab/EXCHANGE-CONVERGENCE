@@ -501,6 +501,9 @@ async function run(): Promise<void> {
     paper_trading: false,
   };
 
+  await mkdir(dirname(config.summaryPath), { recursive: true });
+  await writeFile(config.summaryPath, JSON.stringify(summary, null, 2) + "\n", "utf8");
+
   if (diagnostics.some((item) => item.status === "accepted")) {
     await mkdir(dirname(config.samplerRiskPath), { recursive: true });
     const retained = screenRiskObservations(samplerRows);
@@ -509,8 +512,6 @@ async function run(): Promise<void> {
       retained.map((row) => JSON.stringify(row)).join("\n") + (retained.length ? "\n" : ""),
       "utf8",
     );
-    await mkdir(dirname(config.summaryPath), { recursive: true });
-    await writeFile(config.summaryPath, JSON.stringify(summary, null, 2) + "\n", "utf8");
   }
   process.stdout.write(JSON.stringify(summary, null, 2) + "\n");
 }
