@@ -107,13 +107,33 @@ def run_cycle(
     # prove that no trade was ever opened or closed. Never rebase realized P&L,
     # open exposure, or an incomplete historical ledger.
     if prior_initial_capital < INITIAL_CAPITAL_USDT:
-        history_proves_no_trades = all(
-            field in row and row[field] == 0
-            for row in historical_cycle_rows
-            for field in (
-                "paper_positions_opened_this_cycle",
-                "paper_positions_closed_this_cycle",
+        # Legacy cycle rows may predate the explicit closed-position counter.
+        # Missing fields are accepted as zero only when the append-only position
+        # ledger exists and is empty; if it is missing or contains any record,
+        # migration remains fail-closed. This preserves the no-trade proof.
+        position_ledger_is_empty = (
+            position_ledger_path.is_file()
+            and not any(
+                line.strip()
+                for line in position_ledger_path.read_text(encoding="utf-8").splitlines()
             )
+        )
+        history_proves_no_trades = position_ledger_is_empty and all(
+            any(
+                field in row
+                for field in (
+                    "paper_positions_opened_this_cycle",
+                    "paper_positions_closed_this_cycle",
+                )
+            )
+            and all(
+                int(row.get(field, 0) or 0) == 0
+                for field in (
+                    "paper_positions_opened_this_cycle",
+                    "paper_positions_closed_this_cycle",
+                )
+            )
+            for row in historical_cycle_rows
         )
         historical_trade_activity = bool(
             open_positions
