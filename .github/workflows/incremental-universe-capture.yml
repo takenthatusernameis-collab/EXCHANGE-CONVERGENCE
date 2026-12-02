@@ -75,12 +75,13 @@ jobs:
         timeout-minutes: 45
         env:
           DURATION_SECONDS: "${{ github.event_name == 'push' && '180' || inputs['duration-seconds'] || '600' }}"
-          RECOVERY_GRACE_SECONDS: "${{ github.event_name == 'workflow_dispatch' && inputs['recovery-grace-seconds'] || '120' }}"
+          RECOVERY_GRACE_SECONDS: "${{ github.event_name == 'workflow_dispatch' && format('{0}', inputs['recovery-grace-seconds']) || '120' }}"
           RECORD_RAW_FRAMES: "${{ github.event_name == 'workflow_dispatch' && inputs['record-raw-frames'] || 'false' }}"
         run: |
           # The CLI accepts 60–1800 seconds. Clamp oversized manual inputs
           # and fall back safely for malformed/undersized values before retrying.
           raw_duration="${DURATION_SECONDS:-600}"
+          raw_recovery_grace="${RECOVERY_GRACE_SECONDS:-120}"
           if [[ "$raw_duration" =~ ^[0-9]+$ ]] && (( raw_duration >= 60 )); then
             duration_seconds="$raw_duration"
             if (( duration_seconds > 1800 )); then
@@ -91,13 +92,27 @@ jobs:
             echo "::warning::Invalid capture duration '${raw_duration}'; using the 600s default."
             duration_seconds=600
           fi
+          if [[ "$raw_recovery_grace" =~ ^[0-9]+$ ]]; then
+            # Normalize leading zeroes before arithmetic (avoids Bash octal parsing).
+            normalized_recovery_grace="${raw_recovery_grace#" ${raw_recovery_grace%%[!0]*}"}"
+            normalized_recovery_grace="${normalized_recovery_grace:-0}"
+            if (( ${#normalized_recovery_grace} > 3 )) || (( 10#$normalized_recovery_grace > 300 )); then
+              echo "::warning::Requested recovery grace ${raw_recovery_grace}s exceeds the 300s limit; clamping to 300s."
+              recovery_grace_seconds=300
+            else
+              recovery_grace_seconds=$((10#$normalized_recovery_grace))
+            fi
+          else
+            echo "::warning::Invalid recovery grace '${raw_recovery_grace}'; using the 120s default."
+            recovery_grace_seconds=120
+          fi
           args=(
             --output-dir incremental-capture-output
             --duration-seconds "$duration_seconds"
             --max-symbols 0
             --shard-size 40
             --max-reconnects 3
-            --recovery-grace-seconds "$RECOVERY_GRACE_SECONDS"
+            --recovery-grace-seconds "$recovery_grace_seconds"
           )
           if [[ "$RECORD_RAW_FRAMES" == "true" ]]; then
             args+=(--record-raw-frames)

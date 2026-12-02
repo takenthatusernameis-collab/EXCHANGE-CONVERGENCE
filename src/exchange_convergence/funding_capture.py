@@ -12,7 +12,8 @@ from typing import Any
 from .adapters import BitgetPublicAdapter, MexcPublicAdapter
 from .universe import build_common_universe
 
-FUNDING_CAPTURE_WORKERS = 12
+# Keep funding REST traffic bounded; the shared MEXC client also serializes request starts.
+FUNDING_CAPTURE_WORKERS = 4
 
 
 def _records(payload: Any, venue: str) -> list[dict[str, Any]]:

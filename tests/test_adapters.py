@@ -419,3 +419,74 @@ def test_mexc_api_adapter_uses_current_host_and_api_fee_floors():
     contracts = MexcPublicAdapter(client=client).contracts()
     assert contracts[0].maker_fee_rate == D("0.0006")
     assert contracts[0].taker_fee_rate == D("0.0008")
+
+
+def test_public_rest_client_retries_mexc_json_rate_limit(monkeypatch):
+    payloads = [
+        b'{"success":false,"code":510,"message":"Requests are too frequent"}',
+        b'{"success":true,"code":0,"data":[]}',
+    ]
+    calls = []
+
+    class Response:
+        def __init__(self, body):
+            self.body = body
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, exc_type, exc, traceback):
+            return False
+
+        def read(self):
+            return self.body
+
+    def fake_urlopen(request, timeout):
+        calls.append(request.full_url)
+        return Response(payloads.pop(0))
+
+    monkeypatch.setattr("exchange_convergence.adapters.urlopen", fake_urlopen)
+    monkeypatch.setattr("exchange_convergence.adapters.time.sleep", lambda _: None)
+    client = PublicRestClient(
+        base_url="https://api.mexc.com",
+        timeout_seconds=1,
+        min_request_interval_seconds=0,
+        max_retries=1,
+    )
+
+    assert client.get_json("/api/v1/contract/detail") == {
+        "success": True, "code": 0, "data": []
+    }
+    assert len(calls) == 2
+
+
+def test_public_rest_client_does_not_retry_non_mexc_json_510(monkeypatch):
+    calls = []
+
+    class Response:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, exc_type, exc, traceback):
+            return False
+
+        def read(self):
+            return b'{"code":510,"message":"not a MEXC throttle"}'
+
+    def fake_urlopen(request, timeout):
+        calls.append(request.full_url)
+        return Response()
+
+    monkeypatch.setattr("exchange_convergence.adapters.urlopen", fake_urlopen)
+    client = PublicRestClient(
+        base_url="https://example.test",
+        timeout_seconds=1,
+        min_request_interval_seconds=0,
+        max_retries=2,
+    )
+
+    assert client.get_json("/ping") == {
+        "code": 510, "message": "not a MEXC throttle"
+    }
+    assert len(calls) == 1
+

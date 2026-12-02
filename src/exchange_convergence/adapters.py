@@ -13,7 +13,7 @@ from dataclasses import dataclass, replace
 from decimal import Decimal
 from typing import Any
 from urllib.error import HTTPError, URLError
-from urllib.parse import urlencode, quote
+from urllib.parse import quote, urlencode, urlsplit
 from urllib.request import Request, urlopen
 
 from .models import (
@@ -48,6 +48,7 @@ class PublicRestClient:
         if timeout_seconds <= 0 or min_request_interval_seconds < 0 or max_retries < 0:
             raise ValueError("invalid HTTP client timing configuration")
         self.base_url = base_url.rstrip("/")
+        self._is_mexc_api = (urlsplit(self.base_url).hostname or "").lower() == "api.mexc.com"
         self.user_agent = user_agent
         self.timeout_seconds = timeout_seconds
         self.min_request_interval_seconds = min_request_interval_seconds
@@ -85,9 +86,25 @@ class PublicRestClient:
                 with urlopen(request, timeout=self.timeout_seconds) as response:
                     raw = response.read()
                 try:
-                    return json.loads(raw.decode("utf-8"))
+                    payload = json.loads(raw.decode("utf-8"))
                 except (UnicodeDecodeError, json.JSONDecodeError) as exc:
                     raise PublicApiError(f"non-JSON response from {path}") from exc
+
+                # MEXC Futures reports throttling in a successful HTTP response
+                # as JSON code 510. Treat it like HTTP 429 and back off before
+                # returning the final response to callers after retries expire.
+                if (
+                    self._is_mexc_api
+                    and isinstance(payload, dict)
+                    and str(payload.get("code")) == "510"
+                ):
+                    last_error = PublicApiError(
+                        f"MEXC rate limit from {path}: {payload.get('message', payload)!r}"
+                    )
+                    if attempt < self.max_retries:
+                        time.sleep(min(30.0, 2.0 ** (attempt + 1)))
+                        continue
+                return payload
             except HTTPError as exc:
                 last_error = exc
                 retryable = exc.code == 429 or 500 <= exc.code <= 599
@@ -526,6 +543,7 @@ class MexcPublicAdapter:
         self.client = client or PublicRestClient(
             base_url="https://api.mexc.com",
             min_request_interval_seconds=0.13,
+            max_retries=4,
         )
 
     def server_time_ms(self) -> int:
