@@ -526,7 +526,10 @@ def build_candidate_authorization(
     if effective_target_notional <= 0:
         raise ValueError("venue balances cannot cover paired margin and entry fees")
     def round_fill_to_exchange_step(
-        fill: BookFill, row: dict[str, str], label: str
+        fill: BookFill,
+        row: dict[str, str],
+        label: str,
+        book: OrderBook,
     ) -> BookFill:
         contract_size = D(row["contract_size_base"])
         qty_step = D(row["qty_step_native"])
@@ -539,14 +542,11 @@ def build_candidate_authorization(
         rounded_base = rounded_native * contract_size
         if rounded_base <= 0:
             raise ValueError(f"{label} leg rounds below zero at exchange quantity precision")
-        scale = rounded_base / fill.quantity_base
-        rounded = BookFill(
-            side=fill.side,
-            quantity_base=rounded_base,
-            notional_usdt=fill.notional_usdt * scale,
-            average_price=fill.average_price,
-            top_of_book_price=fill.top_of_book_price,
-        )
+
+        # Reprice the exact rounded quantity against the captured book. Scaling
+        # the pre-rounding VWAP is not reliable when the removed quantity came
+        # from a deeper price level.
+        rounded = _walk_quantity(book, side=fill.side, quantity_base=rounded_base)
         minimum_base = D(row["min_order_qty_native"]) * contract_size
         if rounded.quantity_base < minimum_base:
             raise ValueError(f"{label} leg is below exchange minimum base quantity")
@@ -555,6 +555,9 @@ def build_candidate_authorization(
             raise ValueError(f"{label} leg is below exchange minimum notional")
         return rounded
 
+    rich_execution_book, cheap_execution_book = (
+        (bitget_book, mexc_book) if rich_venue == "bitget" else (mexc_book, bitget_book)
+    )
     minimum_affordable_target = max(
         D(rich_inventory.get("min_notional_usdt", "0") or "0"),
         D(cheap_inventory.get("min_notional_usdt", "0") or "0"),
@@ -565,10 +568,11 @@ def build_candidate_authorization(
     ).quantize(D("0.01"), rounding=ROUND_DOWN)
     if max_affordable_target <= 0:
         raise ValueError("venue balances cannot cover paired margin and entry fees")
-    search_floor = max(
-        minimum_affordable_target,
-        max_affordable_target * D("0.90"),
-    )
+    # Search all the way down to the exchange-derived minimum executable
+    # notional. Precision balancing can legitimately discard more than 10%
+    # of the paper balance cap on coarse quantity grids; unused paper margin
+    # is preferable to a materially unmatched pair.
+    search_floor = minimum_affordable_target
     trial_target = max_affordable_target
     search_attempts = 0
     last_search_error = "no_quantity_grid_candidate_evaluated"
@@ -587,10 +591,12 @@ def build_candidate_authorization(
         else:
             try:
                 rounded_rich = round_fill_to_exchange_step(
-                    trial.pair_entry.rich_fill, rich_inventory, "rich"
+                    trial.pair_entry.rich_fill, rich_inventory, "rich",
+                    rich_execution_book,
                 )
                 rounded_cheap = round_fill_to_exchange_step(
-                    trial.pair_entry.cheap_fill, cheap_inventory, "cheap"
+                    trial.pair_entry.cheap_fill, cheap_inventory, "cheap",
+                    cheap_execution_book,
                 )
 
                 # Quantity-step rounding is venue-specific. If it leaves one
@@ -610,7 +616,8 @@ def build_candidate_authorization(
                         top_of_book_price=rounded_rich.top_of_book_price,
                     )
                     rounded_rich = round_fill_to_exchange_step(
-                        capped_rich, rich_inventory, "rich_capped_to_cheap_capacity"
+                        capped_rich, rich_inventory, "rich_capped_to_cheap_capacity",
+                        rich_execution_book,
                     )
                 elif cheap_was_capped:
                     cap_scale = rounded_rich.notional_usdt / rounded_cheap.notional_usdt
@@ -622,7 +629,8 @@ def build_candidate_authorization(
                         top_of_book_price=rounded_cheap.top_of_book_price,
                     )
                     rounded_cheap = round_fill_to_exchange_step(
-                        capped_cheap, cheap_inventory, "cheap_capped_to_rich_capacity"
+                        capped_cheap, cheap_inventory, "cheap_capped_to_rich_capacity",
+                        cheap_execution_book,
                     )
                 notional_gap = abs(
                     rounded_rich.notional_usdt - rounded_cheap.notional_usdt
@@ -631,7 +639,7 @@ def build_candidate_authorization(
                     rounded_rich.notional_usdt, rounded_cheap.notional_usdt
                 )
                 if (
-                    paired_notional >= max_affordable_target * D("0.90")
+                    paired_notional >= minimum_affordable_target
                     and notional_gap <= paired_notional * D("0.01")
                 ):
                     selected_pair = (
@@ -817,6 +825,7 @@ def build_candidate_authorization(
         "quantity_grid_search": {
             "attempts": search_attempts,
             "balance_capped_target_notional_usdt": str(max_affordable_target),
+            "minimum_executable_target_notional_usdt": str(minimum_affordable_target),
             "selected_trial_target_notional_usdt": str(grid_search_target),
             "paired_executable_notional_usdt": str(effective_target_notional),
             "notional_gap_usdt": str(notional_gap),
