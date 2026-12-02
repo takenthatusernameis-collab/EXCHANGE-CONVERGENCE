@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import csv
 import json
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 from xml.sax.saxutils import escape
@@ -84,72 +85,283 @@ def _write_csv(path: Path, points: list[dict[str, Any]]) -> None:
         writer.writerows({key: point.get(key) for key in FIELDS} for point in points)
 
 
+def _no_trade_baseline(points: list[dict[str, Any]]) -> bool:
+    """Return true only when every recorded cycle is demonstrably trade-free."""
+    if not points:
+        return False
+    for point in points:
+        if str(point.get("decision") or "").upper() != "NO_TRADE":
+            return False
+        open_positions = _number(point.get("open_positions_count"))
+        if open_positions is None or open_positions != 0:
+            return False
+        for field in ("realized_pnl_usdt", "unrealized_pnl_usdt"):
+            pnl = _number(point.get(field))
+            if pnl is None or abs(pnl) > 1e-12:
+                return False
+    return True
+
+
+def _timestamp_label(value: Any) -> str:
+    """Format timestamps consistently in UTC for chart axes."""
+    raw = str(value or "")
+    try:
+        parsed = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+        if parsed.tzinfo is None:
+            parsed = parsed.replace(tzinfo=timezone.utc)
+        return parsed.astimezone(timezone.utc).strftime("%d %b %H:%M")
+    except (TypeError, ValueError):
+        return raw[:16] or "Unknown"
+
+
 def _write_svg(path: Path, points: list[dict[str, Any]]) -> None:
-    width, height = 1000, 420
-    left, right, top, bottom = 82, 28, 30, 66
+    """Write a presentation-ready chart with readable axes and an honest activity status."""
+    width, height = 1100, 700
+    left, right, top, bottom = 100, 42, 190, 140
     plot_w, plot_h = width - left - right, height - top - bottom
-    valid = [(i, _number(p.get("equity_usdt"))) for i, p in enumerate(points)]
-    valid = [(i, value) for i, value in valid if value is not None]
-    if valid:
-        values = [value for _, value in valid]
+    valid = [
+        (index, _number(point.get("equity_usdt")))
+        for index, point in enumerate(points)
+    ]
+    valid = [(index, value) for index, value in valid if value is not None]
+    values = [value for _, value in valid]
+    if values:
         low, high = min(values), max(values)
-        pad = max((high - low) * 0.12, abs(high) * 0.002, 0.01)
-        low, high = low - pad, high + pad
-        def xy(index: int, value: float) -> tuple[float, float]:
-            x = left + (index / max(1, len(points) - 1)) * plot_w
-            y = top + (high - value) / (high - low) * plot_h
-            return x, y
-        segments: list[str] = []
-        current: list[str] = []
-        for index, value in enumerate(points):
-            number = _number(value.get("equity_usdt"))
-            if number is None:
-                if current:
-                    segments.append(" ".join(current))
-                    current = []
-                continue
-            x, y = xy(index, number)
-            current.append(f"{x:.2f},{y:.2f}")
-        if current:
-            segments.append(" ".join(current))
-        path_markup = "".join(
-            f'<polyline points="{segment}" fill="none" stroke="#2563eb" '
-            'stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>'
-            for segment in segments
+        span = high - low
+        pad = (
+            max(abs(high) * 0.02, 0.02)
+            if span <= max(abs(high) * 1e-10, 1e-10)
+            else max(span * 0.15, abs(high) * 0.001, 0.005)
         )
-        min_label, max_label = f"{low:.4f}", f"{high:.4f}"
+        low, high = low - pad, high + pad
     else:
-        path_markup = ""
-        min_label = max_label = "no valid marks"
-    latest = next(
-        (p for p in reversed(points) if _number(p.get("equity_usdt")) is not None),
-        None,
+        low, high = 0.0, 1.0
+
+    def xy(index: int, value: float) -> tuple[float, float]:
+        x = left + (index / max(1, len(points) - 1)) * plot_w
+        y = top + (high - value) / (high - low) * plot_h
+        return x, y
+
+    # Break the curve at missing marks; do not imply continuity across unknown values.
+    segments: list[str] = []
+    current_segment: list[str] = []
+    for index, point in enumerate(points):
+        value = _number(point.get("equity_usdt"))
+        if value is None:
+            if current_segment:
+                segments.append(" ".join(current_segment))
+                current_segment = []
+            continue
+        x, y = xy(index, value)
+        current_segment.append(f"{x:.2f},{y:.2f}")
+    if current_segment:
+        segments.append(" ".join(current_segment))
+    curve_markup = "".join(
+        f'<polyline points="{segment}" fill="none" stroke="#2563eb" '
+        'stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>'
+        for segment in segments
     )
-    latest_label = (
-        f'{_number(latest["equity_usdt"]):.4f} USDT' if latest else "Mark unavailable"
+    marker_markup = "".join(
+        (
+            f'<circle cx="{xy(index, value)[0]:.2f}" cy="{xy(index, value)[1]:.2f}" '
+            f'r="{5 if position in (0, len(valid) - 1) else 2.4}" fill="#2563eb">'
+            f'<title>{escape(str(points[index].get("timestamp_utc", "")))} · '
+            f'{value:.6f} USDT</title></circle>'
+        )
+        for position, (index, value) in enumerate(valid)
     )
-    title = "Paper portfolio equity"
+
+    y_grid: list[str] = []
+    for tick in range(5):
+        value = high - (high - low) * tick / 4
+        y = top + plot_h * tick / 4
+        label = f"{value:,.2f}" if abs(high - low) >= 0.01 else f"{value:,.4f}"
+        y_grid.append(
+            f'<line x1="{left}" y1="{y:.2f}" x2="{width-right}" y2="{y:.2f}" '
+            'stroke="#e5e7eb" stroke-width="1"/>'
+            f'<text x="{left-14}" y="{y+4:.2f}" text-anchor="end" '
+            f'font-family="Arial,sans-serif" font-size="12" fill="#4b5563">{label}</text>'
+        )
+
+    x_ticks: list[str] = []
+    if points:
+        tick_indices = sorted({
+            round(step * (len(points) - 1) / 4) for step in range(5)
+        })
+        for index in tick_indices:
+            x, _ = xy(index, _number(points[index].get("equity_usdt")) or 0.0)
+            label = escape(_timestamp_label(points[index].get("timestamp_utc")))
+            x_ticks.append(
+                f'<line x1="{x:.2f}" y1="{top+plot_h}" x2="{x:.2f}" '
+                f'y2="{top+plot_h+6}" stroke="#9ca3af"/>'
+                f'<text x="{x:.2f}" y="{top+plot_h+27}" text-anchor="middle" '
+                'font-family="Arial,sans-serif" font-size="11" fill="#4b5563">'
+                f'{label}</text>'
+            )
+
+    initial = valid[0][1] if valid else None
+    latest = valid[-1][1] if valid else None
+    net_pnl = latest - initial if latest is not None and initial is not None else None
+    return_pct = (
+        (latest / initial - 1.0) * 100.0
+        if latest is not None and initial is not None and initial != 0
+        else None
+    )
+    drawdowns = [
+        value for point in points
+        if (value := _number(point.get("drawdown_pct"))) is not None
+    ]
+    max_drawdown = max(drawdowns) if drawdowns else None
+    no_trades = _no_trade_baseline(points)
+
+    def money(value: float | None) -> str:
+        return f"{value:,.2f} USDT" if value is not None else "Unavailable"
+
+    def percent(value: float | None) -> str:
+        return f"{value:.2f}%" if value is not None else "Unavailable"
+
+    status = "NO TRADES RECORDED" if no_trades else (
+        "PAPER EQUITY" if valid else "NO VALID EQUITY MARKS"
+    )
+    status_fill = "#f3f4f6"
+    status_text = "#374151"
+    card_specs = [
+        ("INITIAL CAPITAL", money(initial)),
+        ("LATEST EQUITY", money(latest)),
+        ("NET P&L", money(net_pnl)),
+        ("RETURN", percent(return_pct)),
+        ("MAX DRAWDOWN", percent(max_drawdown)),
+    ]
+    card_width, card_gap = 180, 14
+    cards: list[str] = []
+    for index, (label, value) in enumerate(card_specs):
+        x = left + index * (card_width + card_gap)
+        cards.append(
+            f'<rect x="{x}" y="91" width="{card_width}" height="72" rx="9" '
+            'fill="#f9fafb" stroke="#e5e7eb"/>'
+            f'<text x="{x+14}" y="116" font-family="Arial,sans-serif" '
+            f'font-size="10" font-weight="bold" letter-spacing="0.5" '
+            f'fill="#6b7280">{escape(label)}</text>'
+            f'<text x="{x+14}" y="145" font-family="Arial,sans-serif" '
+            f'font-size="17" font-weight="bold" fill="#111827">{escape(value)}</text>'
+        )
+
+    latest_timestamp = (
+        escape(str(points[-1].get("timestamp_utc") or "")) if points else "No cycles yet"
+    )
     subtitle = (
-        f'{len(points)} cycle points · {len(valid)} valid marks · '
-        f'{escape(str(points[-1].get("timestamp_utc", ""))) if points else "no cycles"}'
+        f"{len(points)} completed cycle points · {len(valid)} valid equity marks · "
+        f"latest mark {latest_timestamp} (UTC)"
     )
-    initial_value = _number(points[0].get("equity_usdt")) if points else None
-    initial_label = f"{initial_value:.4f} USDT" if initial_value is not None else "Unavailable"
+    if no_trades:
+        activity_note = (
+            f"{len(points)} recorded cycles; every decision was NO_TRADE, no positions "
+            "were open, and recorded realized/unrealized P&L remained zero. The flat "
+            "line is the unchanged starting-capital baseline, not a trading return."
+        )
+    else:
+        activity_note = (
+            "Marks are plotted only when equity is available. Missing marks create gaps; "
+            "they are never forward-filled or replaced with synthetic returns."
+        )
     svg = f"""<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" viewBox="0 0 {width} {height}">
+<title>Exchange Convergence paper portfolio equity curve</title>
+<desc>{escape(status)}. {escape(activity_note)}</desc>
 <rect width="100%" height="100%" fill="#ffffff"/>
-<text x="{left}" y="22" font-family="Arial,sans-serif" font-size="18" font-weight="bold" fill="#111827">{title}</text>
-<text x="{left}" y="43" font-family="Arial,sans-serif" font-size="11" fill="#6b7280">{escape(subtitle)}</text>
-<line x1="{left}" y1="{top}" x2="{left}" y2="{top + plot_h}" stroke="#d1d5db"/>
-<line x1="{left}" y1="{top + plot_h}" x2="{width-right}" y2="{top + plot_h}" stroke="#d1d5db"/>
-<line x1="{left}" y1="{top + plot_h/2:.2f}" x2="{width-right}" y2="{top + plot_h/2:.2f}" stroke="#e5e7eb" stroke-dasharray="4 4"/>
-<text x="8" y="{top+4}" font-family="Arial,sans-serif" font-size="11" fill="#6b7280">{escape(max_label)}</text>
-<text x="8" y="{top+plot_h}" font-family="Arial,sans-serif" font-size="11" fill="#6b7280">{escape(min_label)}</text>
-{path_markup}
-<text x="{left}" y="{height-26}" font-family="Arial,sans-serif" font-size="12" fill="#374151">Initial: {escape(initial_label)}</text>
-<text x="{width-right}" y="{height-26}" text-anchor="end" font-family="Arial,sans-serif" font-size="12" font-weight="bold" fill="#111827">Latest: {escape(latest_label)}</text>
+<text x="{left}" y="42" font-family="Arial,sans-serif" font-size="22" font-weight="bold" fill="#111827">Exchange Convergence — Paper Equity</text>
+<text x="{left}" y="67" font-family="Arial,sans-serif" font-size="12" fill="#6b7280">{escape(subtitle)}</text>
+<rect x="{width-280}" y="25" width="238" height="36" rx="18" fill="{status_fill}" stroke="#d1d5db"/>
+<text x="{width-161}" y="48" text-anchor="middle" font-family="Arial,sans-serif" font-size="12" font-weight="bold" fill="{status_text}">{escape(status)}</text>
+{''.join(cards)}
+<text x="25" y="{top+plot_h/2}" transform="rotate(-90 25 {top+plot_h/2})" text-anchor="middle" font-family="Arial,sans-serif" font-size="12" fill="#374151">Equity (USDT)</text>
+{''.join(y_grid)}
+<line x1="{left}" y1="{top+plot_h}" x2="{width-right}" y2="{top+plot_h}" stroke="#9ca3af" stroke-width="1.2"/>
+{''.join(x_ticks)}
+{curve_markup}
+{marker_markup}
+<text x="{left}" y="{height-48}" font-family="Arial,sans-serif" font-size="11" fill="#6b7280">Completed paper cycle (UTC)</text>
+<rect x="{left}" y="{height-34}" width="{plot_w}" height="1" fill="#e5e7eb"/>
+<text x="{left}" y="{height-13}" font-family="Arial,sans-serif" font-size="11" fill="#4b5563">{escape(activity_note)}</text>
 </svg>
 """
     path.write_text(svg, encoding="utf-8")
+
+
+def _write_markdown(path: Path, points: list[dict[str, Any]]) -> None:
+    """Write a plain-language report alongside the chart and machine-readable CSV."""
+    valid = [
+        (point, value)
+        for point in points
+        if (value := _number(point.get("equity_usdt"))) is not None
+    ]
+    initial = valid[0][1] if valid else None
+    latest_point, latest = valid[-1] if valid else (None, None)
+    net_pnl = latest - initial if latest is not None and initial is not None else None
+    return_pct = (
+        (latest / initial - 1.0) * 100.0
+        if latest is not None and initial is not None and initial != 0
+        else None
+    )
+    drawdowns = [
+        value for point in points
+        if (value := _number(point.get("drawdown_pct"))) is not None
+    ]
+    max_drawdown = max(drawdowns) if drawdowns else None
+    latest_open = _number(latest_point.get("open_positions_count")) if latest_point else None
+    latest_decision = str(latest_point.get("decision") or "Unavailable") if latest_point else "Unavailable"
+    timestamp = str(latest_point.get("timestamp_utc") or "Unavailable") if latest_point else "Unavailable"
+    no_trades = _no_trade_baseline(points)
+
+    def money(value: float | None) -> str:
+        return f"{value:,.2f} USDT" if value is not None else "Unavailable"
+
+    def percent(value: float | None) -> str:
+        return f"{value:.2f}%" if value is not None else "Unavailable"
+
+    if no_trades:
+        activity = (
+            f"**No trades have been recorded in these {len(points)} cycles.** Every "
+            "decision was NO_TRADE, no positions were open, and realized and "
+            "unrealized P&L remained zero. The flat equity line therefore represents "
+            "unchanged starting capital, not a profitable or loss-making trading result."
+        )
+    else:
+        activity = (
+            "The chart uses only recorded equity marks. Missing marks are left "
+            "unavailable rather than forward-filled or converted into synthetic returns."
+        )
+
+    report = f"""# Exchange Convergence — live paper equity
+
+**Latest mark (UTC):** {timestamp}
+
+![Paper portfolio equity curve](equity_curve.svg)
+
+## Performance summary
+
+| Measure | Latest recorded value |
+|---|---:|
+| Initial capital | {money(initial)} |
+| Latest marked equity | {money(latest)} |
+| Net P&L | {money(net_pnl)} |
+| Return since first mark | {percent(return_pct)} |
+| Maximum recorded drawdown | {percent(max_drawdown)} |
+| Completed cycle points | {len(points)} |
+| Valid equity marks | {len(valid)} |
+| Open positions at latest valid mark | {int(latest_open) if latest_open is not None else "Unavailable"} |
+| Latest decision | **{latest_decision}** |
+
+## What the curve means
+
+{activity}
+
+The CSV contains the cycle-by-cycle data. The append-only JSONL history on the paper-state branch is the canonical record; this report and the SVG are presentation views.
+
+- [Open the SVG chart](equity_curve.svg)
+- [Open the cycle-by-cycle CSV](equity_curve.csv)
+- [Inspect the canonical JSONL ledger](https://github.com/takenthatusernameis-collab/EXCHANGE-CONVERGENCE/blob/paper-state/equity_curve.jsonl)
+"""
+    path.write_text(report, encoding="utf-8")
 
 
 def update_equity_curve(
