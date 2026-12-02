@@ -48,58 +48,6 @@ def _rows(path: Path) -> list[dict[str, Any]]:
     return result
 
 
-def merge_execution_risk_observations(
-    source: Path,
-    state_dir: Path,
-    *,
-    now_ms: int | None = None,
-    retention_hours: int = EXECUTION_RISK_RETENTION_HOURS,
-) -> dict[str, int]:
-    """Merge a risk-only observation stream without polluting forecast features."""
-    if retention_hours <= 0:
-        raise ValueError("execution-risk retention must be positive")
-    now_ms = now_ms or int(datetime.now(timezone.utc).timestamp() * 1000)
-    cutoff_ms = now_ms - retention_hours * HOUR_MS
-    state_dir.mkdir(parents=True, exist_ok=True)
-    target = state_dir / "recent_execution_risk_observations.jsonl"
-
-    existing_raw = _rows(target)
-    incoming_raw = _rows(source)
-    existing, _ = screen_research_observations(existing_raw)
-    combined, rejected = screen_research_observations([*existing_raw, *incoming_raw])
-    retained = [
-        row for row in combined
-        if cutoff_ms <= int(row["observed_at_ms"]) <= now_ms
-    ]
-    retained.sort(
-        key=lambda row: (int(row["observed_at_ms"]), str(row["base_asset"]).upper())
-    )
-    existing_keys = {
-        (str(row["base_asset"]).upper(), int(row["observed_at_ms"]))
-        for row in existing
-        if cutoff_ms <= int(row["observed_at_ms"]) <= now_ms
-    }
-    retained_keys = {
-        (str(row["base_asset"]).upper(), int(row["observed_at_ms"]))
-        for row in retained
-    }
-    temporary = target.with_suffix(".jsonl.tmp")
-    temporary.write_text(
-        "".join(
-            json.dumps(row, sort_keys=True, separators=(",", ":")) + "\n"
-            for row in retained
-        ),
-        encoding="utf-8",
-    )
-    temporary.replace(target)
-    return {
-        "added": len(retained_keys - existing_keys),
-        "retained": len(retained),
-        "expired_or_rejected": max(0, len(existing_raw) + len(incoming_raw) - len(retained)),
-        "quality_rejections": sum(rejected.values()),
-    }
-
-
 def append_observations(
     source: Path,
     state_dir: Path,
@@ -124,9 +72,29 @@ def append_observations(
     incoming = screen_research_observations(_rows(source))[0]
 
     # Keep a separate short high-frequency tape for one-minute legging-risk
-    # calibration. This helper re-screens the combined source once, so both
-    # capture streams use identical quality and duplicate/conflict rules.
-    merge_execution_risk_observations(source, state_dir, now_ms=now_ms)
+    # calibration. The hourly feature cache below must not erase these rows.
+    risk_target = state_dir / "recent_execution_risk_observations.jsonl"
+    risk_cutoff_ms = now_ms - EXECUTION_RISK_RETENTION_HOURS * HOUR_MS
+    risk_rows_by_key: dict[tuple[str, int], dict[str, Any]] = {}
+    for row in [*screen_research_observations(_rows(risk_target))[0], *incoming]:
+        try:
+            asset = str(row["base_asset"]).upper()
+            stamp = int(row["observed_at_ms"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        if not asset or stamp < risk_cutoff_ms or stamp > now_ms:
+            continue
+        risk_rows_by_key[(asset, stamp)] = row
+    risk_rows = sorted(
+        risk_rows_by_key.values(),
+        key=lambda row: (int(row["observed_at_ms"]), str(row["base_asset"]).upper()),
+    )
+    risk_temporary = risk_target.with_suffix(".jsonl.tmp")
+    risk_temporary.write_text(
+        "".join(json.dumps(row, sort_keys=True, separators=(",", ":")) + "\n" for row in risk_rows),
+        encoding="utf-8",
+    )
+    risk_temporary.replace(risk_target)
     selected: dict[tuple[str, int], dict[str, Any]] = {}
     for row in existing:
         try:
@@ -268,16 +236,12 @@ def build_report(source: Path, output: Path, *, now_ms: int | None = None) -> di
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--append-file", type=Path)
-    parser.add_argument("--merge-risk-file", type=Path)
     parser.add_argument("--state-dir", type=Path, required=True)
     parser.add_argument("--evaluate", action="store_true")
     args = parser.parse_args(argv)
     if args.append_file:
         added = append_observations(args.append_file, args.state_dir)
         print(json.dumps({"observations_added": added}))
-    if args.merge_risk_file:
-        merged = merge_execution_risk_observations(args.merge_risk_file, args.state_dir)
-        print(json.dumps({"execution_risk_merge": merged}, sort_keys=True))
     if args.evaluate:
         report = build_report(
             args.state_dir / "research_observations.jsonl",
@@ -289,8 +253,8 @@ def main(argv: list[str] | None = None) -> int:
             "horizons": report["horizons"],
             "paper_entry_authorized": False,
         }, indent=2))
-    if not args.append_file and not args.merge_risk_file and not args.evaluate:
-        parser.error("at least one of --append-file, --merge-risk-file or --evaluate is required")
+    if not args.append_file and not args.evaluate:
+        parser.error("at least one of --append-file or --evaluate is required")
     return 0
 
 
