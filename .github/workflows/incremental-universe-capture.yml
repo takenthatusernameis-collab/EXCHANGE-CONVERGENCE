@@ -78,9 +78,22 @@ jobs:
           RECOVERY_GRACE_SECONDS: "${{ github.event_name == 'workflow_dispatch' && inputs['recovery-grace-seconds'] || '120' }}"
           RECORD_RAW_FRAMES: "${{ github.event_name == 'workflow_dispatch' && inputs['record-raw-frames'] || 'false' }}"
         run: |
+          # The CLI accepts 60–1800 seconds. Clamp oversized manual inputs
+          # and fall back safely for malformed/undersized values before retrying.
+          raw_duration="${DURATION_SECONDS:-600}"
+          if [[ "$raw_duration" =~ ^[0-9]+$ ]] && (( raw_duration >= 60 )); then
+            duration_seconds="$raw_duration"
+            if (( duration_seconds > 1800 )); then
+              echo "::warning::Requested capture duration ${duration_seconds}s exceeds the 1800s limit; clamping to 1800s."
+              duration_seconds=1800
+            fi
+          else
+            echo "::warning::Invalid capture duration '${raw_duration}'; using the 600s default."
+            duration_seconds=600
+          fi
           args=(
             --output-dir incremental-capture-output
-            --duration-seconds "$DURATION_SECONDS"
+            --duration-seconds "$duration_seconds"
             --max-symbols 0
             --shard-size 40
             --max-reconnects 3
@@ -372,7 +385,7 @@ jobs:
             cp "${GITHUB_WORKSPACE}/paper-state/background_event_study.json" .
           fi
           git add portfolio_state.json paper_cycle_events.jsonl paper_positions.jsonl latest_cycle_report.json
-          for file in equity_curve.jsonl equity_curve.csv equity_curve.svg research_observations.jsonl recent_execution_risk_observations.jsonl incremental_depth_canary_history.jsonl background_event_study.json walk_forward_forecast.json; do
+          for file in equity_curve.jsonl equity_curve.csv equity_curve.svg equity_curve.md research_observations.jsonl recent_execution_risk_observations.jsonl incremental_depth_canary_history.jsonl background_event_study.json walk_forward_forecast.json; do
             if [[ -f "$file" ]]; then git add "$file"; fi
           done
           if git diff --cached --quiet; then
