@@ -314,20 +314,20 @@ def test_exit_plan_triggers_per_venue_margin_guard_even_when_other_leg_offsets_l
         })
     funding_path = tmp_path / "funding.jsonl"
     _write_funding(funding_path, rows)
-    rich_entry = BookFill(OrderSide.SELL, D("10") / D("102"), D("10"), D("102"), D("102"))
-    cheap_entry = BookFill(OrderSide.BUY, D("0.1"), D("10"), D("100"), D("100"))
+    rich_entry = BookFill(OrderSide.SELL, D("100") / D("102"), D("100"), D("102"), D("102"))
+    cheap_entry = BookFill(OrderSide.BUY, D("1.0"), D("100"), D("100"), D("100"))
     position = PaperPosition(
         position_id="paper-margin-guard", symbol="BTC", rich_venue="bitget",
         entry_timestamp_ms=entry_time, authorization=None,
         rich_entry_fill=rich_entry, cheap_entry_fill=cheap_entry,
-        entry_fees_usdt=D("0.002"),
+        entry_fees_usdt=D("0.02"),
     )
     plan = build_exit_plan(
         position=position, depth_dir=depth,
         funding_observations_path=funding_path, now_ms=now,
     )
-    assert plan.rich_leg_mark_to_market_pnl_usdt < D("-1")
-    assert plan.cheap_leg_mark_to_market_pnl_usdt > D("1")
+    assert plan.rich_leg_mark_to_market_pnl_usdt < D("-10")
+    assert plan.cheap_leg_mark_to_market_pnl_usdt > D("10")
     assert plan.mark_to_market_pnl_usdt > D("-1")
     assert plan.per_venue_margin_loss_guard_usdt == D("-10.00")
     assert plan.should_exit
