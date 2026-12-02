@@ -128,10 +128,22 @@ def test_funding_forecast_respects_next_rate_update_vs_next_settlement():
     assert uncertainty == 0
 
 
-def test_candidate_authorization_joins_forecast_books_funding_and_all_costs(tmp_path):
+@pytest.mark.parametrize(
+    ("bitget_qty_step", "mexc_qty_step", "minimum_paired_notional"),
+    [
+        ("0.0098", "0.006", D("89.98")),
+        # A coarse Bitget quantity grid reduces its executable leg to $76.50.
+        # MEXC must be rounded down to that real capacity and re-priced, even
+        # though the matched pair uses less than 90% of the theoretical cap.
+        ("0.25", "0.01", D("75")),
+    ],
+)
+def test_candidate_authorization_joins_forecast_books_funding_and_all_costs(
+    tmp_path, bitget_qty_step, mexc_qty_step, minimum_paired_notional,
+):
     now = 1_700_000_000_000
     depth = _write_common_inputs(
-        tmp_path, now, bitget_qty_step="0.0098", mexc_qty_step="0.006"
+        tmp_path, now, bitget_qty_step=bitget_qty_step, mexc_qty_step=mexc_qty_step
     )
     funding_path = tmp_path / "funding.jsonl"
     funding_rows = []
@@ -211,7 +223,10 @@ def test_candidate_authorization_joins_forecast_books_funding_and_all_costs(tmp_
     assert diagnostic["balance_limited_sizing"] is True
     assert diagnostic["precision_limited_sizing"] is True
     assert diagnostic["quantity_grid_search"]["attempts"] >= 1
-    assert D(diagnostic["quantity_grid_search"]["paired_executable_notional_usdt"]) >= D("89.98")
+    paired_notional = D(diagnostic["quantity_grid_search"]["paired_executable_notional_usdt"])
+    notional_gap = D(diagnostic["quantity_grid_search"]["notional_gap_usdt"])
+    assert paired_notional >= minimum_paired_notional
+    assert notional_gap <= paired_notional * D("0.01")
     assert diagnostic["venue_balances_usdt"] == {"bitget": "50", "mexc": "50"}
 
 
