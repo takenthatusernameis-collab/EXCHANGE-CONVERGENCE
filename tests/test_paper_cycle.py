@@ -28,8 +28,10 @@ def test_cycle_records_observation_but_never_authorizes_entry(tmp_path: Path) ->
     assert report["cycle"]["quality_pass_observations"] == 123
     assert report["cycle"]["diagnostic_candidate_count"] == 1
     assert report["cycle"]["paper_entry_authorized"] is False
-    assert report["portfolio"]["initial_capital_usdt"] == 10.0
-    assert report["portfolio"]["equity_usdt"] == 10.0
+    assert report["portfolio"]["initial_capital_usdt"] == 100.0
+    assert report["portfolio"]["equity_usdt"] == 100.0
+    assert report["portfolio"]["venue_cash_balances_usdt"] == {"bitget": "50", "mexc": "50"}
+    assert report["portfolio"]["capital_contribution_this_cycle_usdt"] == 0.0
     assert report["portfolio"]["strategy_entries_enabled"] is False
 
 
@@ -59,8 +61,114 @@ def test_missing_capture_fails_closed_and_preserves_equity(tmp_path: Path) -> No
     )
     assert report["cycle"]["capture_input_present"] is False
     assert report["cycle"]["paper_entry_authorized"] is False
-    assert report["portfolio"]["equity_usdt"] == 10.0
+    assert report["portfolio"]["equity_usdt"] == 100.0
     assert "current paired capture input missing" in report["cycle"]["activation_blockers"]
+
+
+def test_legacy_ten_usdt_no_trade_account_is_migrated_with_audited_contribution(tmp_path: Path) -> None:
+    state = tmp_path / "state"
+    state.mkdir()
+    (state / "portfolio_state.json").write_text(json.dumps({
+        "initial_capital_usdt": 10.0,
+        "equity_usdt": 10.0,
+        "realized_equity_usdt": 10.0,
+        "realized_pnl_usdt": 0.0,
+        "peak_equity_usdt": 10.0,
+        "max_drawdown_pct": 0.0,
+        "open_positions_count": 0,
+        "open_positions": [],
+        "cumulative_capital_contributions_usdt": 0.0,
+    }), encoding="utf-8")
+    (state / "paper_positions.jsonl").write_text("", encoding="utf-8")
+    old_cycles = [
+        {
+            "cycle_id": f"legacy-{index}",
+            "timestamp_utc": f"2026-12-01T10:0{index}:00+00:00",
+            "decision": "NO_TRADE",
+            "paper_positions_opened_this_cycle": 0,
+            "paper_positions_closed_this_cycle": 0,
+        }
+        for index in range(2)
+    ]
+    (state / "paper_cycle_events.jsonl").write_text(
+        "".join(json.dumps(row) + "\n" for row in old_cycles),
+        encoding="utf-8",
+    )
+    old_points = [
+        {
+            "cycle_id": row["cycle_id"],
+            "timestamp_utc": row["timestamp_utc"],
+            "equity_usdt": 10.0,
+            "realized_equity_usdt": 10.0,
+            "realized_pnl_usdt": 0.0,
+            "unrealized_pnl_usdt": 0.0,
+            "peak_equity_usdt": 10.0,
+            "drawdown_pct": 0.0,
+            "open_positions_count": 0,
+            "decision": "NO_TRADE",
+            "mark_status": "realized_only_no_open_positions",
+        }
+        for row in old_cycles
+    ]
+    (state / "equity_curve.jsonl").write_text(
+        "".join(json.dumps(row) + "\n" for row in old_points),
+        encoding="utf-8",
+    )
+    summary = tmp_path / "summary.json"
+    summary.write_text(json.dumps({"input_present": False, "counts": {}}), encoding="utf-8")
+
+    report = run_cycle(
+        observation_summary=summary,
+        state_dir=state,
+        run_id="capital-migration",
+        now=datetime(2026, 12, 2, tzinfo=timezone.utc),
+    )
+
+    portfolio = report["portfolio"]
+    assert portfolio["original_initial_capital_usdt"] == 10.0
+    assert portfolio["initial_capital_usdt"] == 100.0
+    assert portfolio["capital_contribution_this_cycle_usdt"] == 90.0
+    assert portfolio["cumulative_capital_contributions_usdt"] == 90.0
+    assert portfolio["venue_cash_balances_usdt"] == {"bitget": "50", "mexc": "50"}
+    assert portfolio["equity_usdt"] == 100.0
+    assert report["cycle"]["capital_contribution_usdt"] == 90.0
+    assert report["cycle"]["capital_contribution_by_venue_usdt"] == {
+        "bitget": 45.0, "mexc": 45.0,
+    }
+    curve = [
+        json.loads(line)
+        for line in (state / "equity_curve.jsonl").read_text(encoding="utf-8").splitlines()
+    ]
+    assert [point.get("capital_contribution_usdt", 0.0) for point in curve] == [0.0, 0.0, 90.0]
+    assert "90.00 USDT" in (state / "equity_curve.md").read_text(encoding="utf-8")
+    assert "Net trading P&L | 0.00 USDT" in (state / "equity_curve.md").read_text(encoding="utf-8")
+
+
+def test_legacy_capital_migration_refuses_to_rebase_any_trade_history(tmp_path: Path) -> None:
+    state = tmp_path / "state"
+    state.mkdir()
+    (state / "portfolio_state.json").write_text(json.dumps({
+        "initial_capital_usdt": 10.0,
+        "open_positions_count": 0,
+        "open_positions": [],
+    }), encoding="utf-8")
+    (state / "paper_positions.jsonl").write_text("", encoding="utf-8")
+    (state / "paper_cycle_events.jsonl").write_text(json.dumps({
+        "cycle_id": "prior-trade",
+        "paper_positions_opened_this_cycle": 1,
+        "paper_positions_closed_this_cycle": 0,
+    }) + "\n", encoding="utf-8")
+    summary = tmp_path / "summary.json"
+    summary.write_text(json.dumps({"input_present": False, "counts": {}}), encoding="utf-8")
+
+    import pytest
+    with pytest.raises(ValueError, match="paper capital increase blocked"):
+        run_cycle(
+            observation_summary=summary,
+            state_dir=state,
+            run_id="unsafe-capital-migration",
+            now=datetime(2026, 12, 2, tzinfo=timezone.utc),
+        )
 
 
 
@@ -129,8 +237,8 @@ def test_open_position_equity_is_marked_to_market_when_fresh_exit_evidence_exist
     state = tmp_path / "state"
     state.mkdir()
     (state / "portfolio_state.json").write_text(json.dumps({
-        "initial_capital_usdt": 10.0, "open_positions_count": 1,
-        "peak_equity_usdt": 10.0, "max_drawdown_pct": 0.0,
+        "initial_capital_usdt": 100.0, "open_positions_count": 1,
+        "peak_equity_usdt": 100.0, "max_drawdown_pct": 0.0,
     }))
     (state / "paper_positions.jsonl").write_text("")
     summary = tmp_path / "summary.json"
@@ -143,8 +251,8 @@ def test_open_position_equity_is_marked_to_market_when_fresh_exit_evidence_exist
         depth_dir=tmp_path / "depth", funding_observations=tmp_path / "funding.jsonl",
     )
     assert report["portfolio"]["unrealized_pnl_usdt"] == -0.5
-    assert report["portfolio"]["equity_usdt"] == 9.5
-    assert report["portfolio"]["max_drawdown_pct"] == 5.0
+    assert report["portfolio"]["equity_usdt"] == 99.5
+    assert report["portfolio"]["max_drawdown_pct"] == 0.5
     assert report["portfolio"]["equity_status"].startswith("net_liquidation_marked")
 
 
@@ -154,8 +262,8 @@ def test_exit_trigger_does_not_rotate_into_an_alternative_that_fails_switch_hurd
     state = tmp_path / "state"
     state.mkdir()
     (state / "portfolio_state.json").write_text(json.dumps({
-        "initial_capital_usdt": 10.0, "open_positions_count": 1,
-        "peak_equity_usdt": 10.0, "max_drawdown_pct": 0.0,
+        "initial_capital_usdt": 100.0, "open_positions_count": 1,
+        "peak_equity_usdt": 100.0, "max_drawdown_pct": 0.0,
     }))
     (state / "paper_positions.jsonl").write_text("")
     summary = tmp_path / "summary.json"
@@ -196,8 +304,8 @@ def test_switch_requires_a_validated_remaining_value_for_current_position(tmp_pa
     state = tmp_path / "state"
     state.mkdir()
     (state / "portfolio_state.json").write_text(json.dumps({
-        "initial_capital_usdt": 10.0, "open_positions_count": 1,
-        "peak_equity_usdt": 10.0, "max_drawdown_pct": 0.0,
+        "initial_capital_usdt": 100.0, "open_positions_count": 1,
+        "peak_equity_usdt": 100.0, "max_drawdown_pct": 0.0,
     }))
     (state / "paper_positions.jsonl").write_text("")
     summary = tmp_path / "summary.json"
@@ -267,8 +375,8 @@ def test_switch_rejects_full_horizon_forecast_when_current_position_has_shorter_
     state = tmp_path / "state"
     state.mkdir()
     (state / "portfolio_state.json").write_text(json.dumps({
-        "initial_capital_usdt": 10.0, "open_positions_count": 1,
-        "peak_equity_usdt": 10.0, "max_drawdown_pct": 0.0,
+        "initial_capital_usdt": 100.0, "open_positions_count": 1,
+        "peak_equity_usdt": 100.0, "max_drawdown_pct": 0.0,
     }))
     (state / "paper_positions.jsonl").write_text("")
     summary = tmp_path / "summary.json"
@@ -308,8 +416,8 @@ def test_failed_reentry_after_switch_exit_is_recorded_as_exit_not_hold(tmp_path,
     state = tmp_path / "state"
     state.mkdir()
     (state / "portfolio_state.json").write_text(json.dumps({
-        "initial_capital_usdt": 10.0, "open_positions_count": 1,
-        "peak_equity_usdt": 10.0, "max_drawdown_pct": 0.0,
+        "initial_capital_usdt": 100.0, "open_positions_count": 1,
+        "peak_equity_usdt": 100.0, "max_drawdown_pct": 0.0,
     }))
     (state / "paper_positions.jsonl").write_text("")
     summary = tmp_path / "summary.json"

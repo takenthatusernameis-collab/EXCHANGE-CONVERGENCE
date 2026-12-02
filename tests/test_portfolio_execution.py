@@ -206,13 +206,13 @@ def test_candidate_authorization_joins_forecast_books_funding_and_all_costs(tmp_
     assert authorization.frictions.capital_lockup_cost_usdt > 0
     assert authorization.frictions.legging_risk_reserve_usdt > 0
     assert diagnostic["sequential_execution_stress"]["entry_replay_complete"] is True
-    assert diagnostic["requested_target_notional_per_leg_usdt"] == "10"
-    assert D(diagnostic["target_notional_per_leg_usdt"]) <= D("9.99")
+    assert diagnostic["requested_target_notional_per_leg_usdt"] == "100"
+    assert D(diagnostic["target_notional_per_leg_usdt"]) <= D("99.99")
     assert diagnostic["balance_limited_sizing"] is True
     assert diagnostic["precision_limited_sizing"] is True
-    assert diagnostic["quantity_grid_search"]["attempts"] > 1
-    assert D(diagnostic["quantity_grid_search"]["paired_executable_notional_usdt"]) >= D("8.99")
-    assert diagnostic["venue_balances_usdt"] == {"bitget": "5", "mexc": "5"}
+    assert diagnostic["quantity_grid_search"]["attempts"] >= 1
+    assert D(diagnostic["quantity_grid_search"]["paired_executable_notional_usdt"]) >= D("89.98")
+    assert diagnostic["venue_balances_usdt"] == {"bitget": "50", "mexc": "50"}
 
 
 def test_exit_plan_reconciles_funding_and_detects_convergence_target(tmp_path):

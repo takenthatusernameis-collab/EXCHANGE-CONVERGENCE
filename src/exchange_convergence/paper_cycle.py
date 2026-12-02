@@ -14,6 +14,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from .capital import PAPER_CAPITAL_USDT
 from .decision_engine import decide_cycle
 from .paper import PaperLedger
 from .portfolio_execution import build_candidate_authorization, build_exit_plan
@@ -21,7 +22,7 @@ from .operational_reliability import evaluate_operational_reliability
 from .equity_curve import update_equity_curve
 
 
-INITIAL_CAPITAL_USDT = 10.0
+INITIAL_CAPITAL_USDT = float(PAPER_CAPITAL_USDT)
 
 
 def _read_json(path: Path) -> dict[str, Any]:
@@ -79,7 +80,59 @@ def run_cycle(
     open_positions = position_ledger.open_positions
     if int(previous.get("open_positions_count", 0) or 0) > 0 and not position_ledger_path.exists():
         raise ValueError("persisted portfolio reports open positions but the append-only position ledger is missing")
-    initial_capital = float(previous.get("initial_capital_usdt", INITIAL_CAPITAL_USDT))
+
+    prior_initial_capital = float(
+        previous.get("initial_capital_usdt") or INITIAL_CAPITAL_USDT
+    )
+    original_initial_capital = float(
+        previous.get("original_initial_capital_usdt", prior_initial_capital)
+    )
+    initial_capital = max(prior_initial_capital, INITIAL_CAPITAL_USDT)
+    capital_contribution_this_cycle = 0.0
+    historical_cycle_rows: list[dict[str, Any]] = []
+    seen_cycle_ids: set[str] = set()
+    if ledger_path.exists():
+        with ledger_path.open(encoding="utf-8") as ledger:
+            for line in ledger:
+                try:
+                    row = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                if isinstance(row, dict):
+                    historical_cycle_rows.append(row)
+                    if row.get("cycle_id"):
+                        seen_cycle_ids.add(str(row["cycle_id"]))
+
+    # A legacy paper balance may be topped up only when the append-only records
+    # prove that no trade was ever opened or closed. Never rebase realized P&L,
+    # open exposure, or an incomplete historical ledger.
+    if prior_initial_capital < INITIAL_CAPITAL_USDT:
+        history_proves_no_trades = all(
+            field in row and row[field] == 0
+            for row in historical_cycle_rows
+            for field in (
+                "paper_positions_opened_this_cycle",
+                "paper_positions_closed_this_cycle",
+            )
+        )
+        historical_trade_activity = bool(
+            open_positions
+            or position_ledger.closed_positions
+            or int(previous.get("open_positions_count", 0) or 0) > 0
+            or previous.get("open_positions")
+        )
+        if historical_trade_activity or not history_proves_no_trades:
+            raise ValueError(
+                "paper capital increase blocked: existing trade history or position "
+                "state prevents a safe no-trade capital migration"
+            )
+        capital_contribution_this_cycle = INITIAL_CAPITAL_USDT - prior_initial_capital
+        initial_capital = INITIAL_CAPITAL_USDT
+
+    cumulative_capital_contributions = (
+        float(previous.get("cumulative_capital_contributions_usdt", 0.0) or 0.0)
+        + capital_contribution_this_cycle
+    )
     unrealized_pnl: Decimal | None = None if open_positions else Decimal("0")
     equity_status = (
         "unrealized_pnl_unavailable_fresh_cycle_not_yet_marked"
@@ -93,16 +146,6 @@ def run_cycle(
     peak_equity = max(float(previous.get("peak_equity_usdt", initial_capital)), realized_equity)
     drawdown_pct = max(0.0, (peak_equity - realized_equity) / peak_equity * 100) if peak_equity > 0 else 0.0
     max_drawdown = max(float(previous.get("max_drawdown_pct", 0.0)), drawdown_pct)
-    seen_cycle_ids: set[str] = set()
-    if ledger_path.exists():
-        with ledger_path.open(encoding="utf-8") as ledger:
-            for line in ledger:
-                try:
-                    row = json.loads(line)
-                except json.JSONDecodeError:
-                    continue
-                if isinstance(row, dict) and row.get("cycle_id"):
-                    seen_cycle_ids.add(str(row["cycle_id"]))
 
     operational_reliability = evaluate_operational_reliability(
         state_dir=state_dir,
@@ -461,6 +504,11 @@ def run_cycle(
         "diagnostic_candidate_count": len(candidates),
         "diagnostic_candidates": candidates[:20],
         "paper_entry_authorized": decision["entry_authorized"],
+        "capital_contribution_usdt": capital_contribution_this_cycle,
+        "capital_contribution_by_venue_usdt": {
+            "bitget": capital_contribution_this_cycle / 2,
+            "mexc": capital_contribution_this_cycle / 2,
+        },
         "paper_positions_opened_this_cycle": opened_this_cycle,
         "paper_positions_closed_this_cycle": closed_this_cycle,
         "candidate_execution_diagnostics": execution_diagnostics,
@@ -482,6 +530,13 @@ def run_cycle(
         "updated_at_utc": timestamp,
         "last_cycle_id": cycle_id,
         "initial_capital_usdt": initial_capital,
+        "original_initial_capital_usdt": original_initial_capital,
+        "capital_contribution_this_cycle_usdt": capital_contribution_this_cycle,
+        "cumulative_capital_contributions_usdt": cumulative_capital_contributions,
+        "capital_contribution_by_venue_this_cycle_usdt": {
+            "bitget": capital_contribution_this_cycle / 2,
+            "mexc": capital_contribution_this_cycle / 2,
+        },
         "realized_pnl_usdt": realized_pnl,
         "equity_usdt": marked_equity,
         "realized_equity_usdt": realized_equity,
@@ -509,7 +564,7 @@ def run_cycle(
         state_dir,
         cycle=cycle,
         portfolio=portfolio,
-        initial_capital_usdt=initial_capital,
+        initial_capital_usdt=original_initial_capital,
     )
     state_path.write_text(json.dumps(portfolio, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     report = {"cycle": cycle, "portfolio": portfolio, "ledger_path": str(ledger_path), "position_ledger_path": str(position_ledger_path), "closed_position_count": len(position_ledger.closed_positions), "open_position_count": len(open_positions)}

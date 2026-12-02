@@ -361,7 +361,11 @@ def test_ledger_rejects_duplicate_exit_and_allows_reopen_after_close(tmp_path):
 
 
 def test_ledger_rejects_entry_when_margin_and_entry_fee_exceed_prefunded_balance(tmp_path):
-    ledger = PaperLedger(tmp_path / "small-balance.jsonl")
+    ledger = PaperLedger(
+        tmp_path / "small-balance.jsonl",
+        initial_balance_per_venue_usdt=D("5"),
+        margin_per_venue_usdt=D("5"),
+    )
     with pytest.raises(ValueError, match="insufficient_prefunded_bitget_margin_and_entry_fee"):
         ledger.book_entry(
             position_id="too-large",

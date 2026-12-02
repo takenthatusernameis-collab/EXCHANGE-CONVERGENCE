@@ -12,6 +12,7 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
+from .capital import PAPER_LEVERAGE, PAPER_MARGIN_PER_VENUE_USDT
 from .execution import BookFill, leg_gross_pnl
 from .models import Exchange, OrderBook, OrderSide, PositionSide, ZERO
 from .profitability import AuthorizedPairEntry, FillCostInput
@@ -62,9 +63,9 @@ class PaperLedger:
         self,
         path: str | Path,
         *,
-        initial_balance_per_venue_usdt: Decimal = Decimal("5"),
-        margin_per_venue_usdt: Decimal = Decimal("5"),
-        leverage_per_leg: Decimal = Decimal("2"),
+        initial_balance_per_venue_usdt: Decimal = PAPER_MARGIN_PER_VENUE_USDT,
+        margin_per_venue_usdt: Decimal = PAPER_MARGIN_PER_VENUE_USDT,
+        leverage_per_leg: Decimal = PAPER_LEVERAGE,
     ) -> None:
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)

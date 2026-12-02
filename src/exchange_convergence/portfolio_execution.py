@@ -16,6 +16,13 @@ from decimal import ROUND_DOWN, Decimal
 from pathlib import Path
 from typing import Any
 
+from .capital import (
+    FORECAST_SCENARIO_NOTIONAL_USDT,
+    PAPER_CAPITAL_USDT,
+    PAPER_LEVERAGE,
+    PAPER_MARGIN_PER_VENUE_USDT,
+    TARGET_NOTIONAL_USDT,
+)
 from .execution import BookFill, simulate_sequential_pair_entry
 from .models import BookLevel, Exchange, OrderBook, OrderSide
 from .paper import PaperPosition
@@ -30,15 +37,11 @@ from .profitability import (
 )
 
 D = Decimal
-TARGET_NOTIONAL_USDT = D("10")
 MAX_BOOK_AGE_MS = 15_000
 MAX_PAIR_RECEIVE_SKEW_MS = 10_000
 MIN_FUNDING_HISTORY = 8
 MIN_SPREAD_CHANGES = 30
 CAPITAL_APR_ASSUMPTION = D("0.25")
-PAPER_CAPITAL_USDT = D("10")
-PAPER_MARGIN_PER_VENUE_USDT = D("5")
-PAPER_LEVERAGE = D("2")
 MINIMUM_NET_PROFIT_USDT = D("0.01")
 MAX_FORECAST_REPORT_AGE_MS = 60 * 60 * 1000
 MAX_CANDIDATE_OBSERVATION_AGE_MS = 120_000
@@ -436,10 +439,15 @@ def build_candidate_authorization(
     if candidate_forecast.get("holdout_validated") is not True:
         raise ValueError("candidate walk-forward forecast is not validated")
     _validate_forecast_report(forecast_report, candidate_forecast, now_ms=now_ms)
-    if target_notional_usdt != TARGET_NOTIONAL_USDT:
-        raise ValueError("the deployed paper sizing policy is fixed at $10 per leg")
+    target_notional_usdt = D(str(target_notional_usdt))
+    if not target_notional_usdt.is_finite() or target_notional_usdt <= 0:
+        raise ValueError("target notional must be a finite positive amount")
     if target_notional_usdt > PAPER_MARGIN_PER_VENUE_USDT * PAPER_LEVERAGE:
-        raise ValueError("target notional exceeds the $5-per-venue, 2x paper margin allocation")
+        raise ValueError(
+            "target notional exceeds the "
+            f"{PAPER_MARGIN_PER_VENUE_USDT}-per-venue, "
+            f"{PAPER_LEVERAGE}x paper margin allocation"
+        )
 
     inventory = _load_inventory(depth_dir / "venue_contract_inventory.csv")
     balances = {
@@ -678,7 +686,7 @@ def build_candidate_authorization(
             probability=D(str(row["probability"])),
             gross_pnl_usdt=(
                 D(str(row["gross_pnl_per_10_usdt_leg"]))
-                * effective_target_notional / target_notional_usdt
+                * effective_target_notional / FORECAST_SCENARIO_NOTIONAL_USDT
             ),
         )
         for row in scenario_values

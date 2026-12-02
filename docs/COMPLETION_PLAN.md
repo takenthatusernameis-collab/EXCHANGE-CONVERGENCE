@@ -16,7 +16,7 @@ A green workflow, a successful heartbeat, a large spread, or a shadow ranking is
 - Eligibility: active/tradable contract metadata, matching underlying and price scale, current liquidity, synchronized observations, valid sequence/version state and sufficient executable depth.
 - Direction: short the relatively rich venue and long the relatively cheap venue.
 - Portfolio: one paired underlying position at a time; equal USDT notional legs; no averaging, pyramiding or overlapping spreads.
-- Paper account: 10 USDT initial equity; 5 USDT margin budget per venue; 10 USDT target notional per leg; 2x simulated leverage per leg. Exchange minimum quantity, available paper balance and risk limits may reduce size or block entry; never silently exceed them.
+- Paper account: 100 USDT total simulated initial equity; 50 USDT cash and margin budget per venue; 100 USDT target notional per leg; 2x simulated leverage per leg. The legacy 10 USDT no-trade baseline receives a one-time 90 USDT virtual capital contribution, explicitly excluded from trading P&L. Exchange minimum quantity, available paper balance, depth and risk limits may reduce size or block entry; never silently exceed them.
 - Research horizons: 1h, 4h, 12h, 24h, 3d and 7d. The current production authorization path is the 24-hour forecast; other horizons remain research-only until separately validated.
 - Switching: `EV_new - C_switch > EV_current_remaining + H_switch`, where the current value is a horizon-matched remaining forecast and switching costs include close/open execution, fees, funding transition, capital movement, delay and unavailable capital.
 - Execution: simulated only. No private/authenticated exchange endpoints, testnet orders, real orders, deposits, withdrawals or actual transfers.
@@ -100,7 +100,7 @@ A green workflow, a successful heartbeat, a large spread, or a shadow ranking is
 
 **Work**
 1. Capture multi-level depth and venue-specific contract metadata across the full common universe; refresh the selected candidate immediately before authorization.
-2. Walk both entry books and exact-quantity exit books at the configured 10 USDT per-leg target, subject to minimum order quantities and available margin.
+2. Walk both entry books and exact-quantity exit books at the configured 100 USDT per-leg target, subject to minimum order quantities, executable depth and available margin.
 3. Model both entry fills and both exit fills with the correct side, venue, quantity, fee tier and synchronized mid benchmark.
 4. Retain the conservative taker fee floor; use contract metadata when it is higher. Do not assume maker fills.
 5. Enforce 15-second maximum execution-book age, 10-second corrected pair skew, explicit clock calibration offsets and equal matched notional.

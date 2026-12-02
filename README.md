@@ -18,7 +18,7 @@ A `NO_TRADE` result is a valid operating outcome. The system must not weaken a g
 - Contract eligibility: matching underlying, API-tradable status, current liquidity, synchronized market data, valid depth and acceptable price-scale consistency.
 - Candidate direction: short the rich venue and long the cheap venue.
 - Portfolio: one best paired opportunity at a time; equal-notional legs; no averaging, pyramiding or overlapping positions.
-- Paper sizing: 10 USDT initial capital, 5 USDT margin budget per venue and 10 USDT target notional per leg, subject to each contract's minimum order size and available paper balance.
+- Paper sizing: 100 USDT total simulated capital, split 50 USDT per venue; 2× leverage per leg; target 100 USDT notional per leg (up to 200 USDT combined gross notional), subject to contract minimums, precision, executable depth and available paper balance. The legacy 10 USDT no-trade account is migrated by recording a one-time 90 USDT virtual capital contribution; it is not trading P&L.
 - Leverage assumption: 2× per leg. This is a simulation parameter, not a request to change any exchange account.
 - Switching: a new candidate must clear the remaining value of the current position plus complete switching costs and the configured hurdle.
 - Exits: tested convergence, economic remaining-value, holding-horizon and risk rules. A failed or partial leg is handled through the paired-execution and emergency-unwind state machine.

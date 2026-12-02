@@ -16,6 +16,7 @@ from xml.sax.saxutils import escape
 FIELDS = (
     "timestamp_utc",
     "cycle_id",
+    "capital_contribution_usdt",
     "equity_usdt",
     "realized_equity_usdt",
     "realized_pnl_usdt",
@@ -66,6 +67,7 @@ def _point_from_cycle(row: dict[str, Any], initial_capital: float) -> dict[str, 
     return {
         "timestamp_utc": timestamp,
         "cycle_id": cycle_id,
+        "capital_contribution_usdt": 0.0,
         "equity_usdt": initial_capital,
         "realized_equity_usdt": initial_capital,
         "realized_pnl_usdt": 0.0,
@@ -82,7 +84,40 @@ def _write_csv(path: Path, points: list[dict[str, Any]]) -> None:
     with path.open("w", newline="", encoding="utf-8") as handle:
         writer = csv.DictWriter(handle, fieldnames=FIELDS)
         writer.writeheader()
-        writer.writerows({key: point.get(key) for key in FIELDS} for point in points)
+        writer.writerows({
+            key: point.get(key, 0.0 if key == "capital_contribution_usdt" else None)
+            for key in FIELDS
+        } for point in points)
+
+
+def _capital_adjusted_performance(
+    points: list[dict[str, Any]],
+) -> tuple[float | None, float, float | None, float | None, float | None, float | None]:
+    """Exclude funding contributions from strategy P&L and return calculations."""
+    valid_equity = [
+        value
+        for point in points
+        if (value := _number(point.get("equity_usdt"))) is not None
+    ]
+    total_contributions = sum(
+        _number(point.get("capital_contribution_usdt")) or 0.0
+        for point in points
+    )
+    if not valid_equity:
+        return None, total_contributions, None, None, None, None
+    original_capital = valid_equity[0]
+    funded_capital = original_capital + total_contributions
+    latest_equity = valid_equity[-1]
+    net_pnl = latest_equity - funded_capital
+    return_pct = net_pnl / funded_capital * 100.0 if funded_capital > 0 else None
+    return (
+        original_capital,
+        total_contributions,
+        funded_capital,
+        latest_equity,
+        net_pnl,
+        return_pct,
+    )
 
 
 def _no_trade_baseline(points: list[dict[str, Any]]) -> bool:
@@ -199,14 +234,14 @@ def _write_svg(path: Path, points: list[dict[str, Any]]) -> None:
                 f'{label}</text>'
             )
 
-    initial = valid[0][1] if valid else None
-    latest = valid[-1][1] if valid else None
-    net_pnl = latest - initial if latest is not None and initial is not None else None
-    return_pct = (
-        (latest / initial - 1.0) * 100.0
-        if latest is not None and initial is not None and initial != 0
-        else None
-    )
+    (
+        initial,
+        total_contributions,
+        funded_capital,
+        latest,
+        net_pnl,
+        return_pct,
+    ) = _capital_adjusted_performance(points)
     drawdowns = [
         value for point in points
         if (value := _number(point.get("drawdown_pct"))) is not None
@@ -226,10 +261,10 @@ def _write_svg(path: Path, points: list[dict[str, Any]]) -> None:
     status_fill = "#f3f4f6"
     status_text = "#374151"
     card_specs = [
-        ("INITIAL CAPITAL", money(initial)),
+        ("CAPITAL FUNDED", money(funded_capital)),
         ("LATEST EQUITY", money(latest)),
         ("NET P&L", money(net_pnl)),
-        ("RETURN", percent(return_pct)),
+        ("RETURN ON CAPITAL", percent(return_pct)),
         ("MAX DRAWDOWN", percent(max_drawdown)),
     ]
     card_width, card_gap = 180, 14
@@ -254,9 +289,15 @@ def _write_svg(path: Path, points: list[dict[str, Any]]) -> None:
         f"latest mark {latest_timestamp} (UTC)"
     )
     if no_trades:
+        contribution_note = (
+            f" A separate {total_contributions:,.2f} USDT paper-capital contribution "
+            "is funding, not trading profit."
+            if total_contributions > 0 else ""
+        )
         activity_note = (
-            f"Flat baseline: {len(points)} cycles; every decision was NO_TRADE, "
-            "with zero open positions and zero P&L. This is not a trading return."
+            f"No trades recorded across {len(points)} cycles; all decisions were "
+            "NO_TRADE, with zero open positions and zero trading P&L."
+            f"{contribution_note} Funding is excluded from trading return."
         )
     else:
         activity_note = (
@@ -293,14 +334,15 @@ def _write_markdown(path: Path, points: list[dict[str, Any]]) -> None:
         for point in points
         if (value := _number(point.get("equity_usdt"))) is not None
     ]
-    initial = valid[0][1] if valid else None
-    latest_point, latest = valid[-1] if valid else (None, None)
-    net_pnl = latest - initial if latest is not None and initial is not None else None
-    return_pct = (
-        (latest / initial - 1.0) * 100.0
-        if latest is not None and initial is not None and initial != 0
-        else None
-    )
+    (
+        initial,
+        total_contributions,
+        funded_capital,
+        latest,
+        net_pnl,
+        return_pct,
+    ) = _capital_adjusted_performance(points)
+    latest_point = valid[-1][0] if valid else None
     drawdowns = [
         value for point in points
         if (value := _number(point.get("drawdown_pct"))) is not None
@@ -318,11 +360,17 @@ def _write_markdown(path: Path, points: list[dict[str, Any]]) -> None:
         return f"{value:.2f}%" if value is not None else "Unavailable"
 
     if no_trades:
+        contribution_note = (
+            f" The {money(total_contributions)} added in this period is a virtual "
+            "paper-capital contribution, not trading profit."
+            if total_contributions > 0 else ""
+        )
         activity = (
             f"**No trades have been recorded in these {len(points)} cycles.** Every "
             "decision was NO_TRADE, no positions were open, and realized and "
-            "unrealized P&L remained zero. The flat equity line therefore represents "
-            "unchanged starting capital, not a profitable or loss-making trading result."
+            "unrealized P&L remained zero."
+            f"{contribution_note} Capital contributions are excluded from trading P&L "
+            "and return."
         )
     else:
         activity = (
@@ -340,10 +388,12 @@ def _write_markdown(path: Path, points: list[dict[str, Any]]) -> None:
 
 | Measure | Latest recorded value |
 |---|---:|
-| Initial capital | {money(initial)} |
+| Original starting capital | {money(initial)} |
+| Additional paper capital contributions | {money(total_contributions)} |
+| Total capital funded | {money(funded_capital)} |
 | Latest marked equity | {money(latest)} |
-| Net P&L | {money(net_pnl)} |
-| Return since first mark | {percent(return_pct)} |
+| Net trading P&L | {money(net_pnl)} |
+| Return on funded capital | {percent(return_pct)} |
 | Maximum recorded drawdown | {percent(max_drawdown)} |
 | Completed cycle points | {len(points)} |
 | Valid equity marks | {len(valid)} |
@@ -412,6 +462,7 @@ def update_equity_curve(
                 "drawdown_pct": None,
                 "open_positions_count": None,
                 "decision": "LEGACY_BASELINE",
+                "capital_contribution_usdt": 0.0,
                 "mark_status": "legacy_trade_history_not_reconstructable",
             }]
             known_ids = {"legacy-initial-capital"}
@@ -429,6 +480,9 @@ def update_equity_curve(
         new_point = {
             "timestamp_utc": str(cycle.get("timestamp_utc") or ""),
             "cycle_id": cycle_id,
+            "capital_contribution_usdt": (
+                _number(portfolio.get("capital_contribution_this_cycle_usdt")) or 0.0
+            ),
             "equity_usdt": equity,
             "realized_equity_usdt": _number(portfolio.get("realized_equity_usdt")),
             "realized_pnl_usdt": _number(portfolio.get("realized_pnl_usdt")),
