@@ -3,39 +3,39 @@
   "blockers": [],
   "candidate_forecasts": {
     "EVAA": {
-      "absolute_z_score": 3.997930963010565,
-      "conservative_convergence_probability": 0.7273365491231869,
-      "expected_gross_pnl_per_10_usdt_leg": 0.03093014442126884,
+      "absolute_z_score": 2.9166102448703457,
+      "conservative_convergence_probability": 0.6094893551277224,
+      "expected_gross_pnl_per_10_usdt_leg": 0.01475820935229489,
       "feature_source": "live_paired_market_observation_against_historical_daily_close_distribution",
       "history_observations": 30,
-      "holdout_probability_calibrated": 0.7751964644094734,
+      "holdout_probability_calibrated": 0.6297453904479093,
       "holdout_validated": true,
       "horizon_hours": 24,
-      "latest_observed_at_ms": 1796231559447,
-      "latest_signed_spread_100_ln": -0.5158831726073518,
+      "latest_observed_at_ms": 1796232586546,
+      "latest_signed_spread_100_ln": -0.37200289182374163,
       "model_id": "basis-convergence-pooled-walk-forward-v2-block-calibration",
       "rich_venue": "mexc",
       "scenarios": [
         {
-          "gross_pnl_per_10_usdt_leg": 0.04087185721959229,
+          "gross_pnl_per_10_usdt_leg": 0.023979777573580607,
           "name": "convergence",
-          "probability": 0.7273365491231869
+          "probability": 0.6094893551277224
         },
         {
-          "gross_pnl_per_10_usdt_leg": -0.01953197120378951,
+          "gross_pnl_per_10_usdt_leg": -0.019322728075331762,
           "name": "adverse_expansion",
-          "probability": 0.059849928168316954
+          "probability": 0.09178764769277038
         },
         {
-          "gross_pnl_per_10_usdt_leg": 0.011143727514420434,
+          "gross_pnl_per_10_usdt_leg": 0.006415234039571452,
           "name": "other",
-          "probability": 0.21281352270849613
+          "probability": 0.29872299717950723
         }
       ],
-      "z_bucket": "3_plus"
+      "z_bucket": "2_to_3"
     },
-    "XAU": {
-      "absolute_z_score": 1.8763872395133614,
+    "PEPE": {
+      "absolute_z_score": 1.7448203829835673,
       "conservative_convergence_probability": 0.47234814462653907,
       "expected_gross_pnl_per_10_usdt_leg": 0.008056981414213195,
       "feature_source": "live_paired_market_observation_against_historical_daily_close_distribution",
@@ -43,8 +43,72 @@
       "holdout_probability_calibrated": 0.49885475942684865,
       "holdout_validated": true,
       "horizon_hours": 24,
-      "latest_observed_at_ms": 1796231559580,
-      "latest_signed_spread_100_ln": -0.029623656351820665,
+      "latest_observed_at_ms": 1796232586799,
+      "latest_signed_spread_100_ln": 0.041904184529202394,
+      "model_id": "basis-convergence-pooled-walk-forward-v2-block-calibration",
+      "rich_venue": "bitget",
+      "scenarios": [
+        {
+          "gross_pnl_per_10_usdt_leg": 0.01746602166516138,
+          "name": "convergence",
+          "probability": 0.47234814462653907
+        },
+        {
+          "gross_pnl_per_10_usdt_leg": -0.012961394155809089,
+          "name": "adverse_expansion",
+          "probability": 0.15633400592742497
+        },
+        {
+          "gross_pnl_per_10_usdt_leg": 0.004937131786646467,
+          "name": "other",
+          "probability": 0.37131784944603596
+        }
+      ],
+      "z_bucket": "1.5_to_2"
+    },
+    "QNT": {
+      "absolute_z_score": 1.583129160734086,
+      "conservative_convergence_probability": 0.47234814462653907,
+      "expected_gross_pnl_per_10_usdt_leg": 0.008056981414213195,
+      "feature_source": "live_paired_market_observation_against_historical_daily_close_distribution",
+      "history_observations": 30,
+      "holdout_probability_calibrated": 0.49885475942684865,
+      "holdout_validated": true,
+      "horizon_hours": 24,
+      "latest_observed_at_ms": 1796232586689,
+      "latest_signed_spread_100_ln": 0.05433121801617768,
+      "model_id": "basis-convergence-pooled-walk-forward-v2-block-calibration",
+      "rich_venue": "bitget",
+      "scenarios": [
+        {
+          "gross_pnl_per_10_usdt_leg": 0.01746602166516138,
+          "name": "convergence",
+          "probability": 0.47234814462653907
+        },
+        {
+          "gross_pnl_per_10_usdt_leg": -0.012961394155809089,
+          "name": "adverse_expansion",
+          "probability": 0.15633400592742497
+        },
+        {
+          "gross_pnl_per_10_usdt_leg": 0.004937131786646467,
+          "name": "other",
+          "probability": 0.37131784944603596
+        }
+      ],
+      "z_bucket": "1.5_to_2"
+    },
+    "XAU": {
+      "absolute_z_score": 1.749859793195116,
+      "conservative_convergence_probability": 0.47234814462653907,
+      "expected_gross_pnl_per_10_usdt_leg": 0.008056981414213195,
+      "feature_source": "live_paired_market_observation_against_historical_daily_close_distribution",
+      "history_observations": 30,
+      "holdout_probability_calibrated": 0.49885475942684865,
+      "holdout_validated": true,
+      "horizon_hours": 24,
+      "latest_observed_at_ms": 1796232587325,
+      "latest_signed_spread_100_ln": -0.027935523897425815,
       "model_id": "basis-convergence-pooled-walk-forward-v2-block-calibration",
       "rich_venue": "mexc",
       "scenarios": [
@@ -68,7 +132,7 @@
     }
   },
   "forecast_probabilities_emitted": true,
-  "generated_at_utc": "2026-12-02T17:12:50.241589+00:00",
+  "generated_at_utc": "2026-12-02T17:29:56.681094+00:00",
   "historical_assets": 510,
   "historical_observation_rows": 86634,
   "historical_source_file": "daily_basis_observations.jsonl",
@@ -126,9 +190,9 @@
   "quality_rejected_observations": 0,
   "quality_rejection_reasons": {},
   "quality_screen_version": 1,
-  "raw_observation_rows": 7089,
-  "raw_quality_observations": 7089,
-  "report_sha256": "d16a0583a7ec7e428f343c64d73836f0dab0b8f8aadac5fceabcc0d509c554ef",
+  "raw_observation_rows": 7090,
+  "raw_quality_observations": 7090,
+  "report_sha256": "cd0e77e4c3dc2096c740a1ac3076acc06087cd204dd905197c16938f46763079",
   "schema_version": 1,
   "source_file": "research_observations.jsonl",
   "status": "validated_walk_forward_forecast",
@@ -196,7 +260,7 @@
     "2_to_3": 1218,
     "3_plus": 428
   },
-  "validated_at_ms": 1796231570241,
+  "validated_at_ms": 1796232596681,
   "validation_rules": {
     "authorization_probability": "one-sided 95% independent-block normal lower bound",
     "brier_must_beat_training_base_rate": true,
