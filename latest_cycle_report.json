@@ -4,53 +4,35 @@
     "activation_blockers": [
       "capture_input_missing",
       "current paired capture input missing",
-      "ValueError: blocked: forecast gross profit does not cover cumulative net frictions; expected_gross_pnl_usdt=0.1409758467541624407125776537; net_frictions_usdt=1.182012441309386816760209950; expected_net_pnl_usdt=-1.041036594555224376047632296; minimum_net_profit_usdt=0.01",
-      "ValueError: no balanced executable pair within 10% of balance-capped target; last precision/depth result: rounded rich=83.80450000000000000000000000 cheap=83.78850000000000000000000000 gap=0.01600000000000000000000000 target=89.86",
-      "ValueError: only 12 synchronized one-minute spread/leg returns; 30 required for legging-risk calibration",
-      "ValueError: no balanced executable pair within 10% of balance-capped target; last precision/depth result: rounded rich=89.83674000000000000000000002 cheap=77.46000000000000000000000000 gap=12.37674000000000000000000002 target=89.86",
-      "ValueError: blocked: forecast gross profit does not cover cumulative net frictions; expected_gross_pnl_usdt=0.07762023381620263330450099010; net_frictions_usdt=0.6975362969199432566874483123; expected_net_pnl_usdt=-0.6199160631037406233829473222; minimum_net_profit_usdt=0.01",
-      "ValueError: no balanced executable pair within 10% of balance-capped target; last precision/depth result: rounded rich=88.15968000000000000000000001 cheap=73.44320000000000000000000000 gap=14.71648000000000000000000001 target=89.86"
+      "ValueError: funding history incomplete for bitget:BTCUSDT",
+      "ValueError: funding history incomplete for bitget:EVAAUSDT",
+      "ValueError: no balanced executable pair within 10% of balance-capped target; last precision/depth result: rounded rich=88.16592000000000000000000000 cheap=73.44800000000000000000000000 gap=14.71792000000000000000000000 target=89.86"
     ],
     "candidate_execution_diagnostics": [
       {
         "authorization_status": "blocked",
         "base_asset": "BTC",
-        "reason": "ValueError: blocked: forecast gross profit does not cover cumulative net frictions; expected_gross_pnl_usdt=0.1409758467541624407125776537; net_frictions_usdt=1.182012441309386816760209950; expected_net_pnl_usdt=-1.041036594555224376047632296; minimum_net_profit_usdt=0.01"
-      },
-      {
-        "authorization_status": "blocked",
-        "base_asset": "ETH",
-        "reason": "ValueError: no balanced executable pair within 10% of balance-capped target; last precision/depth result: rounded rich=83.80450000000000000000000000 cheap=83.78850000000000000000000000 gap=0.01600000000000000000000000 target=89.86"
+        "reason": "ValueError: funding history incomplete for bitget:BTCUSDT"
       },
       {
         "authorization_status": "blocked",
         "base_asset": "EVAA",
-        "reason": "ValueError: only 12 synchronized one-minute spread/leg returns; 30 required for legging-risk calibration"
-      },
-      {
-        "authorization_status": "blocked",
-        "base_asset": "KAS",
-        "reason": "ValueError: no balanced executable pair within 10% of balance-capped target; last precision/depth result: rounded rich=89.83674000000000000000000002 cheap=77.46000000000000000000000000 gap=12.37674000000000000000000002 target=89.86"
-      },
-      {
-        "authorization_status": "blocked",
-        "base_asset": "SPY",
-        "reason": "ValueError: blocked: forecast gross profit does not cover cumulative net frictions; expected_gross_pnl_usdt=0.07762023381620263330450099010; net_frictions_usdt=0.6975362969199432566874483123; expected_net_pnl_usdt=-0.6199160631037406233829473222; minimum_net_profit_usdt=0.01"
+        "reason": "ValueError: funding history incomplete for bitget:EVAAUSDT"
       },
       {
         "authorization_status": "blocked",
         "base_asset": "XAU",
-        "reason": "ValueError: no balanced executable pair within 10% of balance-capped target; last precision/depth result: rounded rich=88.15968000000000000000000001 cheap=73.44320000000000000000000000 gap=14.71648000000000000000000001 target=89.86"
+        "reason": "ValueError: no balanced executable pair within 10% of balance-capped target; last precision/depth result: rounded rich=88.16592000000000000000000000 cheap=73.44800000000000000000000000 gap=14.71792000000000000000000000 target=89.86"
       }
     ],
     "capital_contribution_by_venue_usdt": {
-      "bitget": 45.0,
-      "mexc": 45.0
+      "bitget": 0.0,
+      "mexc": 0.0
     },
-    "capital_contribution_usdt": 90.0,
+    "capital_contribution_usdt": 0.0,
     "capture_input_present": false,
     "capture_summary_present": true,
-    "cycle_id": "46963164365:1",
+    "cycle_id": "46963214559:1",
     "decision": "NO_TRADE",
     "diagnostic_candidate_count": 0,
     "diagnostic_candidates": [],
@@ -60,19 +42,19 @@
       "blockers": [
         "scheduled capture history: 2/3 distinct UTC days",
         "incremental protocol canary history: 2/3 distinct UTC days",
-        "incremental protocol canary success rate: 12/14 below 95%"
+        "incremental protocol canary success rate: 13/15 below 95%"
       ],
       "canary_days": 2,
       "canary_history_path": "paper-state/incremental_depth_canary_history.jsonl",
-      "canary_runs": 14,
-      "canary_success_rate": 0.8571428571428571,
-      "canary_successes": 12,
+      "canary_runs": 15,
+      "canary_success_rate": 0.8666666666666667,
+      "canary_successes": 13,
       "capture_cycles": 28,
       "capture_days": 2,
-      "latest_persisted_cycle_id": "46870542727:1",
+      "latest_persisted_cycle_id": "46963164365:1",
       "max_capture_gap_hours": 10.281246944444444,
       "observed_mexc_gap_recovery_events": 10,
-      "portfolio_state_cycle_id": "46870542727:1",
+      "portfolio_state_cycle_id": "46963164365:1",
       "ready": false,
       "scope": "hourly full-universe capture, durable paper-state branch continuity, repeated single-symbol public incremental-protocol canary, and deterministic synthetic gap-recovery self-test; not a full-universe continuous-stream certification",
       "state_persistence_confirmed": true,
@@ -82,19 +64,16 @@
     "operational_warnings": [
       "scheduled capture history: 2/3 distinct UTC days",
       "incremental protocol canary history: 2/3 distinct UTC days",
-      "incremental protocol canary success rate: 12/14 below 95%"
+      "incremental protocol canary success rate: 13/15 below 95%"
     ],
     "paper_entry_authorized": false,
     "paper_positions_closed_this_cycle": 0,
     "paper_positions_opened_this_cycle": 0,
     "portfolio_decision": {
       "activation_blockers": [
-        "ValueError: blocked: forecast gross profit does not cover cumulative net frictions; expected_gross_pnl_usdt=0.1409758467541624407125776537; net_frictions_usdt=1.182012441309386816760209950; expected_net_pnl_usdt=-1.041036594555224376047632296; minimum_net_profit_usdt=0.01",
-        "ValueError: no balanced executable pair within 10% of balance-capped target; last precision/depth result: rounded rich=83.80450000000000000000000000 cheap=83.78850000000000000000000000 gap=0.01600000000000000000000000 target=89.86",
-        "ValueError: only 12 synchronized one-minute spread/leg returns; 30 required for legging-risk calibration",
-        "ValueError: no balanced executable pair within 10% of balance-capped target; last precision/depth result: rounded rich=89.83674000000000000000000002 cheap=77.46000000000000000000000000 gap=12.37674000000000000000000002 target=89.86",
-        "ValueError: blocked: forecast gross profit does not cover cumulative net frictions; expected_gross_pnl_usdt=0.07762023381620263330450099010; net_frictions_usdt=0.6975362969199432566874483123; expected_net_pnl_usdt=-0.6199160631037406233829473222; minimum_net_profit_usdt=0.01",
-        "ValueError: no balanced executable pair within 10% of balance-capped target; last precision/depth result: rounded rich=88.15968000000000000000000001 cheap=73.44320000000000000000000000 gap=14.71648000000000000000000001 target=89.86"
+        "ValueError: funding history incomplete for bitget:BTCUSDT",
+        "ValueError: funding history incomplete for bitget:EVAAUSDT",
+        "ValueError: no balanced executable pair within 10% of balance-capped target; last precision/depth result: rounded rich=88.16592000000000000000000000 cheap=73.44800000000000000000000000 gap=14.71792000000000000000000000 target=89.86"
       ],
       "authorization_delegated_to": "portfolio_execution",
       "candidate_count": 509,
@@ -104,15 +83,15 @@
           "execution_cost_evidence": {
             "available": true,
             "complete_profitability_cost_model": false,
-            "immediate_round_trip_after_known_fees_usdt": "-0.1792958792567511511682459443",
+            "immediate_round_trip_after_known_fees_usdt": "-0.09829742959689080566719263018",
             "paper_entry_authorized": false
           },
           "historical_percentile": null,
           "history_sufficient": false,
-          "latest_observed_at_ms": 1796243476416,
-          "latest_spread_100_ln": 0.0,
+          "latest_observed_at_ms": 1796244367575,
+          "latest_spread_100_ln": 0.017053690744227093,
           "observations_before_latest": 12,
-          "rich_venue": null,
+          "rich_venue": "bitget",
           "validated_forecast": null,
           "z_score": null
         },
@@ -121,15 +100,15 @@
           "execution_cost_evidence": {
             "available": true,
             "complete_profitability_cost_model": false,
-            "immediate_round_trip_after_known_fees_usdt": "-0.1548627043438835653773070629",
+            "immediate_round_trip_after_known_fees_usdt": "-0.1102650824993136027019606516",
             "paper_entry_authorized": false
           },
           "historical_percentile": null,
           "history_sufficient": false,
-          "latest_observed_at_ms": 1796243476416,
-          "latest_spread_100_ln": -0.03257859615066648,
+          "latest_observed_at_ms": 1796244367575,
+          "latest_spread_100_ln": 0.0,
           "observations_before_latest": 11,
-          "rich_venue": "mexc",
+          "rich_venue": null,
           "validated_forecast": null,
           "z_score": null
         },
@@ -138,13 +117,13 @@
           "execution_cost_evidence": {
             "available": true,
             "complete_profitability_cost_model": false,
-            "immediate_round_trip_after_known_fees_usdt": "-0.1318899738571573583085327041",
+            "immediate_round_trip_after_known_fees_usdt": "-0.1385371039307834813203232662",
             "paper_entry_authorized": false
           },
           "historical_percentile": null,
           "history_sufficient": false,
-          "latest_observed_at_ms": 1796243476416,
-          "latest_spread_100_ln": -0.020941092782744777,
+          "latest_observed_at_ms": 1796244367575,
+          "latest_spread_100_ln": -0.008368200841703402,
           "observations_before_latest": 13,
           "rich_venue": "mexc",
           "validated_forecast": null,
@@ -155,12 +134,12 @@
           "execution_cost_evidence": {
             "available": true,
             "complete_profitability_cost_model": false,
-            "immediate_round_trip_after_known_fees_usdt": "-0.1134962250258096280711769508",
+            "immediate_round_trip_after_known_fees_usdt": "-0.09907885319317005038236477698",
             "paper_entry_authorized": false
           },
           "historical_percentile": null,
           "history_sufficient": false,
-          "latest_observed_at_ms": 1796243476416,
+          "latest_observed_at_ms": 1796244367575,
           "latest_spread_100_ln": 0.0,
           "observations_before_latest": 12,
           "rich_venue": null,
@@ -172,13 +151,13 @@
           "execution_cost_evidence": {
             "available": true,
             "complete_profitability_cost_model": false,
-            "immediate_round_trip_after_known_fees_usdt": "-0.1448313332006443678374224909",
+            "immediate_round_trip_after_known_fees_usdt": "-0.1633234849279904216502446591",
             "paper_entry_authorized": false
           },
           "historical_percentile": null,
           "history_sufficient": false,
-          "latest_observed_at_ms": 1796243476416,
-          "latest_spread_100_ln": -0.01472392640696859,
+          "latest_observed_at_ms": 1796244367575,
+          "latest_spread_100_ln": -0.009809451414296077,
           "observations_before_latest": 11,
           "rich_venue": "mexc",
           "validated_forecast": null,
@@ -189,13 +168,13 @@
           "execution_cost_evidence": {
             "available": true,
             "complete_profitability_cost_model": false,
-            "immediate_round_trip_after_known_fees_usdt": "-0.07511051479917877284655663818",
+            "immediate_round_trip_after_known_fees_usdt": "-0.07856722822657231956549295325",
             "paper_entry_authorized": false
           },
           "historical_percentile": null,
           "history_sufficient": false,
-          "latest_observed_at_ms": 1796243476416,
-          "latest_spread_100_ln": -0.1347255171785836,
+          "latest_observed_at_ms": 1796244307574,
+          "latest_spread_100_ln": -0.11841327612167321,
           "observations_before_latest": 14,
           "rich_venue": "mexc",
           "validated_forecast": null,
@@ -204,14 +183,14 @@
         {
           "base_asset": "USDC",
           "execution_cost_evidence": {
-            "available": false,
+            "available": true,
             "complete_profitability_cost_model": false,
-            "immediate_round_trip_after_known_fees_usdt": null,
+            "immediate_round_trip_after_known_fees_usdt": "-0.03009823752393488694492978537",
             "paper_entry_authorized": false
           },
           "historical_percentile": null,
           "history_sufficient": false,
-          "latest_observed_at_ms": 1796243296416,
+          "latest_observed_at_ms": 1796244367575,
           "latest_spread_100_ln": -0.023492541226240986,
           "observations_before_latest": 13,
           "rich_venue": "mexc",
@@ -223,15 +202,15 @@
           "execution_cost_evidence": {
             "available": true,
             "complete_profitability_cost_model": false,
-            "immediate_round_trip_after_known_fees_usdt": "-0.04628504486515049895331585838",
+            "immediate_round_trip_after_known_fees_usdt": "-0.04995209113465970380164935685",
             "paper_entry_authorized": false
           },
           "historical_percentile": null,
           "history_sufficient": false,
-          "latest_observed_at_ms": 1796243476416,
-          "latest_spread_100_ln": 0.0,
+          "latest_observed_at_ms": 1796244367575,
+          "latest_spread_100_ln": 0.009146202045978949,
           "observations_before_latest": 13,
-          "rich_venue": null,
+          "rich_venue": "bitget",
           "validated_forecast": null,
           "z_score": null
         },
@@ -245,8 +224,8 @@
           },
           "historical_percentile": null,
           "history_sufficient": false,
-          "latest_observed_at_ms": 1796243476416,
-          "latest_spread_100_ln": -0.06834102435816139,
+          "latest_observed_at_ms": 1796244367575,
+          "latest_spread_100_ln": -0.07701853104179586,
           "observations_before_latest": 14,
           "rich_venue": "mexc",
           "validated_forecast": null,
@@ -255,15 +234,15 @@
         {
           "base_asset": "BWET",
           "execution_cost_evidence": {
-            "available": true,
+            "available": false,
             "complete_profitability_cost_model": false,
-            "immediate_round_trip_after_known_fees_usdt": "-0.06216793735359828738861244785",
+            "immediate_round_trip_after_known_fees_usdt": null,
             "paper_entry_authorized": false
           },
           "historical_percentile": null,
           "history_sufficient": false,
-          "latest_observed_at_ms": 1796243476416,
-          "latest_spread_100_ln": 0.2518645550609622,
+          "latest_observed_at_ms": 1796244367575,
+          "latest_spread_100_ln": 0.30536737728938634,
           "observations_before_latest": 14,
           "rich_venue": "bitget",
           "validated_forecast": null,
@@ -274,13 +253,13 @@
           "execution_cost_evidence": {
             "available": true,
             "complete_profitability_cost_model": false,
-            "immediate_round_trip_after_known_fees_usdt": "-0.09840977226134019912383391822",
+            "immediate_round_trip_after_known_fees_usdt": "-0.09920045032284900739116209361",
             "paper_entry_authorized": false
           },
           "historical_percentile": null,
           "history_sufficient": false,
-          "latest_observed_at_ms": 1796243476416,
-          "latest_spread_100_ln": 0.06004203122437981,
+          "latest_observed_at_ms": 1796244367575,
+          "latest_spread_100_ln": 0.012880235296771405,
           "observations_before_latest": 14,
           "rich_venue": "bitget",
           "validated_forecast": null,
@@ -291,13 +270,13 @@
           "execution_cost_evidence": {
             "available": true,
             "complete_profitability_cost_model": false,
-            "immediate_round_trip_after_known_fees_usdt": "-0.04155274750465290736211536184",
+            "immediate_round_trip_after_known_fees_usdt": "-0.04138772993647457562933720693",
             "paper_entry_authorized": false
           },
           "historical_percentile": null,
           "history_sufficient": false,
-          "latest_observed_at_ms": 1796243476416,
-          "latest_spread_100_ln": -0.024673081793067063,
+          "latest_observed_at_ms": 1796244367575,
+          "latest_spread_100_ln": -0.024431957121288487,
           "observations_before_latest": 14,
           "rich_venue": "mexc",
           "validated_forecast": null,
@@ -313,7 +292,7 @@
           },
           "historical_percentile": null,
           "history_sufficient": false,
-          "latest_observed_at_ms": 1796243476416,
+          "latest_observed_at_ms": 1796244367575,
           "latest_spread_100_ln": -0.048391000218440554,
           "observations_before_latest": 14,
           "rich_venue": "mexc",
@@ -325,13 +304,13 @@
           "execution_cost_evidence": {
             "available": true,
             "complete_profitability_cost_model": false,
-            "immediate_round_trip_after_known_fees_usdt": "-0.06411077958041552491554666438",
+            "immediate_round_trip_after_known_fees_usdt": "-0.06402404423307784652322467329",
             "paper_entry_authorized": false
           },
           "historical_percentile": null,
           "history_sufficient": false,
-          "latest_observed_at_ms": 1796243356430,
-          "latest_spread_100_ln": -0.12048194228503822,
+          "latest_observed_at_ms": 1796244367575,
+          "latest_spread_100_ln": -0.1201923221616526,
           "observations_before_latest": 14,
           "rich_venue": "mexc",
           "validated_forecast": null,
@@ -342,15 +321,15 @@
           "execution_cost_evidence": {
             "available": true,
             "complete_profitability_cost_model": false,
-            "immediate_round_trip_after_known_fees_usdt": "-0.04186991634173765066591737792",
+            "immediate_round_trip_after_known_fees_usdt": "-0.04190205735749244973904389966",
             "paper_entry_authorized": false
           },
           "historical_percentile": null,
           "history_sufficient": false,
-          "latest_observed_at_ms": 1796243476416,
-          "latest_spread_100_ln": 0.0,
+          "latest_observed_at_ms": 1796244367575,
+          "latest_spread_100_ln": -0.02318840590100525,
           "observations_before_latest": 14,
-          "rich_venue": null,
+          "rich_venue": "mexc",
           "validated_forecast": null,
           "z_score": null
         },
@@ -359,13 +338,13 @@
           "execution_cost_evidence": {
             "available": true,
             "complete_profitability_cost_model": false,
-            "immediate_round_trip_after_known_fees_usdt": "-0.07054297872340425531914893617",
+            "immediate_round_trip_after_known_fees_usdt": "-0.05354982638007901699952879771",
             "paper_entry_authorized": false
           },
           "historical_percentile": null,
           "history_sufficient": false,
-          "latest_observed_at_ms": 1796243476416,
-          "latest_spread_100_ln": 0.1277411287181132,
+          "latest_observed_at_ms": 1796244367575,
+          "latest_spread_100_ln": 0.16956341493818045,
           "observations_before_latest": 14,
           "rich_venue": "bitget",
           "validated_forecast": null,
@@ -376,15 +355,15 @@
           "execution_cost_evidence": {
             "available": true,
             "complete_profitability_cost_model": false,
-            "immediate_round_trip_after_known_fees_usdt": "-0.03529944416050621419283341013",
+            "immediate_round_trip_after_known_fees_usdt": "-0.04442910455289504105723162329",
             "paper_entry_authorized": false
           },
           "historical_percentile": null,
           "history_sufficient": false,
-          "latest_observed_at_ms": 1796243476416,
-          "latest_spread_100_ln": 0.02738100687941394,
+          "latest_observed_at_ms": 1796244367575,
+          "latest_spread_100_ln": -0.009120342931215943,
           "observations_before_latest": 14,
-          "rich_venue": "bitget",
+          "rich_venue": "mexc",
           "validated_forecast": null,
           "z_score": null
         },
@@ -393,15 +372,15 @@
           "execution_cost_evidence": {
             "available": true,
             "complete_profitability_cost_model": false,
-            "immediate_round_trip_after_known_fees_usdt": "-0.04948658596047206028721739796",
+            "immediate_round_trip_after_known_fees_usdt": "-0.04325561344362745098039215625",
             "paper_entry_authorized": false
           },
           "historical_percentile": null,
           "history_sufficient": false,
-          "latest_observed_at_ms": 1796243476416,
-          "latest_spread_100_ln": 0.06155740422145993,
+          "latest_observed_at_ms": 1796244367575,
+          "latest_spread_100_ln": -0.06131208040014877,
           "observations_before_latest": 14,
-          "rich_venue": "bitget",
+          "rich_venue": "mexc",
           "validated_forecast": null,
           "z_score": null
         },
@@ -410,13 +389,13 @@
           "execution_cost_evidence": {
             "available": true,
             "complete_profitability_cost_model": false,
-            "immediate_round_trip_after_known_fees_usdt": "-0.05996147995234500499089474277",
+            "immediate_round_trip_after_known_fees_usdt": "-0.05362967837008383834517195244",
             "paper_entry_authorized": false
           },
           "historical_percentile": null,
           "history_sufficient": false,
-          "latest_observed_at_ms": 1796243476416,
-          "latest_spread_100_ln": -0.07192232699054286,
+          "latest_observed_at_ms": 1796244367575,
+          "latest_spread_100_ln": -0.12822569476072912,
           "observations_before_latest": 14,
           "rich_venue": "mexc",
           "validated_forecast": null,
@@ -427,13 +406,13 @@
           "execution_cost_evidence": {
             "available": true,
             "complete_profitability_cost_model": false,
-            "immediate_round_trip_after_known_fees_usdt": "-0.03108961076345129039983164584",
+            "immediate_round_trip_after_known_fees_usdt": "-0.03005856011244188297446809775",
             "paper_entry_authorized": false
           },
           "historical_percentile": null,
           "history_sufficient": false,
-          "latest_observed_at_ms": 1796243476416,
-          "latest_spread_100_ln": -0.005149198013547292,
+          "latest_observed_at_ms": 1796244367575,
+          "latest_spread_100_ln": -0.0205983830997637,
           "observations_before_latest": 14,
           "rich_venue": "mexc",
           "validated_forecast": null,
@@ -444,13 +423,13 @@
           "execution_cost_evidence": {
             "available": true,
             "complete_profitability_cost_model": false,
-            "immediate_round_trip_after_known_fees_usdt": "-0.04481759596525637433454749230",
+            "immediate_round_trip_after_known_fees_usdt": "-0.04198892676794829436708105984",
             "paper_entry_authorized": false
           },
           "historical_percentile": null,
           "history_sufficient": false,
-          "latest_observed_at_ms": 1796243476416,
-          "latest_spread_100_ln": 0.028003360586247597,
+          "latest_observed_at_ms": 1796244367575,
+          "latest_spread_100_ln": 0.027972028154413603,
           "observations_before_latest": 14,
           "rich_venue": "bitget",
           "validated_forecast": null,
@@ -461,12 +440,12 @@
           "execution_cost_evidence": {
             "available": true,
             "complete_profitability_cost_model": false,
-            "immediate_round_trip_after_known_fees_usdt": "-0.1323038564872002850409503763",
+            "immediate_round_trip_after_known_fees_usdt": "-0.1470658888570758777882198245",
             "paper_entry_authorized": false
           },
           "historical_percentile": null,
           "history_sufficient": false,
-          "latest_observed_at_ms": 1796243476416,
+          "latest_observed_at_ms": 1796244367575,
           "latest_spread_100_ln": 0.0,
           "observations_before_latest": 14,
           "rich_venue": null,
@@ -478,13 +457,13 @@
           "execution_cost_evidence": {
             "available": true,
             "complete_profitability_cost_model": false,
-            "immediate_round_trip_after_known_fees_usdt": "-0.05081188387439508592352690320",
+            "immediate_round_trip_after_known_fees_usdt": "-0.04219135863395244225599455319",
             "paper_entry_authorized": false
           },
           "historical_percentile": null,
           "history_sufficient": false,
-          "latest_observed_at_ms": 1796243476416,
-          "latest_spread_100_ln": -0.035687520452993324,
+          "latest_observed_at_ms": 1796244367575,
+          "latest_spread_100_ln": -0.09236563234385643,
           "observations_before_latest": 14,
           "rich_venue": "mexc",
           "validated_forecast": null,
@@ -495,15 +474,15 @@
           "execution_cost_evidence": {
             "available": true,
             "complete_profitability_cost_model": false,
-            "immediate_round_trip_after_known_fees_usdt": "-0.05426353953317640569139085637",
+            "immediate_round_trip_after_known_fees_usdt": "-0.06346134823987896564904443035",
             "paper_entry_authorized": false
           },
           "historical_percentile": null,
           "history_sufficient": false,
-          "latest_observed_at_ms": 1796243476416,
-          "latest_spread_100_ln": -0.07705382817503194,
+          "latest_observed_at_ms": 1796244367575,
+          "latest_spread_100_ln": 0.00907482191284786,
           "observations_before_latest": 14,
-          "rich_venue": "mexc",
+          "rich_venue": "bitget",
           "validated_forecast": null,
           "z_score": null
         },
@@ -512,12 +491,12 @@
           "execution_cost_evidence": {
             "available": true,
             "complete_profitability_cost_model": false,
-            "immediate_round_trip_after_known_fees_usdt": "-0.04156528114435526527608490674",
+            "immediate_round_trip_after_known_fees_usdt": "-0.04155608745578981213540948968",
             "paper_entry_authorized": false
           },
           "historical_percentile": null,
           "history_sufficient": false,
-          "latest_observed_at_ms": 1796243476416,
+          "latest_observed_at_ms": 1796244367575,
           "latest_spread_100_ln": 0.0,
           "observations_before_latest": 14,
           "rich_venue": null,
@@ -529,13 +508,13 @@
           "execution_cost_evidence": {
             "available": true,
             "complete_profitability_cost_model": false,
-            "immediate_round_trip_after_known_fees_usdt": "-0.03560547667342799188640973378",
+            "immediate_round_trip_after_known_fees_usdt": "-0.03556276326060970750628165486",
             "paper_entry_authorized": false
           },
           "historical_percentile": null,
           "history_sufficient": false,
-          "latest_observed_at_ms": 1796243476416,
-          "latest_spread_100_ln": -0.02535496970987037,
+          "latest_observed_at_ms": 1796244367575,
+          "latest_spread_100_ln": -0.012619092703981481,
           "observations_before_latest": 14,
           "rich_venue": "mexc",
           "validated_forecast": null,
@@ -546,13 +525,13 @@
           "execution_cost_evidence": {
             "available": true,
             "complete_profitability_cost_model": false,
-            "immediate_round_trip_after_known_fees_usdt": "-0.05339260587029854976135184436",
+            "immediate_round_trip_after_known_fees_usdt": "-0.05999183024371498245162187078",
             "paper_entry_authorized": false
           },
           "historical_percentile": null,
           "history_sufficient": false,
-          "latest_observed_at_ms": 1796243476416,
-          "latest_spread_100_ln": -0.1277547283309594,
+          "latest_observed_at_ms": 1796244367575,
+          "latest_spread_100_ln": -0.03195398653167632,
           "observations_before_latest": 14,
           "rich_venue": "mexc",
           "validated_forecast": null,
@@ -563,15 +542,15 @@
           "execution_cost_evidence": {
             "available": true,
             "complete_profitability_cost_model": false,
-            "immediate_round_trip_after_known_fees_usdt": "-0.05844447829398324447829399087",
+            "immediate_round_trip_after_known_fees_usdt": "-0.06604447829398324447829399087",
             "paper_entry_authorized": false
           },
           "historical_percentile": null,
           "history_sufficient": false,
-          "latest_observed_at_ms": 1796243476416,
-          "latest_spread_100_ln": 0.0,
+          "latest_observed_at_ms": 1796244367575,
+          "latest_spread_100_ln": -0.03807348227983694,
           "observations_before_latest": 14,
-          "rich_venue": null,
+          "rich_venue": "mexc",
           "validated_forecast": null,
           "z_score": null
         },
@@ -580,13 +559,13 @@
           "execution_cost_evidence": {
             "available": true,
             "complete_profitability_cost_model": false,
-            "immediate_round_trip_after_known_fees_usdt": "-0.04190051831677665856200069469",
+            "immediate_round_trip_after_known_fees_usdt": "-0.05235142658315935977731384481",
             "paper_entry_authorized": false
           },
           "historical_percentile": null,
           "history_sufficient": false,
-          "latest_observed_at_ms": 1796243476416,
-          "latest_spread_100_ln": -0.10409438830295062,
+          "latest_observed_at_ms": 1796244307574,
+          "latest_spread_100_ln": -0.12187691941294243,
           "observations_before_latest": 14,
           "rich_venue": "mexc",
           "validated_forecast": null,
@@ -595,14 +574,14 @@
         {
           "base_asset": "AIXBT",
           "execution_cost_evidence": {
-            "available": true,
+            "available": false,
             "complete_profitability_cost_model": false,
-            "immediate_round_trip_after_known_fees_usdt": "-0.06005614119027040375354982899",
+            "immediate_round_trip_after_known_fees_usdt": null,
             "paper_entry_authorized": false
           },
           "historical_percentile": null,
           "history_sufficient": false,
-          "latest_observed_at_ms": 1796243476416,
+          "latest_observed_at_ms": 1796244367575,
           "latest_spread_100_ln": 0.0,
           "observations_before_latest": 14,
           "rich_venue": null,
@@ -614,13 +593,13 @@
           "execution_cost_evidence": {
             "available": true,
             "complete_profitability_cost_model": false,
-            "immediate_round_trip_after_known_fees_usdt": "-0.04693779329158973042264032067",
+            "immediate_round_trip_after_known_fees_usdt": "-0.04906430304162210592893618452",
             "paper_entry_authorized": false
           },
           "historical_percentile": null,
           "history_sufficient": false,
-          "latest_observed_at_ms": 1796243476416,
-          "latest_spread_100_ln": 0.04085563426835731,
+          "latest_observed_at_ms": 1796244367575,
+          "latest_spread_100_ln": 0.10012663910390802,
           "observations_before_latest": 14,
           "rich_venue": "bitget",
           "validated_forecast": null,
@@ -629,15 +608,15 @@
         {
           "base_asset": "AKT",
           "execution_cost_evidence": {
-            "available": false,
+            "available": true,
             "complete_profitability_cost_model": false,
-            "immediate_round_trip_after_known_fees_usdt": null,
+            "immediate_round_trip_after_known_fees_usdt": "-0.05536201557566828036202904652",
             "paper_entry_authorized": false
           },
           "historical_percentile": null,
           "history_sufficient": false,
-          "latest_observed_at_ms": 1796243476416,
-          "latest_spread_100_ln": -0.0740075098535515,
+          "latest_observed_at_ms": 1796244367575,
+          "latest_spread_100_ln": -0.10545187099730824,
           "observations_before_latest": 14,
           "rich_venue": "mexc",
           "validated_forecast": null,
@@ -648,13 +627,13 @@
           "execution_cost_evidence": {
             "available": true,
             "complete_profitability_cost_model": false,
-            "immediate_round_trip_after_known_fees_usdt": "-0.03420333638716130299617741831",
+            "immediate_round_trip_after_known_fees_usdt": "-0.03295140259522222447947790566",
             "paper_entry_authorized": false
           },
           "historical_percentile": null,
           "history_sufficient": false,
-          "latest_observed_at_ms": 1796243476416,
-          "latest_spread_100_ln": -0.0062055912396966175,
+          "latest_observed_at_ms": 1796244367575,
+          "latest_spread_100_ln": -0.024781612170689197,
           "observations_before_latest": 14,
           "rich_venue": "mexc",
           "validated_forecast": null,
@@ -665,15 +644,15 @@
           "execution_cost_evidence": {
             "available": true,
             "complete_profitability_cost_model": false,
-            "immediate_round_trip_after_known_fees_usdt": "-0.07769798668307614629682224115",
+            "immediate_round_trip_after_known_fees_usdt": "-0.07755785615655722135340033049",
             "paper_entry_authorized": false
           },
           "historical_percentile": null,
           "history_sufficient": false,
-          "latest_observed_at_ms": 1796243476416,
-          "latest_spread_100_ln": 0.049590876295253744,
+          "latest_observed_at_ms": 1796244367575,
+          "latest_spread_100_ln": -0.049689442016165895,
           "observations_before_latest": 14,
-          "rich_venue": "bitget",
+          "rich_venue": "mexc",
           "validated_forecast": null,
           "z_score": null
         },
@@ -682,15 +661,15 @@
           "execution_cost_evidence": {
             "available": true,
             "complete_profitability_cost_model": false,
-            "immediate_round_trip_after_known_fees_usdt": "-0.04747461631238383188329273736",
+            "immediate_round_trip_after_known_fees_usdt": "-0.04649417421412956301463869826",
             "paper_entry_authorized": false
           },
           "historical_percentile": null,
           "history_sufficient": false,
-          "latest_observed_at_ms": 1796243476416,
-          "latest_spread_100_ln": -0.021153724192012363,
+          "latest_observed_at_ms": 1796244367575,
+          "latest_spread_100_ln": 0.0,
           "observations_before_latest": 14,
-          "rich_venue": "mexc",
+          "rich_venue": null,
           "validated_forecast": null,
           "z_score": null
         },
@@ -699,13 +678,13 @@
           "execution_cost_evidence": {
             "available": true,
             "complete_profitability_cost_model": false,
-            "immediate_round_trip_after_known_fees_usdt": "-0.04400627745392759116455364626",
+            "immediate_round_trip_after_known_fees_usdt": "-0.04171827070074088579914488071",
             "paper_entry_authorized": false
           },
           "historical_percentile": null,
           "history_sufficient": false,
-          "latest_observed_at_ms": 1796243476416,
-          "latest_spread_100_ln": 0.022870211649141714,
+          "latest_observed_at_ms": 1796244367575,
+          "latest_spread_100_ln": 0.045724737879420684,
           "observations_before_latest": 14,
           "rich_venue": "bitget",
           "validated_forecast": null,
@@ -716,15 +695,15 @@
           "execution_cost_evidence": {
             "available": true,
             "complete_profitability_cost_model": false,
-            "immediate_round_trip_after_known_fees_usdt": "-0.05850969357749960530833378570",
+            "immediate_round_trip_after_known_fees_usdt": "-0.06227977737242883974754724897",
             "paper_entry_authorized": false
           },
           "historical_percentile": null,
           "history_sufficient": false,
-          "latest_observed_at_ms": 1796243476416,
-          "latest_spread_100_ln": 0.021954499388384247,
+          "latest_observed_at_ms": 1796244367575,
+          "latest_spread_100_ln": -0.053792733761062216,
           "observations_before_latest": 14,
-          "rich_venue": "bitget",
+          "rich_venue": "mexc",
           "validated_forecast": null,
           "z_score": null
         },
@@ -733,13 +712,13 @@
           "execution_cost_evidence": {
             "available": true,
             "complete_profitability_cost_model": false,
-            "immediate_round_trip_after_known_fees_usdt": "-0.04615475356355076090381656297",
+            "immediate_round_trip_after_known_fees_usdt": "-0.04166145302716584947583316202",
             "paper_entry_authorized": false
           },
           "historical_percentile": null,
           "history_sufficient": false,
-          "latest_observed_at_ms": 1796243476416,
-          "latest_spread_100_ln": -0.1134172742651297,
+          "latest_observed_at_ms": 1796244367575,
+          "latest_spread_100_ln": -0.15939887241565073,
           "observations_before_latest": 14,
           "rich_venue": "mexc",
           "validated_forecast": null,
@@ -750,13 +729,13 @@
           "execution_cost_evidence": {
             "available": true,
             "complete_profitability_cost_model": false,
-            "immediate_round_trip_after_known_fees_usdt": "-0.05997892236709243276310649557",
+            "immediate_round_trip_after_known_fees_usdt": "-0.05363501505383590312126196634",
             "paper_entry_authorized": false
           },
           "historical_percentile": null,
           "history_sufficient": false,
-          "latest_observed_at_ms": 1796243476416,
-          "latest_spread_100_ln": -0.01600384095597916,
+          "latest_observed_at_ms": 1796244367575,
+          "latest_spread_100_ln": -0.016029494303778244,
           "observations_before_latest": 14,
           "rich_venue": "mexc",
           "validated_forecast": null,
@@ -767,13 +746,13 @@
           "execution_cost_evidence": {
             "available": true,
             "complete_profitability_cost_model": false,
-            "immediate_round_trip_after_known_fees_usdt": "-0.06266551126516464471403813173",
+            "immediate_round_trip_after_known_fees_usdt": "-0.06284668989547038327526132232",
             "paper_entry_authorized": false
           },
           "historical_percentile": null,
           "history_sufficient": false,
-          "latest_observed_at_ms": 1796243476416,
-          "latest_spread_100_ln": -0.17361115471763822,
+          "latest_observed_at_ms": 1796244367575,
+          "latest_spread_100_ln": -0.17391308731269625,
           "observations_before_latest": 14,
           "rich_venue": "mexc",
           "validated_forecast": null,
@@ -784,13 +763,13 @@
           "execution_cost_evidence": {
             "available": true,
             "complete_profitability_cost_model": false,
-            "immediate_round_trip_after_known_fees_usdt": "-0.04496926687613794375004802017",
+            "immediate_round_trip_after_known_fees_usdt": "-0.04496606334841628959276018100",
             "paper_entry_authorized": false
           },
           "historical_percentile": null,
           "history_sufficient": false,
-          "latest_observed_at_ms": 1796243476416,
-          "latest_spread_100_ln": -0.028292545103142382,
+          "latest_observed_at_ms": 1796244367575,
+          "latest_spread_100_ln": -0.08490166068224983,
           "observations_before_latest": 14,
           "rich_venue": "mexc",
           "validated_forecast": null,
@@ -801,15 +780,15 @@
           "execution_cost_evidence": {
             "available": true,
             "complete_profitability_cost_model": false,
-            "immediate_round_trip_after_known_fees_usdt": "-0.04698238550276172228858194495",
+            "immediate_round_trip_after_known_fees_usdt": "-0.05336675550387495530058377377",
             "paper_entry_authorized": false
           },
           "historical_percentile": null,
           "history_sufficient": false,
-          "latest_observed_at_ms": 1796243476416,
-          "latest_spread_100_ln": 0.0,
+          "latest_observed_at_ms": 1796244367575,
+          "latest_spread_100_ln": 0.01587679609590546,
           "observations_before_latest": 14,
-          "rich_venue": null,
+          "rich_venue": "bitget",
           "validated_forecast": null,
           "z_score": null
         },
@@ -818,13 +797,13 @@
           "execution_cost_evidence": {
             "available": true,
             "complete_profitability_cost_model": false,
-            "immediate_round_trip_after_known_fees_usdt": "-0.03321224812082459223248360802",
+            "immediate_round_trip_after_known_fees_usdt": "-0.03579864916204921403777655402",
             "paper_entry_authorized": false
           },
           "historical_percentile": null,
           "history_sufficient": false,
-          "latest_observed_at_ms": 1796243476416,
-          "latest_spread_100_ln": 0.026048450264505026,
+          "latest_observed_at_ms": 1796244367575,
+          "latest_spread_100_ln": 0.02604166681383863,
           "observations_before_latest": 14,
           "rich_venue": "bitget",
           "validated_forecast": null,
@@ -835,13 +814,13 @@
           "execution_cost_evidence": {
             "available": true,
             "complete_profitability_cost_model": false,
-            "immediate_round_trip_after_known_fees_usdt": "-0.04113885238720981165133596146",
+            "immediate_round_trip_after_known_fees_usdt": "-0.04108726003490401396160558027",
             "paper_entry_authorized": false
           },
           "historical_percentile": null,
           "history_sufficient": false,
-          "latest_observed_at_ms": 1796243476416,
-          "latest_spread_100_ln": -0.043802015593012326,
+          "latest_observed_at_ms": 1796244367575,
+          "latest_spread_100_ln": -0.06553795974616283,
           "observations_before_latest": 14,
           "rich_venue": "mexc",
           "validated_forecast": null,
@@ -852,13 +831,13 @@
           "execution_cost_evidence": {
             "available": true,
             "complete_profitability_cost_model": false,
-            "immediate_round_trip_after_known_fees_usdt": "-0.03219821938518394087014950445",
+            "immediate_round_trip_after_known_fees_usdt": "-0.03136630316468772435839684980",
             "paper_entry_authorized": false
           },
           "historical_percentile": null,
           "history_sufficient": false,
-          "latest_observed_at_ms": 1796243476416,
-          "latest_spread_100_ln": -0.03778892829383088,
+          "latest_observed_at_ms": 1796244367575,
+          "latest_spread_100_ln": -0.033679956534427784,
           "observations_before_latest": 14,
           "rich_venue": "mexc",
           "validated_forecast": null,
@@ -869,13 +848,13 @@
           "execution_cost_evidence": {
             "available": true,
             "complete_profitability_cost_model": false,
-            "immediate_round_trip_after_known_fees_usdt": "-0.04399208407762476726565744540",
+            "immediate_round_trip_after_known_fees_usdt": "-0.04587555637218630024909774617",
             "paper_entry_authorized": false
           },
           "historical_percentile": null,
           "history_sufficient": false,
-          "latest_observed_at_ms": 1796243476416,
-          "latest_spread_100_ln": -0.23572420383074305,
+          "latest_observed_at_ms": 1796244367575,
+          "latest_spread_100_ln": -0.18317419749432887,
           "observations_before_latest": 14,
           "rich_venue": "mexc",
           "validated_forecast": null,
@@ -886,12 +865,12 @@
           "execution_cost_evidence": {
             "available": true,
             "complete_profitability_cost_model": false,
-            "immediate_round_trip_after_known_fees_usdt": "-0.06125574905367721412538596060",
+            "immediate_round_trip_after_known_fees_usdt": "-0.06128342762063227953410981696",
             "paper_entry_authorized": false
           },
           "historical_percentile": null,
           "history_sufficient": false,
-          "latest_observed_at_ms": 1796243476416,
+          "latest_observed_at_ms": 1796244367575,
           "latest_spread_100_ln": 0.0,
           "observations_before_latest": 14,
           "rich_venue": null,
@@ -903,12 +882,12 @@
           "execution_cost_evidence": {
             "available": true,
             "complete_profitability_cost_model": false,
-            "immediate_round_trip_after_known_fees_usdt": "-0.07038722540534925163218500462",
+            "immediate_round_trip_after_known_fees_usdt": "-0.06305237271258157825536086497",
             "paper_entry_authorized": false
           },
           "historical_percentile": null,
           "history_sufficient": false,
-          "latest_observed_at_ms": 1796243476416,
+          "latest_observed_at_ms": 1796244367575,
           "latest_spread_100_ln": -0.07069636208199338,
           "observations_before_latest": 14,
           "rich_venue": "mexc",
@@ -920,15 +899,15 @@
           "execution_cost_evidence": {
             "available": true,
             "complete_profitability_cost_model": false,
-            "immediate_round_trip_after_known_fees_usdt": "-0.04786494413456785362450436433",
+            "immediate_round_trip_after_known_fees_usdt": "-0.05983769502840579547124233963",
             "paper_entry_authorized": false
           },
           "historical_percentile": null,
           "history_sufficient": false,
-          "latest_observed_at_ms": 1796243476416,
-          "latest_spread_100_ln": -0.013235391456022719,
+          "latest_observed_at_ms": 1796244367575,
+          "latest_spread_100_ln": 0.07287422893643299,
           "observations_before_latest": 14,
-          "rich_venue": "mexc",
+          "rich_venue": "bitget",
           "validated_forecast": null,
           "z_score": null
         },
@@ -937,13 +916,13 @@
           "execution_cost_evidence": {
             "available": true,
             "complete_profitability_cost_model": false,
-            "immediate_round_trip_after_known_fees_usdt": "-0.05314124571937370141617206811",
+            "immediate_round_trip_after_known_fees_usdt": "-0.05310949218809358019416469048",
             "paper_entry_authorized": false
           },
           "historical_percentile": null,
           "history_sufficient": false,
-          "latest_observed_at_ms": 1796243476416,
-          "latest_spread_100_ln": -0.2569500908025162,
+          "latest_observed_at_ms": 1796244367575,
+          "latest_spread_100_ln": -0.24627184426696228,
           "observations_before_latest": 14,
           "rich_venue": "mexc",
           "validated_forecast": null,
@@ -956,10 +935,10 @@
       "evidence_inputs": {
         "event_study_report_present": true,
         "execution_cost_report_present": true,
-        "execution_pairs_fully_evaluated": 479,
-        "funding_summary_present": true,
-        "funding_summary_status": "complete",
-        "walk_forward_candidate_forecast_count": 6,
+        "execution_pairs_fully_evaluated": 481,
+        "funding_summary_present": false,
+        "funding_summary_status": "unknown",
+        "walk_forward_candidate_forecast_count": 3,
         "walk_forward_forecast_report_present": true,
         "walk_forward_forecast_status": "validated_walk_forward_forecast",
         "walk_forward_holdout_validated": true
@@ -979,8 +958,8 @@
     "quality_pass_observations": 0,
     "reason": "no candidate cleared the complete forecast, funding, freshness, sequential-fill and net-profit gates",
     "run_attempt": "1",
-    "run_id": "46963164365",
-    "timestamp_utc": "2026-12-02T20:35:42.140077+00:00",
+    "run_id": "46963214559",
+    "timestamp_utc": "2026-12-02T20:49:01.234427+00:00",
     "unique_assets_observed": 0
   },
   "ledger_path": "paper-state/paper_cycle_events.jsonl",
@@ -990,22 +969,19 @@
     "activation_blockers": [
       "capture_input_missing",
       "current paired capture input missing",
-      "ValueError: blocked: forecast gross profit does not cover cumulative net frictions; expected_gross_pnl_usdt=0.1409758467541624407125776537; net_frictions_usdt=1.182012441309386816760209950; expected_net_pnl_usdt=-1.041036594555224376047632296; minimum_net_profit_usdt=0.01",
-      "ValueError: no balanced executable pair within 10% of balance-capped target; last precision/depth result: rounded rich=83.80450000000000000000000000 cheap=83.78850000000000000000000000 gap=0.01600000000000000000000000 target=89.86",
-      "ValueError: only 12 synchronized one-minute spread/leg returns; 30 required for legging-risk calibration",
-      "ValueError: no balanced executable pair within 10% of balance-capped target; last precision/depth result: rounded rich=89.83674000000000000000000002 cheap=77.46000000000000000000000000 gap=12.37674000000000000000000002 target=89.86",
-      "ValueError: blocked: forecast gross profit does not cover cumulative net frictions; expected_gross_pnl_usdt=0.07762023381620263330450099010; net_frictions_usdt=0.6975362969199432566874483123; expected_net_pnl_usdt=-0.6199160631037406233829473222; minimum_net_profit_usdt=0.01",
-      "ValueError: no balanced executable pair within 10% of balance-capped target; last precision/depth result: rounded rich=88.15968000000000000000000001 cheap=73.44320000000000000000000000 gap=14.71648000000000000000000001 target=89.86"
+      "ValueError: funding history incomplete for bitget:BTCUSDT",
+      "ValueError: funding history incomplete for bitget:EVAAUSDT",
+      "ValueError: no balanced executable pair within 10% of balance-capped target; last precision/depth result: rounded rich=88.16592000000000000000000000 cheap=73.44800000000000000000000000 gap=14.71792000000000000000000000 target=89.86"
     ],
     "available_margin_by_venue_usdt": {
       "bitget": "50",
       "mexc": "50"
     },
     "capital_contribution_by_venue_this_cycle_usdt": {
-      "bitget": 45.0,
-      "mexc": 45.0
+      "bitget": 0.0,
+      "mexc": 0.0
     },
-    "capital_contribution_this_cycle_usdt": 90.0,
+    "capital_contribution_this_cycle_usdt": 0.0,
     "cumulative_capital_contributions_usdt": 90.0,
     "equity_curve": {
       "csv_path": "paper-state/equity_curve.csv",
@@ -1013,14 +989,14 @@
       "latest_equity_usdt": 100.0,
       "latest_mark_status": "realized_only_no_open_positions",
       "markdown_path": "paper-state/equity_curve.md",
-      "point_count": 32,
+      "point_count": 33,
       "svg_path": "paper-state/equity_curve.svg",
-      "valid_mark_count": 32
+      "valid_mark_count": 33
     },
     "equity_status": "realized_only_no_open_positions",
     "equity_usdt": 100.0,
     "initial_capital_usdt": 100.0,
-    "last_cycle_id": "46963164365:1",
+    "last_cycle_id": "46963214559:1",
     "last_decision": "NO_TRADE",
     "max_drawdown_pct": 0.0,
     "open_positions": [],
@@ -1029,19 +1005,19 @@
       "blockers": [
         "scheduled capture history: 2/3 distinct UTC days",
         "incremental protocol canary history: 2/3 distinct UTC days",
-        "incremental protocol canary success rate: 12/14 below 95%"
+        "incremental protocol canary success rate: 13/15 below 95%"
       ],
       "canary_days": 2,
       "canary_history_path": "paper-state/incremental_depth_canary_history.jsonl",
-      "canary_runs": 14,
-      "canary_success_rate": 0.8571428571428571,
-      "canary_successes": 12,
+      "canary_runs": 15,
+      "canary_success_rate": 0.8666666666666667,
+      "canary_successes": 13,
       "capture_cycles": 28,
       "capture_days": 2,
-      "latest_persisted_cycle_id": "46870542727:1",
+      "latest_persisted_cycle_id": "46963164365:1",
       "max_capture_gap_hours": 10.281246944444444,
       "observed_mexc_gap_recovery_events": 10,
-      "portfolio_state_cycle_id": "46870542727:1",
+      "portfolio_state_cycle_id": "46963164365:1",
       "ready": false,
       "scope": "hourly full-universe capture, durable paper-state branch continuity, repeated single-symbol public incremental-protocol canary, and deterministic synthetic gap-recovery self-test; not a full-universe continuous-stream certification",
       "state_persistence_confirmed": true,
@@ -1051,7 +1027,7 @@
     "operational_warnings": [
       "scheduled capture history: 2/3 distinct UTC days",
       "incremental protocol canary history: 2/3 distinct UTC days",
-      "incremental protocol canary success rate: 12/14 below 95%"
+      "incremental protocol canary success rate: 13/15 below 95%"
     ],
     "original_initial_capital_usdt": 10.0,
     "paper_entry_authorized": false,
@@ -1065,7 +1041,7 @@
     "schema_version": 2,
     "strategy_entries_enabled": false,
     "unrealized_pnl_usdt": 0.0,
-    "updated_at_utc": "2026-12-02T20:35:42.140077+00:00",
+    "updated_at_utc": "2026-12-02T20:49:01.234427+00:00",
     "venue_cash_balances_usdt": {
       "bitget": "50",
       "mexc": "50"
