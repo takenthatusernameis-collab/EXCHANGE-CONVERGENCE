@@ -451,6 +451,7 @@ def update_equity_curve(
             handle.write(json.dumps(new_point, sort_keys=True, separators=(",", ":")) + "\n")
     _write_csv(state_dir / "equity_curve.csv", points)
     _write_svg(state_dir / "equity_curve.svg", points)
+    _write_markdown(state_dir / "equity_curve.md", points)
     valid = [point for point in points if _number(point.get("equity_usdt")) is not None]
     return {
         "point_count": len(points),
@@ -460,4 +461,5 @@ def update_equity_curve(
         "jsonl_path": str(jsonl_path),
         "csv_path": str(state_dir / "equity_curve.csv"),
         "svg_path": str(state_dir / "equity_curve.svg"),
+        "markdown_path": str(state_dir / "equity_curve.md"),
     }
