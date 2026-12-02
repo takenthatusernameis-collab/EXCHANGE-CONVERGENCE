@@ -71,6 +71,25 @@ jobs:
             printf 'NONE\n' > research-state/.base_sha
           fi
 
+
+          # Merge the independently collected ticker-risk tape before this
+          # cycle evaluates candidates. It is isolated from forecast features.
+          if git ls-remote --exit-code origin refs/heads/execution-risk-state >/dev/null 2>&1; then
+            git fetch origin execution-risk-state:refs/remotes/origin/execution-risk-state
+            mkdir -p execution-risk-state
+            git archive origin/execution-risk-state | tar -x -C execution-risk-state
+            if [[ -s execution-risk-state/risk_observations.jsonl ]]; then
+              python -m exchange_convergence.research_background \
+                --merge-risk-file execution-risk-state/risk_observations.jsonl \
+                --state-dir paper-state
+            fi
+            if [[ -s execution-risk-state/sampling_summary.json ]]; then
+              cp execution-risk-state/sampling_summary.json paper-state/execution_risk_sampling_summary.json
+            fi
+          else
+            echo "Independent candidate risk sampler has not published evidence yet."
+          fi
+
       - name: Capture the full shared Bitget–MEXC perpetual universe
         id: capture
         timeout-minutes: 45
@@ -403,8 +422,11 @@ jobs:
           if [[ -f "${GITHUB_WORKSPACE}/paper-state/background_event_study.json" ]]; then
             cp "${GITHUB_WORKSPACE}/paper-state/background_event_study.json" .
           fi
+          if [[ -f "${GITHUB_WORKSPACE}/paper-state/execution_risk_sampling_summary.json" ]]; then
+            cp "${GITHUB_WORKSPACE}/paper-state/execution_risk_sampling_summary.json" .
+          fi
           git add portfolio_state.json paper_cycle_events.jsonl paper_positions.jsonl latest_cycle_report.json
-          for file in equity_curve.jsonl equity_curve.csv equity_curve.svg equity_curve.md research_observations.jsonl recent_execution_risk_observations.jsonl incremental_depth_canary_history.jsonl background_event_study.json walk_forward_forecast.json; do
+          for file in equity_curve.jsonl equity_curve.csv equity_curve.svg equity_curve.md research_observations.jsonl recent_execution_risk_observations.jsonl incremental_depth_canary_history.jsonl background_event_study.json walk_forward_forecast.json execution_risk_sampling_summary.json; do
             if [[ -f "$file" ]]; then git add "$file"; fi
           done
           if git diff --cached --quiet; then
