@@ -1,5 +1,15 @@
 # Project status
 
+## Candidate execution-risk sampling and run #224 inspection — 2026-12-03
+
+- Added an independent Effect TypeScript sampler for public Bitget/MEXC candidate ticker observations. It runs on a separate 10-minute GitHub Actions schedule, takes five rounds at 60-second spacing, and targets 36 valid adjacent one-minute returns per forecast candidate. The existing portfolio authorization minimum remains 30; no risk threshold was relaxed.
+- The sampler retains only fresh, synchronized, quality-passed public ticker observations. It writes its separate append-only evidence to `execution-risk-state`; the foreground paper runner merges those rows into the execution-risk tape before building candidate authorizations. Its summary is persisted even when no new sample passes, so API/quality failures remain auditable.
+- TypeScript module imports are side-effect-free. CI run [#677](https://github.com/takenthatusernameis-collab/EXCHANGE-CONVERGENCE/actions/runs/46993509678) passed Effect TypeScript typechecking, the six focused sampler tests, Ruff and the full Python test suite.
+- Run [#224](https://github.com/takenthatusernameis-collab/EXCHANGE-CONVERGENCE/actions/runs/46990612130) was still in progress at the latest inspection. Full-universe capture, archive verification, shadow-observation construction, depth capture, matched 180-day basis backfill, execution-cost diagnostics and incremental-depth canary had passed; full-universe funding capture was still running, and the portfolio decision step had not yet executed. Therefore #224 has no verified final paper decision in this inspection.
+- The latest completed paper decision available for comparison was #223: AXIS and TRX failed positive expected net value after modeled frictions; EVAA had 12 valid adjacent risk intervals versus the unchanged 30 minimum. These are candidate-specific authorization results, not reasons to bypass costs or risk limits.
+- The common portfolio sizing correction that caps the larger precision-rounded leg to the smaller executable notional was committed in [`4ceab62`](https://github.com/takenthatusernameis-collab/EXCHANGE-CONVERGENCE/commit/4ceab628fcb09b166c941777214bb0fa5e2a9456), which is an ancestor of #224's code snapshot. #224 must complete its candidate decision before the effect of this sizing correction can be confirmed against its paper evidence.
+- The new sampler workflow has been added but no completed scheduled sampler run was present in the latest Actions run list. Its first actual market-data sample and durable branch write remain to be verified.
+
 **As of:** 2026-12-03. The foreground paper-simulation workflow is scheduled every 15 minutes, with manual dispatch and serialized paper-state persistence. Current-main CI passed after the capture recovery and MEXC rate-limit fixes. Automated tests cover a complete PaperLedger-backed ENTER → EXIT → restart reconstruction cycle; end-to-end live paper entry remains to be verified.
 
 ## Live activation and entry-gate correction — 2026-12-03
