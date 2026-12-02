@@ -72,6 +72,7 @@ jobs:
           fi
 
       - name: Capture the full shared Bitget–MEXC perpetual universe
+        id: capture
         timeout-minutes: 45
         env:
           DURATION_SECONDS: "${{ github.event_name == 'push' && '180' || inputs['duration-seconds'] || '600' }}"
@@ -94,7 +95,10 @@ jobs:
           fi
           if [[ "$raw_recovery_grace" =~ ^[0-9]+$ ]]; then
             # Normalize leading zeroes before arithmetic (avoids Bash octal parsing).
-            normalized_recovery_grace="${raw_recovery_grace#" ${raw_recovery_grace%%[!0]*}"}"
+            normalized_recovery_grace="$raw_recovery_grace"
+            while [[ "$normalized_recovery_grace" == 0* && "$normalized_recovery_grace" != "0" ]]; do
+              normalized_recovery_grace="${normalized_recovery_grace#0}"
+            done
             normalized_recovery_grace="${normalized_recovery_grace:-0}"
             if (( ${#normalized_recovery_grace} > 3 )) || (( 10#$normalized_recovery_grace > 300 )); then
               echo "::warning::Requested recovery grace ${raw_recovery_grace}s exceeds the 300s limit; clamping to 300s."
@@ -137,7 +141,7 @@ jobs:
           fi
 
       - name: Verify paired-observation archive integrity
-        if: always()
+        if: always() && steps.capture.outcome == 'success'
         run: |
           python - <<'PY'
           import gzip
