@@ -1,5 +1,6 @@
 import { appendFile, mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
+import { pathToFileURL } from "node:url";
 import { Effect } from "effect";
 
 type JsonObject = Record<string, unknown>;
@@ -514,11 +515,19 @@ async function run(): Promise<void> {
   process.stdout.write(JSON.stringify(summary, null, 2) + "\n");
 }
 
-const program = Effect.tryPromise({
-  try: run,
-  catch: (cause) => new Error(cause instanceof Error ? cause.message : String(cause)),
-});
-Effect.runPromise(program).catch((error: unknown) => {
-  process.stderr.write(`EXECUTION_RISK_SAMPLER_FAILED: ${error instanceof Error ? error.message : String(error)}\n`);
-  process.exitCode = 1;
-});
+// Keep module imports side-effect-free so the exported validation helpers can be
+// exercised by Node's test runner without launching a live sampling cycle.
+const isDirectExecution =
+  process.argv[1] !== undefined &&
+  import.meta.url === pathToFileURL(process.argv[1]).href;
+
+if (isDirectExecution) {
+  const program = Effect.tryPromise({
+    try: run,
+    catch: (cause) => new Error(cause instanceof Error ? cause.message : String(cause)),
+  });
+  Effect.runPromise(program).catch((error: unknown) => {
+    process.stderr.write(`EXECUTION_RISK_SAMPLER_FAILED: ${error instanceof Error ? error.message : String(error)}\\n`);
+    process.exitCode = 1;
+  });
+}
