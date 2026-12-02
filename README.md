@@ -63,9 +63,13 @@ The latest generated curve is also published to the repository's default `main` 
 
 ### Live paper equity curve
 
+The **human-readable report** is the recommended starting point: it summarizes starting capital, latest equity, net P&L, return, maximum drawdown, cycle count and the latest paper decision. It explicitly explains when a flat line means no trades have occurred.
+
+- [Read the latest human-readable equity report](equity_curve.md)
+
 ![Continuously updated live paper equity curve](equity_curve.svg)
 
-- [Open the latest equity curve (SVG)](equity_curve.svg)
+- [Open the equity chart (SVG)](equity_curve.svg)
 - [Download the cycle-by-cycle equity data (CSV)](equity_curve.csv)
 - [Inspect the canonical append-only JSONL history](https://github.com/takenthatusernameis-collab/EXCHANGE-CONVERGENCE/blob/paper-state/equity_curve.jsonl)
 
