@@ -35,7 +35,14 @@ def test_bootstraps_trade_free_legacy_cycles_and_appends_current_point(tmp_path)
     ]
     assert [point["equity_usdt"] for point in points] == [10.0] * 4
     assert (tmp_path / "equity_curve.csv").is_file()
-    assert "polyline" in (tmp_path / "equity_curve.svg").read_text()
+    svg = (tmp_path / "equity_curve.svg").read_text()
+    assert "polyline" in svg
+    assert "NO TRADES RECORDED" in svg
+    assert "Completed paper cycle (UTC)" in svg
+    report = (tmp_path / "equity_curve.md").read_text()
+    assert "No trades have been recorded" in report
+    assert "10.00 USDT" in report
+    assert "Performance summary" in report
 
 
 def test_curve_append_is_idempotent_and_missing_marks_are_not_forward_filled(tmp_path):
@@ -58,4 +65,5 @@ def test_curve_append_is_idempotent_and_missing_marks_are_not_forward_filled(tmp
     point = json.loads((tmp_path / "equity_curve.jsonl").read_text().strip())
     assert point["equity_usdt"] is None
     assert point["mark_status"] == unavailable["equity_status"]
-    assert "Mark unavailable" in (tmp_path / "equity_curve.svg").read_text()
+    assert "NO VALID EQUITY MARKS" in (tmp_path / "equity_curve.svg").read_text()
+    assert "unavailable rather than forward-filled" in (tmp_path / "equity_curve.md").read_text()
