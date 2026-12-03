@@ -112,7 +112,7 @@ def test_ledger_books_only_authorized_pair_entry_and_persists_audit(tmp_path):
     content = path.read_text()
     assert '"expected_net_pnl_usdt"' in content
     assert '"model_id":"validated-model"' in content
-    assert '"deterministic_costs_usdt"' in content
+    assert '"frictions_usdt"' in content
     assert '"validation_evidence"' in content
     assert '"report_sha256"' in content
 
