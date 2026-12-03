@@ -803,14 +803,6 @@ def build_exit_plan(
         position=position,
         now_ms=now_ms,
     )
-    exit_slippage = sum(
-        (
-            max(D("0"), item.fill.quantity_base * (item.fill.average_price - item.reference_mid))
-            if item.fill.side is OrderSide.BUY
-            else max(D("0"), item.fill.quantity_base * (item.reference_mid - item.fill.average_price))
-        )
-        for item in (rich_exit, cheap_exit)
-    )
     elapsed_hours = D(str(max(0, elapsed_ms) / 3_600_000))
     remaining_horizon_hours = max(
         D("0"), D(str(maximum_holding_hours)) - elapsed_hours
