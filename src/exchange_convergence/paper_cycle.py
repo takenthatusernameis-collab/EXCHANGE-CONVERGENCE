@@ -330,7 +330,7 @@ def run_cycle(
                     "current_remaining_value_usdt": str(current_hold_value) if current_hold_value is not None else None,
                     "alternative_expected_net_pnl_usdt": (
                         str(best_alternative[1].decision.expected_net_pnl_usdt)
-                        if best_alternative else None
+                        if best_alternative and best_alternative[1].decision is not None else None
                     ),
                     "current_position_switching_cost_usdt": str(exit_plan.switching_cost_usdt),
                     "switch_authorized": should_switch,
