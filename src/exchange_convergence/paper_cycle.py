@@ -45,7 +45,6 @@ def run_cycle(
     forecast_report: Path | None = None,
     depth_dir: Path | None = None,
     funding_observations: Path | None = None,
-    execution_risk_observations: Path | None = None,
     incremental_depth_canary_summary: Path | None = None,
     now: datetime | None = None,
 ) -> dict[str, Any]:
@@ -236,13 +235,8 @@ def run_cycle(
                     candidate_forecast=candidate_forecast,
                     forecast_report=forecast_data,
                     depth_dir=depth_dir,
-                    funding_observations_path=funding_observations,
                     research_observations_path=state_dir / "research_observations.jsonl",
                     venue_balances_usdt=getattr(position_ledger, "venue_balances_usdt", None),
-                    execution_risk_observations_path=(
-                        execution_risk_observations
-                        or state_dir / "recent_execution_risk_observations.jsonl"
-                    ),
                     now_ms=int(now.timestamp() * 1000),
                 )
                 execution_diagnostics.append({**diagnostic, "authorization_status": "approved"})
@@ -609,7 +603,6 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--forecast-report", type=Path)
     parser.add_argument("--depth-dir", type=Path)
     parser.add_argument("--funding-observations", type=Path)
-    parser.add_argument("--execution-risk-observations", type=Path)
     parser.add_argument("--incremental-depth-canary-summary", type=Path)
     args = parser.parse_args(argv)
     print(json.dumps(run_cycle(
@@ -623,7 +616,6 @@ def main(argv: list[str] | None = None) -> int:
         forecast_report=args.forecast_report,
         depth_dir=args.depth_dir,
         funding_observations=args.funding_observations,
-        execution_risk_observations=args.execution_risk_observations,
         incremental_depth_canary_summary=args.incremental_depth_canary_summary,
     ), indent=2))
     return 0
