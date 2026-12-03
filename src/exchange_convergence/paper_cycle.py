@@ -198,7 +198,6 @@ def run_cycle(
         forecast_report_path=forecast_report,
     )
 
-    forecast_data = _read_json(forecast_report) if forecast_report else {}
     # Forecast/holdout evidence is research telemetry only. Remove its
     # provisional observer blocker; clear the execution blocker once this
     # cycle has the data needed to attempt candidate-specific authorization.
@@ -260,7 +259,7 @@ def run_cycle(
         key=lambda item: (
             item[1].decision.expected_net_pnl_usdt
             if item[1].decision is not None
-            else D(str(item[2].get("absolute_observed_spread_100_ln", "0")))
+            else Decimal(str(item[2].get("absolute_observed_spread_100_ln", "0")))
         ),
         reverse=True,
     )
