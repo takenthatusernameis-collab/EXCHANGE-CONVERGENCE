@@ -292,9 +292,9 @@ def run_cycle(
                     ("rich_leg_net_pnl_usdt", "rich_leg_net_mark_to_market_pnl_usdt"),
                     ("cheap_leg_net_pnl_usdt", "cheap_leg_net_mark_to_market_pnl_usdt"),
                     ("venue_pnl_rounding_residual_usdt", "venue_pnl_rounding_residual_usdt"),
-                    ("rich_leg_stop_loss_trigger_usdt", "rich_leg_emergency_loss_guard_usdt"),
-                    ("cheap_leg_stop_loss_trigger_usdt", "cheap_leg_emergency_loss_guard_usdt"),
-                    ("per_leg_stop_loss_limit_pct", "per_leg_emergency_margin_loss_limit_pct"),
+                    ("rich_leg_stop_loss_trigger_usdt", "rich_leg_stop_loss_trigger_usdt"),
+                    ("cheap_leg_stop_loss_trigger_usdt", "cheap_leg_stop_loss_trigger_usdt"),
+                    ("per_leg_stop_loss_limit_pct", "per_leg_stop_loss_limit_pct"),
                 ):
                     value = getattr(exit_plan, attribute, None)
                     if value is not None:
