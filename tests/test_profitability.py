@@ -86,7 +86,6 @@ def test_friction_builder_counts_two_legs_at_entry_and_exit() -> None:
     assert friction.exit_fees_usdt == D("0.200")
     assert friction.entry_slippage_usdt == D("2")
     assert friction.exit_slippage_usdt == D("2")
-    assert friction.funding_cash_flow_usdt == D("-0.5")
     assert friction.net_frictions_usdt == D("4.4")
 
 
@@ -109,7 +108,7 @@ def test_profitability_gate_rejects_gross_profit_below_cumulative_costs() -> Non
         minimum_net_profit_usdt=D("0"),
     )
     assert decision.approved is False
-    assert "does not cover cumulative" in decision.reason
+    assert "does not cover deterministic fees and slippage" in decision.reason
 
 
 def test_profitability_gate_accepts_only_positive_net_after_hurdle() -> None:
