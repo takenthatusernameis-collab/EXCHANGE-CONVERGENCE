@@ -1,8 +1,10 @@
-"""Exploratory paper decision diagnostics for the unified portfolio cycle.
+"""Evidence-driven portfolio decision layer for the unified paper cycle.
 
-This module computes causal trailing spread diagnostics. Forecast validation
-remains a research output; execution-only authorization is delegated to the
-paired paper-execution layer.
+This module computes causal, trailing spread diagnostics from persisted
+observations and turns them into explicit portfolio decisions. It never
+converts descriptive event-study frequencies into forecast probabilities.
+Entry remains blocked until independently validated forecast and complete
+trade-friction evidence are present.
 """
 from __future__ import annotations
 
@@ -140,6 +142,10 @@ def decide_cycle(
     )
 
     blockers = []
+    if forecast_report.get("holdout_validated") is not True:
+        blockers.append("forecast has not yet passed the chronological independent 24h holdout")
+    elif not forecasts_by_asset:
+        blockers.append("validated model has not produced a current candidate forecast")
     open_count = int(previous_portfolio.get("open_positions_count", 0) or 0)
     if open_count:
         action = "HOLD"
@@ -152,10 +158,10 @@ def decide_cycle(
         reason = "no valid historical spread observations are available"
     else:
         action = "NO_TRADE"
-        reason = "screened live observations prioritize candidates; the paper execution layer still requires fresh paired books, funding, contract and risk controls"
+        reason = "descriptive candidate diagnostics cannot authorize entries; the portfolio execution gate requires a validated current forecast"
 
     return {
-        "engine": "exploratory_execution_gated_paper_decision_v2",
+        "engine": "evidence_driven_portfolio_decision_v1",
         "decision": action,
         "reason": reason,
         "candidate_count": len(candidates),
@@ -173,7 +179,7 @@ def decide_cycle(
         "candidates": candidates[:50],
         "minimum_history_observations": MIN_HISTORY,
         "entry_authorized": False,
-        "authorization_delegated_to": "execution_only_portfolio_gate",
+        "authorization_delegated_to": "portfolio_execution",
         "activation_blockers": blockers,
         "portfolio_open_positions": open_count,
         "policy": {
