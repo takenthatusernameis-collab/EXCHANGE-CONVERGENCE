@@ -728,7 +728,10 @@ class PaperLedger:
                 "exit_fees": dec(friction.exit_fees_usdt),
                 "entry_slippage": dec(friction.entry_slippage_usdt),
                 "exit_slippage": dec(friction.exit_slippage_usdt),
-                "total": dec(friction.deterministic_costs_usdt),
+                "execution_delay": dec(friction.execution_delay_cost_usdt),
+                "gross_expenses_before_funding": dec(friction.deterministic_costs_usdt),
+                "signed_funding_cash_flow": dec(friction.funding_cash_flow_usdt),
+                "net_frictions_after_funding": dec(friction.net_frictions_usdt),
             },
             "profitability": {
                 "expected_gross_pnl_usdt": dec(decision.expected_gross_pnl_usdt),
