@@ -723,7 +723,7 @@ class PaperLedger:
                     for item in forecast.scenarios
                 ],
             },
-            "deterministic_costs_usdt": {
+            "frictions_usdt": {
                 "entry_fees": dec(friction.entry_fees_usdt),
                 "exit_fees": dec(friction.exit_fees_usdt),
                 "entry_slippage": dec(friction.entry_slippage_usdt),
