@@ -3,7 +3,7 @@
   "blockers": [],
   "candidate_forecasts": {
     "PEPE": {
-      "absolute_z_score": 2.0625408231206372,
+      "absolute_z_score": 2.4994054539044193,
       "conservative_convergence_probability": 0.6094893551277224,
       "expected_gross_pnl_per_10_usdt_leg": 0.01475820935229489,
       "feature_source": "live_paired_market_observation_against_historical_daily_close_distribution",
@@ -11,8 +11,8 @@
       "holdout_probability_calibrated": 0.6297453904479093,
       "holdout_validated": true,
       "horizon_hours": 24,
-      "latest_observed_at_ms": 1796257891768,
-      "latest_signed_spread_100_ln": 0.05798006540232751,
+      "latest_observed_at_ms": 1796259390191,
+      "latest_signed_spread_100_ln": 0.07421481074471967,
       "model_id": "basis-convergence-pooled-walk-forward-v2-block-calibration",
       "rich_venue": "bitget",
       "scenarios": [
@@ -36,9 +36,9 @@
     }
   },
   "forecast_probabilities_emitted": true,
-  "generated_at_utc": "2026-12-03T00:31:43.261936+00:00",
+  "generated_at_utc": "2026-12-03T00:56:37.809132+00:00",
   "historical_assets": 510,
-  "historical_observation_rows": 87137,
+  "historical_observation_rows": 87144,
   "historical_source_file": "daily_basis_observations.jsonl",
   "holdout_asset_count": 495,
   "holdout_asset_count_by_bucket": {
@@ -46,7 +46,7 @@
     "2_to_3": 378,
     "3_plus": 284
   },
-  "holdout_brier_score": 0.23214629358132446,
+  "holdout_brier_score": 0.23200179111203756,
   "holdout_calibration_by_z_bucket": {
     "1.5_to_2": {
       "absolute_error": 0.011989093891253355,
@@ -61,17 +61,17 @@
       "predicted_probability": 0.6297453904479093
     },
     "3_plus": {
-      "absolute_error": 0.03279601730236237,
+      "absolute_error": 0.03049035195321881,
       "holdout_block_count": 23,
-      "observed_block_mean_probability": 0.7424004471071111,
+      "observed_block_mean_probability": 0.7447061124562546,
       "predicted_probability": 0.7751964644094734
     }
   },
-  "holdout_calibration_error": 0.01797789612701306,
+  "holdout_calibration_error": 0.017209341010631873,
   "holdout_calibration_error_method": "weighted absolute gap between training bucket probabilities and equal-weight independent holdout block means",
-  "holdout_convergence_rate": 0.5964323574099152,
+  "holdout_convergence_rate": 0.5967725628940276,
   "holdout_end_ms": 1796256000000,
-  "holdout_event_count": 1952,
+  "holdout_event_count": 1953,
   "holdout_independent_block_count": 23,
   "holdout_start_ms": 1792281600000,
   "holdout_validated": true,
@@ -83,20 +83,20 @@
   "holdout_z_bucket_counts": {
     "1.5_to_2": 871,
     "2_to_3": 696,
-    "3_plus": 385
+    "3_plus": 386
   },
   "horizon_hours": 24,
   "independent_block_width_ms": 176400000,
-  "matured_independent_events": 5279,
-  "matured_non_overlapping_events": 10824,
+  "matured_independent_events": 5280,
+  "matured_non_overlapping_events": 10825,
   "minimum_holdout_asset_count": 10,
   "minimum_training_asset_count": 20,
   "quality_rejected_observations": 0,
   "quality_rejection_reasons": {},
   "quality_screen_version": 1,
-  "raw_observation_rows": 9120,
-  "raw_quality_observations": 9120,
-  "report_sha256": "62a49625d2ae1df19c00fee372f812c5899c8782c5588c07325675e3e57c2aff",
+  "raw_observation_rows": 9121,
+  "raw_quality_observations": 9121,
+  "report_sha256": "9f4733f6d8678e03998c554c3bf6016da75c9a860211c1283742fb63357095d2",
   "schema_version": 1,
   "source_file": "research_observations.jsonl",
   "status": "validated_walk_forward_forecast",
@@ -106,7 +106,7 @@
     "2_to_3": 443,
     "3_plus": 295
   },
-  "training_base_rate_brier_score": 0.2408780843835181,
+  "training_base_rate_brier_score": 0.2408215302868292,
   "training_convergence_rate": 0.5831175559036322,
   "training_cutoff_ms": 1792281600000,
   "training_event_count": 3327,
@@ -146,7 +146,7 @@
       "conservative_convergence_probability": 0.7273365491231869,
       "convergence_probability": 0.7751964644094734,
       "holdout_block_count": 23,
-      "holdout_count": 385,
+      "holdout_count": 386,
       "mean_adverse_delta": -0.1953197120378951,
       "mean_convergence_delta": 0.4087185721959229,
       "mean_other_delta": 0.11143727514420433,
@@ -164,7 +164,7 @@
     "2_to_3": 1218,
     "3_plus": 428
   },
-  "validated_at_ms": 1796257903261,
+  "validated_at_ms": 1796259397809,
   "validation_rules": {
     "authorization_probability": "one-sided 95% independent-block normal lower bound",
     "brier_must_beat_training_base_rate": true,
