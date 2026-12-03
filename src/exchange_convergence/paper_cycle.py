@@ -1,8 +1,9 @@
-"""Unified, fail-closed paper-simulation cycle and durable portfolio state.
+"""Exploratory execution-gated paper cycle and durable portfolio state.
 
-This runner can book simulated paired fills only after independent forecast,
-fresh-book, funding, cost and sequential-execution gates pass. It has no
-private exchange API or real-order capability.
+This runner ranks screened live spread observations without a forecast or
+profitability authorization requirement. Fresh paired books, funding, contract
+precision, balanced sizing and sequential-execution controls remain mandatory.
+It has no private exchange API or real-order capability.
 """
 from __future__ import annotations
 
@@ -176,8 +177,8 @@ def run_cycle(
         now=now,
     )
     # Multi-day operational reliability is monitored, not used to suppress
-    # exploratory paper entries. Each entry still has to pass the independent
-    # forecast, current paired-book, funding, cost, margin and execution gates.
+    # exploratory paper entries. Forecast and profitability are deliberately
+    # omitted from entry authorization; the execution controls remain mandatory.
     blockers = [
         item for item in blockers
         if "multi-day scheduled capture, state persistence and gap-recovery reliability evidence" not in str(item)
@@ -198,21 +199,15 @@ def run_cycle(
     )
 
     forecast_data = _read_json(forecast_report) if forecast_report else {}
-    # The shadow observer runs before the final model/cost/portfolio stages.
-    # Remove its provisional blockers once those later stages have supplied
-    # the corresponding evidence; retain concrete per-candidate failures.
-    if forecast_data.get("holdout_validated") is True:
-        blockers = [
-            item for item in blockers
-            if "matured non-overlapping 24h training and independent holdout evidence"
-            not in str(item)
-        ]
-    if (
-        forecast_data.get("holdout_validated") is True
-        and forecast_data.get("candidate_forecasts")
-        and depth_dir is not None
-        and funding_observations is not None
-    ):
+    # Forecast/holdout evidence is research telemetry only. Remove its
+    # provisional observer blocker; clear the execution blocker once this
+    # cycle has the data needed to attempt candidate-specific authorization.
+    blockers = [
+        item for item in blockers
+        if "matured non-overlapping 24h training and independent holdout evidence"
+        not in str(item)
+    ]
+    if depth_dir is not None and funding_observations is not None:
         blockers = [
             item for item in blockers
             if "candidate-specific fresh-book, fee, funding-settlement, paired-fill and emergency-unwind authorization"
@@ -227,14 +222,19 @@ def run_cycle(
         not cycle_already_processed
         and depth_dir is not None
         and funding_observations is not None
-        and forecast_data.get("holdout_validated") is True
     ):
-        for asset, candidate_forecast in forecast_data.get("candidate_forecasts", {}).items():
+        # The shadow observer supplies the current quality-passed universe.
+        # Rank candidates by observed spread and apply execution controls only.
+        for candidate_observation in candidates[:20]:
+            asset = str(candidate_observation.get("base_asset", "")).upper()
+            if not asset:
+                continue
             try:
                 authorization, diagnostic = build_candidate_authorization(
-                    asset=str(asset),
-                    candidate_forecast=candidate_forecast,
-                    forecast_report=forecast_data,
+                    asset=asset,
+                    candidate_forecast=None,
+                    forecast_report=None,
+                    candidate_observation=candidate_observation,
                     depth_dir=depth_dir,
                     funding_observations_path=funding_observations,
                     research_observations_path=state_dir / "research_observations.jsonl",
@@ -245,16 +245,23 @@ def run_cycle(
                     ),
                     now_ms=int(now.timestamp() * 1000),
                 )
-                execution_diagnostics.append({**diagnostic, "authorization_status": "approved"})
-                authorizations.append((str(asset).upper(), authorization, diagnostic))
+                execution_diagnostics.append({
+                    **diagnostic,
+                    "authorization_status": "paper_execution_ready",
+                })
+                authorizations.append((asset, authorization, diagnostic))
             except (OSError, ValueError, KeyError, TypeError, ArithmeticError) as exc:
                 execution_diagnostics.append({
-                    "base_asset": str(asset).upper(),
+                    "base_asset": asset,
                     "authorization_status": "blocked",
                     "reason": f"{type(exc).__name__}: {exc}",
                 })
     authorizations.sort(
-        key=lambda item: item[1].decision.expected_net_pnl_usdt,
+        key=lambda item: (
+            item[1].decision.expected_net_pnl_usdt
+            if item[1].decision is not None
+            else D(str(item[2].get("absolute_observed_spread_100_ln", "0")))
+        ),
         reverse=True,
     )
 
@@ -461,8 +468,8 @@ def run_cycle(
                 else "NO_OP"
             ),
             "reason": (
-                "highest expected-net candidate passed all gates and was persisted "
-                "to the append-only paper ledger"
+                "highest-ranked screened spread passed retained paper-execution controls "
+                "and was persisted; no forecast or profitability gate was applied"
                 if opened_this_cycle
                 else f"paper ledger rejected the selected candidate: {entry_error}"
                 if entry_error
@@ -471,7 +478,14 @@ def run_cycle(
             "entry_authorized": bool(opened_this_cycle),
             "selected_asset": asset if opened_this_cycle else None,
             "selected_expected_net_pnl_usdt": (
-                str(authorization.decision.expected_net_pnl_usdt) if opened_this_cycle else None
+                str(authorization.decision.expected_net_pnl_usdt)
+                if opened_this_cycle and authorization.decision is not None else None
+            ),
+            "selected_authorization_mode": (
+                authorization.authorization_mode if opened_this_cycle else None
+            ),
+            "selected_observed_abs_spread_100_ln": (
+                diagnostic.get("absolute_observed_spread_100_ln") if opened_this_cycle else None
             ),
             "activation_blockers": (
                 [f"paper ledger rejected candidate entry: {entry_error}"] if entry_error else []
@@ -482,7 +496,7 @@ def run_cycle(
         if execution_diagnostics:
             decision = {
                 **decision,
-                "reason": "no candidate cleared the complete forecast, funding, freshness, sequential-fill and net-profit gates",
+                "reason": "no candidate cleared the retained funding, fresh-book, contract-minimum, balanced-sizing, sequential-fill and execution-risk controls",
                 "activation_blockers": list(dict.fromkeys(
                     [*decision["activation_blockers"], *[
                         item.get("reason", "candidate authorization blocked")
@@ -515,7 +529,7 @@ def run_cycle(
         "timestamp_utc": timestamp,
         "run_id": str(run_id),
         "run_attempt": str(run_attempt),
-        "mode": "unified_evidence_driven_portfolio_decision",
+        "mode": "exploratory_execution_gated_paper_simulation",
         "portfolio_decision": decision,
         "capture_summary_present": bool(summary),
         "capture_input_present": input_present,
@@ -572,7 +586,7 @@ def run_cycle(
         # This flag describes the running paper-entry evaluator, not whether
         # a position happens to be open. Per-cycle authorization remains separate.
         "strategy_entries_enabled": True,
-        "strategy_entry_mode": "evidence_gated_paper_only",
+        "strategy_entry_mode": "exploratory_execution_gated_paper_only",
         "paper_entry_authorized": decision["entry_authorized"],
         "last_decision": decision["decision"],
         "venue_cash_balances_usdt": {venue: str(value) for venue, value in venue_balances.items()} if isinstance(venue_balances, dict) else None,
