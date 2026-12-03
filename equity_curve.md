@@ -15,14 +15,14 @@
 | Net trading P&L | 0.00 USDT |
 | Return on funded capital | 0.00% |
 | Maximum recorded drawdown | 0.00% |
-| Completed cycle points | 44 |
+| Completed cycle points | 45 |
 | Valid equity marks | 44 |
 | Open positions at latest valid mark | 0 |
 | Latest decision | **NO_TRADE** |
 
 ## What the curve means
 
-**No trades have been recorded in these 44 cycles.** Every decision was NO_TRADE, no positions were open, and realized and unrealized P&L remained zero. The 90.00 USDT added in this period is a virtual paper-capital contribution, not trading profit. Capital contributions are excluded from trading P&L and return.
+The chart uses only recorded equity marks. Missing marks are left unavailable rather than forward-filled or converted into synthetic returns.
 
 The CSV contains the cycle-by-cycle data. The append-only JSONL history on the paper-state branch is the canonical record; this report and the SVG are presentation views.
 
