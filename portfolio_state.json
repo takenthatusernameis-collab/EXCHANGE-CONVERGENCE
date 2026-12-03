@@ -1,10 +1,7 @@
 {
   "accounting_status": "append_only_venue_reconciled_paper_ledger; real_orders_disabled",
   "activation_blockers": [
-    "ValueError: no balanced executable pair within 10% of balance-capped target; last precision/depth result: rounded rich=75.24075000000000000000000000 cheap=76.69440000000000000000000000 gap=1.45365000000000000000000000 target=89.86",
-    "ValueError: no balanced executable pair within 10% of balance-capped target; last precision/depth result: rounded rich=66.88519290000000000000000002 cheap=66.88600000000000000000000000 gap=0.00080709999999999999999998 target=89.86",
-    "ValueError: blocked: forecast gross profit does not cover cumulative net frictions; expected_gross_pnl_usdt=0.07950043516996766693215977709; net_frictions_usdt=0.9877439614653607449810287447; expected_net_pnl_usdt=-0.9082435262953930780488689676; minimum_net_profit_usdt=0.01",
-    "ValueError: no balanced executable pair within 10% of balance-capped target; last precision/depth result: rounded rich=69.59263000000000000000000002 cheap=73.22919999999999999999999999 gap=3.63656999999999999999999997 target=89.86"
+    "ValueError: no balanced executable pair above exchange-derived minimum capacity; last precision/depth result: cheap leg rounds below zero at exchange quantity precision"
   ],
   "available_margin_by_venue_usdt": {
     "bitget": "50",
@@ -22,14 +19,14 @@
     "latest_equity_usdt": 100.0,
     "latest_mark_status": "realized_only_no_open_positions",
     "markdown_path": "paper-state/equity_curve.md",
-    "point_count": 36,
+    "point_count": 37,
     "svg_path": "paper-state/equity_curve.svg",
-    "valid_mark_count": 36
+    "valid_mark_count": 37
   },
   "equity_status": "realized_only_no_open_positions",
   "equity_usdt": 100.0,
   "initial_capital_usdt": 100.0,
-  "last_cycle_id": "46990612130:1",
+  "last_cycle_id": "46997103240:1",
   "last_decision": "NO_TRADE",
   "max_drawdown_pct": 0.0,
   "open_positions": [],
@@ -37,20 +34,19 @@
   "operational_reliability": {
     "blockers": [
       "scheduled capture history: 2/3 distinct UTC days",
-      "incremental protocol canary history: 2/3 distinct UTC days",
-      "incremental protocol canary success rate: 16/18 below 95%"
+      "incremental protocol canary success rate: 17/19 below 95%"
     ],
-    "canary_days": 2,
+    "canary_days": 3,
     "canary_history_path": "paper-state/incremental_depth_canary_history.jsonl",
-    "canary_runs": 18,
-    "canary_success_rate": 0.8888888888888888,
-    "canary_successes": 16,
-    "capture_cycles": 30,
+    "canary_runs": 19,
+    "canary_success_rate": 0.8947368421052632,
+    "canary_successes": 17,
+    "capture_cycles": 31,
     "capture_days": 2,
-    "latest_persisted_cycle_id": "46980475290:1",
+    "latest_persisted_cycle_id": "46990612130:1",
     "max_capture_gap_hours": 10.6286,
     "observed_mexc_gap_recovery_events": 13,
-    "portfolio_state_cycle_id": "46980475290:1",
+    "portfolio_state_cycle_id": "46990612130:1",
     "ready": false,
     "scope": "hourly full-universe capture, durable paper-state branch continuity, repeated single-symbol public incremental-protocol canary, and deterministic synthetic gap-recovery self-test; not a full-universe continuous-stream certification",
     "state_persistence_confirmed": true,
@@ -59,8 +55,7 @@
   },
   "operational_warnings": [
     "scheduled capture history: 2/3 distinct UTC days",
-    "incremental protocol canary history: 2/3 distinct UTC days",
-    "incremental protocol canary success rate: 16/18 below 95%"
+    "incremental protocol canary success rate: 17/19 below 95%"
   ],
   "original_initial_capital_usdt": 10.0,
   "paper_entry_authorized": false,
@@ -75,7 +70,7 @@
   "strategy_entries_enabled": true,
   "strategy_entry_mode": "evidence_gated_paper_only",
   "unrealized_pnl_usdt": 0.0,
-  "updated_at_utc": "2026-12-02T23:22:04.746381+00:00",
+  "updated_at_utc": "2026-12-03T00:03:07.334598+00:00",
   "venue_cash_balances_usdt": {
     "bitget": "50",
     "mexc": "50"
