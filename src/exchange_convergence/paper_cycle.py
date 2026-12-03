@@ -235,6 +235,7 @@ def run_cycle(
                     candidate_forecast=candidate_forecast,
                     forecast_report=forecast_data,
                     depth_dir=depth_dir,
+                    funding_observations_path=funding_observations,
                     research_observations_path=state_dir / "research_observations.jsonl",
                     venue_balances_usdt=getattr(position_ledger, "venue_balances_usdt", None),
                     now_ms=int(now.timestamp() * 1000),
