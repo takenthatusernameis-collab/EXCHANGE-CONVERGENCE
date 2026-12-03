@@ -206,12 +206,93 @@ def _read_clock_calibrations(summary: dict[str, Any]) -> tuple[int, int, int, in
     )
 
 
+def _validate_funding_reconciliation_inputs(
+    rows: list[dict[str, Any]],
+    *,
+    asset: str,
+    bitget_symbol: str,
+    mexc_symbol: str,
+    now_ms: int,
+) -> dict[str, dict[str, str]]:
+    """Require funding records needed for later realized-PnL reconciliation.
+
+    This validates data readiness only. It does not forecast or charge future
+    funding to expected entry profitability.
+    """
+    readiness: dict[str, dict[str, str]] = {}
+    for venue, symbol in (("bitget", bitget_symbol), ("mexc", mexc_symbol)):
+        relevant = [
+            row for row in rows
+            if str(row.get("venue", "")).lower() == venue
+            and str(row.get("symbol", "")) == symbol
+            and str(row.get("base_asset", "")).upper() == asset.upper()
+        ]
+        current = [row for row in relevant if row.get("record_type") == "current_estimate"]
+        if not current:
+            raise ValueError(f"funding reconciliation metadata missing for {venue}:{symbol}")
+        current_row = max(current, key=lambda row: int(row.get("captured_at_ms", 0) or 0))
+        captured_at_ms = int(current_row.get("captured_at_ms", 0) or 0)
+        if (
+            captured_at_ms <= 0
+            or captured_at_ms > now_ms + 1_000
+            or now_ms - captured_at_ms > 15 * 60 * 1000
+        ):
+            raise ValueError(f"funding reconciliation metadata stale or invalid for {venue}:{symbol}")
+        current_rate = D(str(current_row.get("funding_rate")))
+        if not current_rate.is_finite():
+            raise ValueError(f"current funding rate invalid for {venue}:{symbol}")
+
+        historical = [
+            row for row in relevant
+            if row.get("source") == "public_historical_funding_endpoint"
+            and row.get("settlement_timestamp_ms") is not None
+            and int(row["settlement_timestamp_ms"]) <= now_ms
+        ]
+        deduplicated = {
+            int(row["settlement_timestamp_ms"]): D(str(row["funding_rate"]))
+            for row in historical
+        }
+        if len(deduplicated) < MIN_FUNDING_HISTORY:
+            raise ValueError(
+                f"funding reconciliation history incomplete for {venue}:{symbol}; "
+                f"{len(deduplicated)} unique settlements, {MIN_FUNDING_HISTORY} required"
+            )
+        if any(not rate.is_finite() for rate in deduplicated.values()):
+            raise ValueError(f"historical funding rate invalid for {venue}:{symbol}")
+
+        interval_raw = current_row.get("funding_interval_hours")
+        if interval_raw in (None, ""):
+            stamps = sorted(deduplicated)
+            intervals = [
+                (right - left) / 3_600_000
+                for left, right in zip(stamps, stamps[1:])
+                if right > left
+            ]
+            interval_hours = statistics.median(intervals) if intervals else None
+        else:
+            interval_hours = float(interval_raw)
+        if (
+            interval_hours is None
+            or not math.isfinite(float(interval_hours))
+            or interval_hours <= 0
+        ):
+            raise ValueError(f"funding settlement interval unavailable for {venue}:{symbol}")
+
+        readiness[venue] = {
+            "historical_settlements": str(len(deduplicated)),
+            "funding_interval_hours": str(interval_hours),
+            "current_capture_age_ms": str(max(0, now_ms - captured_at_ms)),
+        }
+    return readiness
+
+
 def build_candidate_authorization(
     *,
     asset: str,
     candidate_forecast: dict[str, Any],
     forecast_report: dict[str, Any],
     depth_dir: Path,
+    funding_observations_path: Path,
     research_observations_path: Path,
     now_ms: int,
     venue_balances_usdt: dict[str, Decimal] | None = None,
@@ -261,6 +342,13 @@ def build_candidate_authorization(
     if receive_skew > MAX_PAIR_RECEIVE_SKEW_MS:
         raise ValueError(f"paired executable book receive skew {receive_skew}ms exceeds tolerance")
 
+    funding_reconciliation_readiness = _validate_funding_reconciliation_inputs(
+        _read_jsonl(funding_observations_path),
+        asset=asset,
+        bitget_symbol=bitget_symbol,
+        mexc_symbol=mexc_symbol,
+        now_ms=now_ms,
+    )
     research_rows, research_quality_rejections = screen_research_observations(
         _read_jsonl(research_observations_path)
     )
@@ -567,6 +655,7 @@ def build_candidate_authorization(
         "net_frictions_usdt": str(authorization.decision.net_frictions_usdt),
         "expected_net_pnl_usdt": str(authorization.decision.expected_net_pnl_usdt),
         "approved": authorization.decision.approved,
+        "funding_reconciliation_readiness": funding_reconciliation_readiness,
         "deterministic_costs_usdt": {
             "entry_fees": str(authorization.frictions.entry_fees_usdt),
             "exit_fees": str(authorization.frictions.exit_fees_usdt),
