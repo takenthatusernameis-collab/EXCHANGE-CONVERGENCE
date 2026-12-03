@@ -38,16 +38,6 @@ def make_friction(**overrides: D) -> TradeFriction:
         "exit_fees_usdt": D("1"),
         "entry_slippage_usdt": D("1"),
         "exit_slippage_usdt": D("1"),
-        "funding_cash_flow_usdt": D("-1"),
-        "transfer_fees_usdt": D("1"),
-        "capital_opportunity_cost_usdt": D("1"),
-        "execution_delay_cost_usdt": D("0"),
-        "capital_lockup_cost_usdt": D("0"),
-        "cancel_replace_costs_usdt": D("0"),
-        "legging_risk_reserve_usdt": D("1"),
-        "emergency_exit_reserve_usdt": D("1"),
-        "model_uncertainty_reserve_usdt": D("1"),
-        "other_costs_usdt": D("1"),
     }
     values.update(overrides)
     return TradeFriction(**values)
@@ -91,40 +81,30 @@ def test_friction_builder_counts_two_legs_at_entry_and_exit() -> None:
     friction = build_trade_friction(
         entry_fills=entry,
         exit_fills=exit_fills,
-        funding_cash_flow_usdt=D("-0.5"),
-        transfer_fees_usdt=D("0.2"),
-        capital_opportunity_cost_usdt=D("0.1"),
-        execution_delay_cost_usdt=D("0"),
-        capital_lockup_cost_usdt=D("0"),
-        cancel_replace_costs_usdt=D("0"),
-        legging_risk_reserve_usdt=D("0.3"),
-        emergency_exit_reserve_usdt=D("0.4"),
-        model_uncertainty_reserve_usdt=D("0.5"),
-        other_costs_usdt=D("0.6"),
     )
     assert friction.entry_fees_usdt == D("0.200")
     assert friction.exit_fees_usdt == D("0.200")
     assert friction.entry_slippage_usdt == D("2")
     assert friction.exit_slippage_usdt == D("2")
     assert friction.funding_cash_flow_usdt == D("-0.5")
-    assert friction.net_frictions_usdt == D("7.0")
+    assert friction.net_frictions_usdt == D("4.4")
 
 
 def test_profitability_gate_approves_only_after_all_costs_are_covered() -> None:
     friction = make_friction()
     decision = evaluate_profitability(
-        expected_gross_pnl_usdt=D("12"),
+        expected_gross_pnl_usdt=D("5"),
         frictions=friction,
         minimum_net_profit_usdt=D("1"),
     )
-    assert friction.net_frictions_usdt == D("11")
+    assert friction.net_frictions_usdt == D("4")
     assert decision.expected_net_pnl_usdt == D("1")
     assert decision.approved is False  # Equality does not clear the hurdle.
 
 
 def test_profitability_gate_rejects_gross_profit_below_cumulative_costs() -> None:
     decision = evaluate_profitability(
-        expected_gross_pnl_usdt=D("10.99"),
+        expected_gross_pnl_usdt=D("3.99"),
         frictions=make_friction(),
         minimum_net_profit_usdt=D("0"),
     )
@@ -134,7 +114,7 @@ def test_profitability_gate_rejects_gross_profit_below_cumulative_costs() -> Non
 
 def test_profitability_gate_accepts_only_positive_net_after_hurdle() -> None:
     decision = evaluate_profitability(
-        expected_gross_pnl_usdt=D("12.01"),
+        expected_gross_pnl_usdt=D("5.01"),
         frictions=make_friction(),
         minimum_net_profit_usdt=D("1"),
     )
@@ -142,15 +122,32 @@ def test_profitability_gate_accepts_only_positive_net_after_hurdle() -> None:
     assert decision.expected_net_pnl_usdt == D("1.01")
 
 
-def test_positive_funding_cash_flow_reduces_total_friction() -> None:
-    friction = make_friction(funding_cash_flow_usdt=D("2"))
-    assert friction.net_frictions_usdt == D("8")
+def test_only_deterministic_fees_and_slippage_enter_profitability() -> None:
+    friction = make_friction()
+    decision = evaluate_profitability(
+        expected_gross_pnl_usdt=D("6"),
+        frictions=friction,
+        minimum_net_profit_usdt=D("1"),
+    )
+    assert friction.deterministic_costs_usdt == D("4")
+    assert friction.net_frictions_usdt == D("4")
+    assert decision.expected_net_pnl_usdt == D("2")
+    assert decision.approved is True
+    for excluded in (
+        "funding_cash_flow_usdt",
+        "execution_delay_cost_usdt",
+        "capital_lockup_cost_usdt",
+        "legging_risk_reserve_usdt",
+        "emergency_exit_reserve_usdt",
+        "model_uncertainty_reserve_usdt",
+    ):
+        assert not hasattr(friction, excluded)
 
 
 def test_require_profitable_trade_fails_closed() -> None:
     with pytest.raises(ValueError, match="blocked"):
         require_profitable_trade(
-            expected_gross_pnl_usdt=D("5"),
+            expected_gross_pnl_usdt=D("3.99"),
             frictions=make_friction(),
             minimum_net_profit_usdt=D("0"),
         )
@@ -161,16 +158,6 @@ def test_friction_builder_requires_both_legs_on_both_sides() -> None:
         build_trade_friction(
             entry_fills=(),
             exit_fills=(),
-            funding_cash_flow_usdt=D("0"),
-            transfer_fees_usdt=D("0"),
-            capital_opportunity_cost_usdt=D("0"),
-            execution_delay_cost_usdt=D("0"),
-            capital_lockup_cost_usdt=D("0"),
-            cancel_replace_costs_usdt=D("0"),
-            legging_risk_reserve_usdt=D("0"),
-            emergency_exit_reserve_usdt=D("0"),
-            model_uncertainty_reserve_usdt=D("0"),
-            other_costs_usdt=D("0"),
         )
 
 
@@ -281,16 +268,6 @@ def test_friction_builder_rejects_exit_quantity_mismatch() -> None:
         build_trade_friction(
             entry_fills=entry,
             exit_fills=mismatched_exit,
-            funding_cash_flow_usdt=D("0"),
-            transfer_fees_usdt=D("0"),
-            capital_opportunity_cost_usdt=D("0"),
-            execution_delay_cost_usdt=D("0"),
-            capital_lockup_cost_usdt=D("0"),
-            cancel_replace_costs_usdt=D("0"),
-            legging_risk_reserve_usdt=D("0"),
-            emergency_exit_reserve_usdt=D("0"),
-            model_uncertainty_reserve_usdt=D("0"),
-            other_costs_usdt=D("0"),
         )
 
 
@@ -347,16 +324,6 @@ def test_authorized_pair_entry_requires_and_returns_net_profit_approval() -> Non
         mexc_book=mexc,
         entry_fills=entry_costs,
         exit_fills=exit_costs,
-        funding_cash_flow_usdt=D("0"),
-        transfer_fees_usdt=D("0"),
-        capital_opportunity_cost_usdt=D("0"),
-        execution_delay_cost_usdt=D("0"),
-        capital_lockup_cost_usdt=D("0"),
-        cancel_replace_costs_usdt=D("0"),
-        legging_risk_reserve_usdt=D("0"),
-        emergency_exit_reserve_usdt=D("0"),
-        model_uncertainty_reserve_usdt=D("0"),
-        other_costs_usdt=D("0"),
         now_ms=100_000,
         bitget_clock_offset_ms=0,
         mexc_clock_offset_ms=0,
@@ -397,23 +364,13 @@ def test_authorized_pair_entry_rejects_insufficient_expected_profit() -> None:
             D("0.001"),
         ),
     )
-    with pytest.raises(ValueError, match="does not cover cumulative") as rejected:
+    with pytest.raises(ValueError, match="does not cover deterministic fees and slippage") as rejected:
         authorize_pair_entry(
             pair_entry=pair,
             bitget_book=bitget,
             mexc_book=mexc,
             entry_fills=entry_costs,
             exit_fills=exit_costs,
-            funding_cash_flow_usdt=D("0"),
-            transfer_fees_usdt=D("0"),
-            capital_opportunity_cost_usdt=D("0"),
-            execution_delay_cost_usdt=D("0"),
-            capital_lockup_cost_usdt=D("0"),
-            cancel_replace_costs_usdt=D("0"),
-            legging_risk_reserve_usdt=D("0"),
-            emergency_exit_reserve_usdt=D("0"),
-            model_uncertainty_reserve_usdt=D("0"),
-            other_costs_usdt=D("0"),
             now_ms=100_000,
             bitget_clock_offset_ms=0,
             mexc_clock_offset_ms=0,
@@ -439,28 +396,18 @@ def test_friction_builder_rejects_exit_side_that_does_not_close_position() -> No
         build_trade_friction(
             entry_fills=entry,
             exit_fills=wrong_side_exit,
-            funding_cash_flow_usdt=D("0"),
-            transfer_fees_usdt=D("0"),
-            capital_opportunity_cost_usdt=D("0"),
-            execution_delay_cost_usdt=D("0"),
-            capital_lockup_cost_usdt=D("0"),
-            cancel_replace_costs_usdt=D("0"),
-            legging_risk_reserve_usdt=D("0"),
-            emergency_exit_reserve_usdt=D("0"),
-            model_uncertainty_reserve_usdt=D("0"),
-            other_costs_usdt=D("0"),
         )
 
 
 
-def test_delay_capital_lockup_and_cancel_replace_are_counted() -> None:
-    friction = make_friction(
-        execution_delay_cost_usdt=D("1"),
-        capital_lockup_cost_usdt=D("2"),
-        cancel_replace_costs_usdt=D("3"),
+def test_reserve_and_capital_assumption_fields_are_not_part_of_trade_friction() -> None:
+    friction = make_friction()
+    assert friction.net_frictions_usdt == (
+        friction.entry_fees_usdt
+        + friction.exit_fees_usdt
+        + friction.entry_slippage_usdt
+        + friction.exit_slippage_usdt
     )
-    assert friction.net_frictions_usdt == D("17")
-
 
 
 def test_forecast_uses_probability_weighted_convergence_and_adverse_scenarios() -> None:
