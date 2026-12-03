@@ -33,7 +33,7 @@ def test_cycle_records_observation_but_never_authorizes_entry(tmp_path: Path) ->
     assert report["portfolio"]["venue_cash_balances_usdt"] == {"bitget": "50", "mexc": "50"}
     assert report["portfolio"]["capital_contribution_this_cycle_usdt"] == 0.0
     assert report["portfolio"]["strategy_entries_enabled"] is True
-    assert report["portfolio"]["strategy_entry_mode"] == "evidence_gated_paper_only"
+    assert report["portfolio"]["strategy_entry_mode"] == "exploratory_execution_gated_paper_only"
     assert report["portfolio"]["paper_entry_authorized"] is False
 
 
@@ -750,3 +750,90 @@ def test_unified_cycle_enters_exits_and_reconstructs_real_paper_ledger(tmp_path,
         for line in (state / "paper_positions.jsonl").read_text(encoding="utf-8").splitlines()
     ]
     assert [event["event"] for event in events] == ["paper_entry", "paper_exit"]
+
+
+
+def test_cycle_attempts_screened_candidate_without_validated_forecast(tmp_path, monkeypatch):
+    from exchange_convergence import paper_cycle as module
+
+    candidate = {
+        "base_asset": "EVAA",
+        "quality_pass": True,
+        "observed_at_ms": 1_798_000_000_000,
+        "signed_spread_100_ln": "-0.375",
+        "rich_venue": "mexc",
+    }
+    summary = tmp_path / "summary.json"
+    summary.write_text(json.dumps({
+        "input_present": True,
+        "counts": {"quality_pass_observations": 1},
+        "unique_assets_with_quality_pass": 1,
+        "diagnostic_ranked_candidates": [candidate],
+        "activation_blockers": [
+            "matured non-overlapping 24h training and independent holdout evidence"
+        ],
+    }), encoding="utf-8")
+
+    class _ExploratoryLedger:
+        def __init__(self):
+            self.positions = []
+            self.closed_positions = []
+
+        @property
+        def open_positions(self):
+            return tuple(self.positions)
+
+        @property
+        def venue_balances_usdt(self):
+            return {"bitget": Decimal("50"), "mexc": Decimal("50")}
+
+        @property
+        def reserved_margin_by_venue_usdt(self):
+            return {"bitget": Decimal("0"), "mexc": Decimal("0")}
+
+        @property
+        def available_margin_by_venue_usdt(self):
+            return self.venue_balances_usdt
+
+        def book_entry(self, **kwargs):
+            self.positions.append(SimpleNamespace(
+                position_id=kwargs["position_id"],
+                symbol=kwargs["symbol"],
+                rich_venue="mexc",
+                entry_timestamp_ms=kwargs["entry_timestamp_ms"],
+            ))
+
+    ledger = _ExploratoryLedger()
+    observed = {}
+
+    def _build(**kwargs):
+        observed.update(kwargs)
+        return (
+            SimpleNamespace(
+                authorization_mode="exploratory_paper_only",
+                forecast=None,
+                decision=None,
+            ),
+            {"absolute_observed_spread_100_ln": "0.375"},
+        )
+
+    monkeypatch.setattr(module, "PaperLedger", lambda path: ledger)
+    monkeypatch.setattr(module, "build_candidate_authorization", _build)
+    monkeypatch.setattr(module, "evaluate_operational_reliability", lambda **kwargs: {
+        "ready": False, "blockers": ["operational warning only"],
+    })
+    report = module.run_cycle(
+        observation_summary=summary,
+        state_dir=tmp_path / "state",
+        run_id="exploratory-without-forecast",
+        depth_dir=tmp_path / "depth",
+        funding_observations=tmp_path / "funding.jsonl",
+        now=datetime(2026, 12, 3, tzinfo=timezone.utc),
+    )
+    assert observed["candidate_forecast"] is None
+    assert observed["forecast_report"] is None
+    assert observed["candidate_observation"] == candidate
+    assert report["cycle"]["paper_entry_authorized"] is True
+    assert report["cycle"]["decision"] == "ENTER"
+    assert report["cycle"]["paper_positions_opened_this_cycle"] == 1
+    assert report["portfolio"]["strategy_entry_mode"] == "exploratory_execution_gated_paper_only"
