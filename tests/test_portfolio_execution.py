@@ -111,6 +111,25 @@ def test_candidate_authorization_joins_forecast_books_funding_and_all_costs(
     depth = _write_common_inputs(
         tmp_path, now, bitget_qty_step=bitget_qty_step, mexc_qty_step=mexc_qty_step
     )
+    funding_path = tmp_path / "funding.jsonl"
+    funding_rows = []
+    for venue, symbol, rate in (
+        ("bitget", "BTCUSDT", "0.00001"),
+        ("mexc", "BTC_USDT", "0.00001"),
+    ):
+        for index in range(8):
+            funding_rows.append({
+                "base_asset": "BTC", "venue": venue, "symbol": symbol,
+                "source": "public_historical_funding_endpoint",
+                "settlement_timestamp_ms": now - (index + 1) * 4 * 3_600_000,
+                "funding_rate": rate,
+            })
+        funding_rows.append({
+            "base_asset": "BTC", "venue": venue, "symbol": symbol,
+            "record_type": "current_estimate", "captured_at_ms": now,
+            "funding_interval_hours": "4", "funding_rate": rate,
+        })
+    _write_funding(funding_path, funding_rows)
     research_path = tmp_path / "research.jsonl"
     current_spread = 100 * math.log(102.01 / 100.01)
     research_rows = [
@@ -156,7 +175,7 @@ def test_candidate_authorization_joins_forecast_books_funding_and_all_costs(
     report["validated_at_ms"] = now - 100
     authorization, diagnostic = build_candidate_authorization(
         asset="BTC", candidate_forecast=candidate, forecast_report=report,
-        depth_dir=depth,
+        depth_dir=depth, funding_observations_path=funding_path,
         research_observations_path=research_path, now_ms=now,
     )
     assert authorization.decision.approved
