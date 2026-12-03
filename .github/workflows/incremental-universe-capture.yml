@@ -335,7 +335,6 @@ jobs:
             --forecast-report paper-state/walk_forward_forecast.json \
             --depth-dir depth-capture-output \
             --funding-observations funding-capture-output/funding_observations.jsonl \
-            --execution-risk-observations paper-state/recent_execution_risk_observations.jsonl \
             --incremental-depth-canary-summary incremental-depth-canary-output/summary.json
           mkdir -p paper-simulation-output
           cp -a paper-state/. paper-simulation-output/
