@@ -177,7 +177,7 @@ def test_candidate_refresh_includes_open_position_and_appends_fresh_funding(tmp_
             },
         },
         "entry_fees_by_venue_usdt": {"bitget": "0.001", "mexc": "0.001"},
-        "deterministic_costs_usdt": {"entry_fees": "0.002", "total": "0.002"},
+        "frictions_usdt": {"entry_fees": "0.002"},
     }) + "\n", encoding="utf-8")
     bitget_book = _book(Exchange.BITGET, "BTCUSDT", now - 50, now - 20, "101", "101.02")
     mexc_book = _book(Exchange.MEXC, "BTC_USDT", now - 60, now - 10, "100", "100.02")
