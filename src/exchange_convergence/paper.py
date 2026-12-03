@@ -620,32 +620,48 @@ class PaperLedger:
         forecast = authorization.forecast
         frictions = authorization.frictions
         decision = authorization.decision
-        if not forecast.out_of_sample_validated:
-            raise ValueError("blocked: forecast is not out-of-sample validated")
-        if decision.approved is not True:
-            raise ValueError("blocked: profitability decision is not approved")
-        if decision.expected_gross_pnl_usdt != forecast.expected_gross_pnl_usdt:
-            raise ValueError("blocked: decision gross PnL does not match forecast")
-        if decision.net_frictions_usdt != frictions.net_frictions_usdt:
-            raise ValueError("blocked: decision frictions do not match friction ledger")
-        expected_net = forecast.expected_gross_pnl_usdt - frictions.net_frictions_usdt
-        if decision.expected_net_pnl_usdt != expected_net:
-            raise ValueError("blocked: expected net PnL does not reconcile")
-        if len(authorization.entry_fills) != 2:
-            raise ValueError("blocked: per-venue entry fee inputs are missing")
+        if len(authorization.entry_fills) != 2 or len(authorization.exit_fills) != 2:
+            raise ValueError("blocked: exact two-venue entry and exit fill inputs are required")
         if (
             authorization.entry_fills[0].fill != authorization.pair_entry.rich_fill
             or authorization.entry_fills[1].fill != authorization.pair_entry.cheap_fill
         ):
             raise ValueError("blocked: entry fee inputs do not match authorized fills")
+        if (
+            authorization.exit_fills[0].fill.quantity_base != authorization.pair_entry.rich_fill.quantity_base
+            or authorization.exit_fills[1].fill.quantity_base != authorization.pair_entry.cheap_fill.quantity_base
+            or authorization.exit_fills[0].fill.side is authorization.pair_entry.rich_fill.side
+            or authorization.exit_fills[1].fill.side is authorization.pair_entry.cheap_fill.side
+        ):
+            raise ValueError("blocked: exit fills must reverse and exactly close both entry quantities")
         entry_fee_total = sum(
             (item.fill.notional_usdt * item.fee_rate for item in authorization.entry_fills),
             ZERO,
         )
         if entry_fee_total != frictions.entry_fees_usdt:
             raise ValueError("blocked: per-venue entry fees do not reconcile")
-        if expected_net <= decision.minimum_net_profit_usdt:
-            raise ValueError("blocked: expected net profit does not clear minimum hurdle")
+
+        if authorization.authorization_mode == "forecast_profitability_gated":
+            if forecast is None or decision is None:
+                raise ValueError("blocked: validated forecast and profitability decision are required")
+            if not forecast.out_of_sample_validated:
+                raise ValueError("blocked: forecast is not out-of-sample validated")
+            if decision.approved is not True:
+                raise ValueError("blocked: profitability decision is not approved")
+            if decision.expected_gross_pnl_usdt != forecast.expected_gross_pnl_usdt:
+                raise ValueError("blocked: decision gross PnL does not match forecast")
+            if decision.net_frictions_usdt != frictions.net_frictions_usdt:
+                raise ValueError("blocked: decision frictions do not match friction ledger")
+            expected_net = forecast.expected_gross_pnl_usdt - frictions.net_frictions_usdt
+            if decision.expected_net_pnl_usdt != expected_net:
+                raise ValueError("blocked: expected net PnL does not reconcile")
+            if expected_net <= decision.minimum_net_profit_usdt:
+                raise ValueError("blocked: expected net profit does not clear minimum hurdle")
+        elif authorization.authorization_mode == "exploratory_paper_only":
+            if forecast is not None or decision is not None:
+                raise ValueError("blocked: exploratory entries cannot claim a validated forecast or profit approval")
+        else:
+            raise ValueError(f"blocked: unsupported paper authorization mode {authorization.authorization_mode!r}")
 
     def _entry_event(
         self,
@@ -699,30 +715,34 @@ class PaperLedger:
                 "bitget": dec(self.margin_per_venue_usdt),
                 "mexc": dec(self.margin_per_venue_usdt),
             },
-            "forecast": {
-                "horizon": forecast.horizon,
-                "model_id": forecast.model_id,
-                "holdout_id": forecast.holdout_id,
-                "calibration_observation_count": forecast.calibration_observation_count,
-                "validation_evidence": {
-                    "report_sha256": forecast.validation_evidence.report_sha256,
-                    "training_data_end_ms": forecast.validation_evidence.training_data_end_ms,
-                    "holdout_start_ms": forecast.validation_evidence.holdout_start_ms,
-                    "holdout_end_ms": forecast.validation_evidence.holdout_end_ms,
-                    "validated_at_ms": forecast.validation_evidence.validated_at_ms,
-                    "holdout_observation_count": forecast.validation_evidence.holdout_observation_count,
-                    "probability_calibration_error": dec(forecast.validation_evidence.probability_calibration_error),
-                    "maximum_calibration_error": dec(forecast.validation_evidence.maximum_calibration_error),
-                },
-                "scenarios": [
-                    {
-                        "name": item.name,
-                        "probability": dec(item.probability),
-                        "gross_pnl_usdt": dec(item.gross_pnl_usdt),
-                    }
-                    for item in forecast.scenarios
-                ],
-            },
+            "authorization_mode": authorization.authorization_mode,
+            "forecast": (
+                {
+                    "horizon": forecast.horizon,
+                    "model_id": forecast.model_id,
+                    "holdout_id": forecast.holdout_id,
+                    "calibration_observation_count": forecast.calibration_observation_count,
+                    "validation_evidence": {
+                        "report_sha256": forecast.validation_evidence.report_sha256,
+                        "training_data_end_ms": forecast.validation_evidence.training_data_end_ms,
+                        "holdout_start_ms": forecast.validation_evidence.holdout_start_ms,
+                        "holdout_end_ms": forecast.validation_evidence.holdout_end_ms,
+                        "validated_at_ms": forecast.validation_evidence.validated_at_ms,
+                        "holdout_observation_count": forecast.validation_evidence.holdout_observation_count,
+                        "probability_calibration_error": dec(forecast.validation_evidence.probability_calibration_error),
+                        "maximum_calibration_error": dec(forecast.validation_evidence.maximum_calibration_error),
+                    },
+                    "scenarios": [
+                        {
+                            "name": item.name,
+                            "probability": dec(item.probability),
+                            "gross_pnl_usdt": dec(item.gross_pnl_usdt),
+                        }
+                        for item in forecast.scenarios
+                    ],
+                }
+                if forecast is not None else None
+            ),
             "frictions_usdt": {
                 "entry_fees": dec(friction.entry_fees_usdt),
                 "exit_fees": dec(friction.exit_fees_usdt),
@@ -741,13 +761,16 @@ class PaperLedger:
                 "total_before_funding": dec(friction.costs_before_funding_usdt),
                 "net_frictions": dec(friction.net_frictions_usdt),
             },
-            "profitability": {
-                "expected_gross_pnl_usdt": dec(decision.expected_gross_pnl_usdt),
-                "expected_net_pnl_usdt": dec(decision.expected_net_pnl_usdt),
-                "minimum_net_profit_usdt": dec(decision.minimum_net_profit_usdt),
-                "approved": decision.approved,
-                "reason": decision.reason,
-            },
+            "profitability": (
+                {
+                    "expected_gross_pnl_usdt": dec(decision.expected_gross_pnl_usdt),
+                    "expected_net_pnl_usdt": dec(decision.expected_net_pnl_usdt),
+                    "minimum_net_profit_usdt": dec(decision.minimum_net_profit_usdt),
+                    "approved": decision.approved,
+                    "reason": decision.reason,
+                }
+                if decision is not None else None
+            ),
         }
 
     def _load(self) -> None:
