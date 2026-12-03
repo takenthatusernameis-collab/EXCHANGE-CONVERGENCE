@@ -723,23 +723,12 @@ class PaperLedger:
                     for item in forecast.scenarios
                 ],
             },
-            "frictions_usdt": {
+            "deterministic_costs_usdt": {
                 "entry_fees": dec(friction.entry_fees_usdt),
                 "exit_fees": dec(friction.exit_fees_usdt),
                 "entry_slippage": dec(friction.entry_slippage_usdt),
                 "exit_slippage": dec(friction.exit_slippage_usdt),
-                "funding_cash_flow": dec(friction.funding_cash_flow_usdt),
-                "transfer_fees": dec(friction.transfer_fees_usdt),
-                "capital_opportunity_cost": dec(friction.capital_opportunity_cost_usdt),
-                "execution_delay": dec(friction.execution_delay_cost_usdt),
-                "capital_lockup": dec(friction.capital_lockup_cost_usdt),
-                "cancel_replace": dec(friction.cancel_replace_costs_usdt),
-                "legging_risk_reserve": dec(friction.legging_risk_reserve_usdt),
-                "emergency_exit_reserve": dec(friction.emergency_exit_reserve_usdt),
-                "model_uncertainty_reserve": dec(friction.model_uncertainty_reserve_usdt),
-                "other_costs": dec(friction.other_costs_usdt),
-                "total_before_funding": dec(friction.costs_before_funding_usdt),
-                "net_frictions": dec(friction.net_frictions_usdt),
+                "total": dec(friction.deterministic_costs_usdt),
             },
             "profitability": {
                 "expected_gross_pnl_usdt": dec(decision.expected_gross_pnl_usdt),
