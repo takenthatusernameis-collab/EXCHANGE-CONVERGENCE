@@ -1274,8 +1274,16 @@ def build_exit_plan(
         + additional_costs - funding_cash
     )
     net_mark_to_market = mark_to_market - cumulative_net_costs
-    if rich_net_pnl + cheap_net_pnl != net_mark_to_market:
-        raise ValueError("per_venue_net_mark_to_market_does_not_reconcile")
+    venue_sum = rich_net_pnl + cheap_net_pnl
+    if venue_sum != net_mark_to_market:
+        raise ValueError(
+            "per_venue_net_mark_to_market_does_not_reconcile: "
+            f"rich={rich_net_pnl}, cheap={cheap_net_pnl}, "
+            f"pair={net_mark_to_market}, delta={net_mark_to_market - venue_sum}; "
+            f"gross={mark_to_market}, entry_fees={position.entry_fees_usdt}, "
+            f"exit_fees={exit_fees}, delay={entry_delay_cost}, "
+            f"funding={funding_cash}, venue_funding={funding_cash_flow_by_venue}"
+        )
 
     combined_margin_used = rich_margin_used + cheap_margin_used
     pair_loss_guard = -(
