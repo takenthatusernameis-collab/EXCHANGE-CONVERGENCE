@@ -417,7 +417,7 @@ def test_pair_loss_stop_uses_combined_margin_and_cumulative_costs(tmp_path):
     assert plan.pair_margin_loss_limit_pct == D("20")
     assert plan.pair_loss_guard_usdt == D("-20")
     assert plan.entry_execution_delay_cost_usdt == D("1")
-    assert plan.mark_to_market_pnl_usdt == D("-20")
+    assert abs(plan.mark_to_market_pnl_usdt - D("-20")) < D("1e-20")
     assert plan.cumulative_net_costs_usdt > D("1")
     assert plan.net_mark_to_market_pnl_usdt <= plan.pair_loss_guard_usdt
     assert plan.rich_leg_net_mark_to_market_pnl_usdt > plan.rich_leg_emergency_loss_guard_usdt

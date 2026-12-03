@@ -1187,11 +1187,16 @@ def build_exit_plan(
         reasons.append("25_percent_adverse_basis_expansion_stop")
     if elapsed_ms >= maximum_holding_hours * 3_600_000:
         reasons.append("maximum_holding_horizon_reached")
+    # Match the paper ledger's quantity-times-price P&L exactly. Using
+    # quote-notional differences here can leave sub-cent Decimal rounding
+    # residuals that break strict pair/venue reconciliation.
     rich_leg_mark_to_market = (
-        position.rich_entry_fill.notional_usdt - rich_fill.notional_usdt
+        position.rich_entry_fill.quantity_base
+        * (position.rich_entry_fill.average_price - rich_fill.average_price)
     )
     cheap_leg_mark_to_market = (
-        cheap_fill.notional_usdt - position.cheap_entry_fill.notional_usdt
+        position.cheap_entry_fill.quantity_base
+        * (cheap_fill.average_price - position.cheap_entry_fill.average_price)
     )
     rich_margin_used, rich_emergency_loss_guard = _margin_loss_guard_for_notional(
         position.rich_entry_fill.notional_usdt,
