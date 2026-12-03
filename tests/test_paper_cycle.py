@@ -9,6 +9,18 @@ from pathlib import Path
 from exchange_convergence.paper_cycle import run_cycle
 
 
+
+def _screened_candidate(asset: str, *, spread: str = "0.5", timestamp_ms: int = 1_796_263_200_000):
+    value = Decimal(spread)
+    return {
+        "base_asset": asset,
+        "quality_pass": True,
+        "observed_at_ms": timestamp_ms,
+        "signed_spread_100_ln": str(value),
+        "rich_venue": "bitget" if value > 0 else "mexc",
+    }
+
+
 def test_cycle_records_observation_but_never_authorizes_entry(tmp_path: Path) -> None:
     summary = tmp_path / "shadow_summary.json"
     summary.write_text(json.dumps({
@@ -258,7 +270,7 @@ def test_open_position_equity_is_marked_to_market_when_fresh_exit_evidence_exist
     assert report["portfolio"]["equity_status"].startswith("net_liquidation_marked")
 
 
-def test_exit_trigger_does_not_rotate_into_an_alternative_that_fails_switch_hurdle(tmp_path, monkeypatch):
+def test_exit_trigger_allows_fresh_exploratory_alternative_after_closing_position(tmp_path, monkeypatch):
     from exchange_convergence import paper_cycle as module
 
     state = tmp_path / "state"
@@ -269,7 +281,11 @@ def test_exit_trigger_does_not_rotate_into_an_alternative_that_fails_switch_hurd
     }))
     (state / "paper_positions.jsonl").write_text("")
     summary = tmp_path / "summary.json"
-    summary.write_text(json.dumps({"input_present": True, "counts": {}}))
+    summary.write_text(json.dumps({
+        "input_present": True,
+        "counts": {},
+        "diagnostic_ranked_candidates": [_screened_candidate("ALT", spread="-0.75")],
+    }))
     forecast = tmp_path / "forecast.json"
     forecast.write_text(json.dumps({
         "holdout_validated": True, "candidate_forecasts": {"ALT": {"holdout_validated": True}},
@@ -283,8 +299,9 @@ def test_exit_trigger_does_not_rotate_into_an_alternative_that_fails_switch_hurd
         should_exit=True, mtm=Decimal("0"), switching=Decimal("0.5"),
     ))
     authorization = SimpleNamespace(
-        decision=SimpleNamespace(expected_net_pnl_usdt=Decimal("0.2")),
-        frictions=SimpleNamespace(entry_fees_usdt=Decimal("0.01"), entry_slippage_usdt=Decimal("0.01")),
+        authorization_mode="exploratory_paper_only",
+        forecast=None,
+        decision=None,
     )
     monkeypatch.setattr(module, "build_candidate_authorization", lambda **kwargs: (authorization, {}))
     report = module.run_cycle(
@@ -292,11 +309,11 @@ def test_exit_trigger_does_not_rotate_into_an_alternative_that_fails_switch_hurd
         forecast_report=forecast, depth_dir=tmp_path / "depth",
         funding_observations=tmp_path / "funding.jsonl",
     )
-    assert report["cycle"]["decision"] == "EXIT"
+    assert report["cycle"]["decision"] == "SWITCH"
     assert report["cycle"]["paper_positions_closed_this_cycle"] == 1
-    assert report["cycle"]["paper_positions_opened_this_cycle"] == 0
-    assert ledger.entries == 0
-    assert report["portfolio"]["open_positions_count"] == 0
+    assert report["cycle"]["paper_positions_opened_this_cycle"] == 1
+    assert ledger.entries == 1
+    assert report["portfolio"]["open_positions_count"] == 1
 
 
 
@@ -423,7 +440,11 @@ def test_failed_reentry_after_switch_exit_is_recorded_as_exit_not_hold(tmp_path,
     }))
     (state / "paper_positions.jsonl").write_text("")
     summary = tmp_path / "summary.json"
-    summary.write_text(json.dumps({"input_present": True, "counts": {}}))
+    summary.write_text(json.dumps({
+        "input_present": True,
+        "counts": {},
+        "diagnostic_ranked_candidates": [_screened_candidate("BTC"), _screened_candidate("ALT", spread="-0.8")],
+    }), encoding="utf-8")
     forecast = tmp_path / "forecast.json"
     forecast.write_text(json.dumps({
         "holdout_validated": True,
@@ -480,7 +501,11 @@ def test_ledger_rejection_is_audited_without_aborting_cycle(tmp_path, monkeypatc
     state.mkdir()
     (state / "paper_positions.jsonl").write_text("", encoding="utf-8")
     summary = tmp_path / "summary.json"
-    summary.write_text(json.dumps({"input_present": True, "counts": {}}), encoding="utf-8")
+    summary.write_text(json.dumps({
+        "input_present": True,
+        "counts": {},
+        "diagnostic_ranked_candidates": [_screened_candidate("BTC")],
+    }), encoding="utf-8")
     forecast = tmp_path / "forecast.json"
     forecast.write_text(json.dumps({
         "holdout_validated": True,
@@ -530,7 +555,11 @@ def test_operational_reliability_is_monitoring_only_when_candidate_is_authorized
     state.mkdir()
     (state / "paper_positions.jsonl").write_text("", encoding="utf-8")
     summary = tmp_path / "summary.json"
-    summary.write_text(json.dumps({"input_present": True, "counts": {}}), encoding="utf-8")
+    summary.write_text(json.dumps({
+        "input_present": True,
+        "counts": {},
+        "diagnostic_ranked_candidates": [_screened_candidate("BTC")],
+    }), encoding="utf-8")
     forecast = tmp_path / "forecast.json"
     forecast.write_text(json.dumps({
         "holdout_validated": True,
@@ -538,7 +567,9 @@ def test_operational_reliability_is_monitoring_only_when_candidate_is_authorized
     }), encoding="utf-8")
     ledger = CountingLedger(tmp_path / "paper_positions.jsonl")
     authorization = SimpleNamespace(
-        decision=SimpleNamespace(expected_net_pnl_usdt=Decimal("1")),
+        authorization_mode="exploratory_paper_only",
+        forecast=None,
+        decision=None,
     )
     monkeypatch.setattr(module, "PaperLedger", lambda path: ledger)
     monkeypatch.setattr(
@@ -663,7 +694,9 @@ def test_unified_cycle_enters_exits_and_reconstructs_real_paper_ledger(tmp_path,
     state = tmp_path / "state"
     summary = tmp_path / "summary.json"
     summary.write_text(json.dumps({
-        "input_present": True, "counts": {"quality_pass_observations": 1},
+        "input_present": True,
+        "counts": {},
+        "diagnostic_ranked_candidates": [_screened_candidate("BTC", timestamp_ms=1_796_126_400_000)],
     }), encoding="utf-8")
     forecast = tmp_path / "forecast.json"
     forecast.write_text(json.dumps({
