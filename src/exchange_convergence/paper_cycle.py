@@ -287,16 +287,14 @@ def run_cycle(
                     ("net_pair_pnl_usdt", "net_mark_to_market_pnl_usdt"),
                     ("cumulative_net_costs_usdt", "cumulative_net_costs_usdt"),
                     ("combined_deployed_margin_usdt", "combined_margin_used_usdt"),
-                    ("pair_loss_limit_pct", "pair_margin_loss_limit_pct"),
-                    ("pair_loss_trigger_usdt", "pair_loss_guard_usdt"),
                     ("entry_execution_delay_cost_usdt", "entry_execution_delay_cost_usdt"),
                     ("realized_funding_cash_flow_usdt", "funding_cash_flow_usdt"),
                     ("rich_leg_net_pnl_usdt", "rich_leg_net_mark_to_market_pnl_usdt"),
                     ("cheap_leg_net_pnl_usdt", "cheap_leg_net_mark_to_market_pnl_usdt"),
                     ("venue_pnl_rounding_residual_usdt", "venue_pnl_rounding_residual_usdt"),
-                    ("rich_leg_emergency_loss_trigger_usdt", "rich_leg_emergency_loss_guard_usdt"),
-                    ("cheap_leg_emergency_loss_trigger_usdt", "cheap_leg_emergency_loss_guard_usdt"),
-                    ("per_leg_emergency_loss_limit_pct", "per_leg_emergency_margin_loss_limit_pct"),
+                    ("rich_leg_stop_loss_trigger_usdt", "rich_leg_emergency_loss_guard_usdt"),
+                    ("cheap_leg_stop_loss_trigger_usdt", "cheap_leg_emergency_loss_guard_usdt"),
+                    ("per_leg_stop_loss_limit_pct", "per_leg_emergency_margin_loss_limit_pct"),
                 ):
                     value = getattr(exit_plan, attribute, None)
                     if value is not None:
@@ -399,7 +397,7 @@ def run_cycle(
                         "reason": (
                             f"closed {position.symbol}: {exit_plan.reason}; "
                             f"net pair P&L before close={exit_plan.net_mark_to_market_pnl_usdt}; "
-                            f"pair stop threshold={getattr(exit_plan, 'pair_loss_guard_usdt', 'not available')}"
+                            f"per-leg stop limit={getattr(exit_plan, 'per_leg_stop_loss_limit_pct', 'not available')}% of deployed margin"
                             + (
                                 f"; alternative entry blocked after close: {switch_entry_error}"
                                 if switch_entry_error else ""

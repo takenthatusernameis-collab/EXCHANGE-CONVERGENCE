@@ -24,7 +24,7 @@ A green workflow, a successful heartbeat, a large spread, or a shadow ranking is
 - Research horizons: 1h, 4h, 12h, 24h, 3d and 7d. The current production authorization path is the 24-hour forecast; other horizons remain research-only until separately validated.
 - Switching: `EV_new - C_switch > EV_current_remaining + H_switch`, where the current value is a horizon-matched remaining forecast and switching costs include close/open execution, fees, funding transition, capital movement, delay and unavailable capital.
 - Execution: simulated only. No private/authenticated exchange endpoints, testnet orders, real orders, deposits, withdrawals or actual transfers.
-- No forced activity: `NO_TRADE` is correct whenever a gate fails. Do not relax thresholds, fabricate fills, impute missing costs as zero, or manufacture PnL.
+- No forced activity: `NO_TRADE` is correct whenever a required gate fails. Do not fabricate fills or manufacture PnL. Missing mandatory fees, funding, contract identity or executable-depth evidence still blocks entry. The empirical P95 execution-delay estimate is optional: calculate it from available synchronized observations, report it as unavailable when no sample exists, and never use its sample count as a paper-entry gate.
 
 ## 3. Work plan and hard gates
 
@@ -111,11 +111,11 @@ A green workflow, a successful heartbeat, a large spread, or a shadow ranking is
 6. Model sequential execution, partial fills, delayed/rejected second legs, cancel/replace, hedge exposure, emergency unwind and the possibility that the second leg never fills.
 7. Keep spread crossing/depth impact represented once through VWAP shortfall; prohibit double counting.
 8. Preserve contract identity and price-scale anomaly quarantine, including the existing extreme mid-ratio checks.
-9. Calibrate legging-risk reserves only from synchronized paired spread and both venue leg-return observations; retain the existing minimum of 30 valid changes and report the evidence count.
+9. Keep the empirical P95 execution-delay estimate as a non-blocking cost diagnostic. Calculate it from available synchronized spread/leg-return observations; when no valid observations exist, mark it unavailable and omit it from modeled expected cost rather than blocking paper entry. Do not treat this estimate as a legging-risk reserve.
 
 **Acceptance**
 - The full round-trip friction breakdown contains entry fees, exit fees, entry and exit VWAP shortfall, funding, transfer fees, capital opportunity cost, execution delay, capital lockup, cancel/replace, legging-risk reserve, emergency-exit reserve, model-uncertainty reserve and other costs.
-- No required item is silently set to zero because data is absent.
+- Missing mandatory fees, funding, contract or executable-depth evidence blocks entry. An unavailable empirical delay estimate is explicitly labelled unavailable and is not a required gate; it is not represented as a measured zero-cost observation.
 - Exact quantities are available at both venues for both entry and exit; minimum-size and margin constraints pass.
 - A candidate is ranked by probability-weighted expected net economic value after costs and risk, not raw spread or Z-score.
 - Expected net profit strictly exceeds the configured positive hurdle.
@@ -145,7 +145,7 @@ A green workflow, a successful heartbeat, a large spread, or a shadow ranking is
 2. Implement and test ENTER, HOLD, EXIT, SWITCH and NO_TRADE as explicit transitions with deterministic reasons.
 3. On entry, record both leg identifiers, direction, matched quantity/notional, modeled fill prices, fee rates, execution timestamps, forecast/holdout IDs, book evidence, funding forecast, cost breakdown and risk reserves.
 4. On every subsequent cycle, mark open positions from fresh paired executable exit books and reconciled funding. If exit evidence is unavailable, do not fabricate an unrealized PnL or silently discard the position.
-5. Implement convergence-target experiments (50%, 70%, 85%, 95%), economic remaining-value exit, maximum-horizon protection, adverse-spread, funding deterioration, liquidity loss, data-integrity and operational-failure exits.
+5. Keep the 50% basis-convergence take-profit and economic remaining-value switching. Remove adverse-spread and forced maximum-holding exits. The only stop-loss closes both legs when either leg's net P&L reaches −90% of that leg's actual entry margin; no tighter pair- or leg-level loss stops apply.
 6. Switch only when the alternative independently passes the entry gate and its incremental value exceeds the current position's horizon-matched remaining value plus full switching costs and uncertainty hurdle.
 7. Persist append-only events, open positions, realized/unrealized attribution, portfolio equity, peak equity, drawdown, venue balances and simulated transfer state.
 8. Make run ID plus attempt idempotency explicit; reconcile duplicate attempts and interrupted writes without double booking fills, fees or funding.

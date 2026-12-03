@@ -21,8 +21,7 @@ from .capital import (
     PAPER_CAPITAL_USDT,
     PAPER_LEVERAGE,
     PAPER_MARGIN_PER_VENUE_USDT,
-    PAIR_MARGIN_LOSS_LIMIT_PCT,
-    PER_LEG_EMERGENCY_MARGIN_LOSS_LIMIT_PCT,
+    PER_LEG_STOP_LOSS_LIMIT_PCT,
     TARGET_NOTIONAL_USDT,
 )
 from .execution import BookFill, simulate_sequential_pair_entry
@@ -42,7 +41,6 @@ D = Decimal
 MAX_BOOK_AGE_MS = 15_000
 MAX_PAIR_RECEIVE_SKEW_MS = 10_000
 MIN_FUNDING_HISTORY = 8
-MIN_SPREAD_CHANGES = 30
 MINIMUM_NET_PROFIT_USDT = D("0.01")
 PNL_RECONCILIATION_TOLERANCE_USDT = D("0.000000000000000001")
 MAX_FORECAST_REPORT_AGE_MS = 60 * 60 * 1000
@@ -506,20 +504,29 @@ def _execution_delay_cost(
             continue
 
     valid = min(len(spread_changes), len(bitget_returns), len(mexc_returns))
-    if valid < MIN_SPREAD_CHANGES:
-        raise ValueError(
-            f"only {valid} synchronized 30–90 second spread/leg observations; "
-            f"{MIN_SPREAD_CHANGES} required to estimate execution delay"
-        )
+    if valid == 0:
+        return D("0"), {
+            "estimate_status": "unavailable_no_synchronized_observations",
+            "observation_count": 0,
+            "sampling_interval_ms": "30000–90000",
+            "percentile": "95th",
+            "notional_usdt": str(notional_usdt),
+            "execution_delay_cost_usdt": "0",
+            "cost_included_in_profitability": False,
+            "authorization_gate_required": False,
+        }
     p95_spread = _percentile(spread_changes, 0.95)
     p95_bitget = _percentile(bitget_returns, 0.95)
     p95_mexc = _percentile(mexc_returns, 0.95)
     total_delay_pct_points = p95_spread + p95_bitget + p95_mexc
     delay_cost = notional_usdt * D(str(total_delay_pct_points)) / D("100")
     return delay_cost, {
+        "estimate_status": "estimated_from_available_sample",
         "observation_count": valid,
         "sampling_interval_ms": "30000–90000",
         "percentile": "95th",
+        "cost_included_in_profitability": True,
+        "authorization_gate_required": False,
         "p95_abs_spread_change_pct_points": str(p95_spread),
         "p95_bitget_abs_return_pct_points": str(p95_bitget),
         "p95_mexc_abs_return_pct_points": str(p95_mexc),
@@ -987,11 +994,9 @@ class ExitPlan:
     rich_leg_margin_used_usdt: Decimal
     cheap_leg_margin_used_usdt: Decimal
     combined_margin_used_usdt: Decimal
-    pair_margin_loss_limit_pct: Decimal
-    pair_loss_guard_usdt: Decimal
-    per_leg_emergency_margin_loss_limit_pct: Decimal
-    rich_leg_emergency_loss_guard_usdt: Decimal
-    cheap_leg_emergency_loss_guard_usdt: Decimal
+    per_leg_stop_loss_limit_pct: Decimal
+    rich_leg_stop_loss_trigger_usdt: Decimal
+    cheap_leg_stop_loss_trigger_usdt: Decimal
     switching_cost_usdt: Decimal
     remaining_horizon_hours: Decimal
 
@@ -1136,7 +1141,6 @@ def build_exit_plan(
     funding_observations_path: Path,
     now_ms: int,
     convergence_exit_fraction: Decimal = D("0.50"),
-    adverse_stop_fraction: Decimal = D("1.25"),
     maximum_holding_hours: int = 24,
 ) -> ExitPlan:
     """Build a fresh, funding-reconciled exit plan for an existing paper spread."""
@@ -1185,10 +1189,8 @@ def build_exit_plan(
     reasons = []
     if entry_abs > 0 and current_abs <= entry_abs * convergence_exit_fraction:
         reasons.append("50_percent_basis_convergence_target")
-    if entry_abs > 0 and current_abs >= entry_abs * adverse_stop_fraction:
-        reasons.append("25_percent_adverse_basis_expansion_stop")
-    if elapsed_ms >= maximum_holding_hours * 3_600_000:
-        reasons.append("maximum_holding_horizon_reached")
+    # No adverse-spread or time-based stop: the only loss stop is the
+    # per-leg 90% entry-margin threshold evaluated after cumulative costs.
     # Match the paper ledger's quantity-times-price P&L exactly. Using
     # quote-notional differences here can leave sub-cent Decimal rounding
     # residuals that break strict pair/venue reconciliation.
@@ -1202,11 +1204,11 @@ def build_exit_plan(
     )
     rich_margin_used, rich_emergency_loss_guard = _margin_loss_guard_for_notional(
         position.rich_entry_fill.notional_usdt,
-        PER_LEG_EMERGENCY_MARGIN_LOSS_LIMIT_PCT,
+        PER_LEG_STOP_LOSS_LIMIT_PCT,
     )
     cheap_margin_used, cheap_emergency_loss_guard = _margin_loss_guard_for_notional(
         position.cheap_entry_fill.notional_usdt,
-        PER_LEG_EMERGENCY_MARGIN_LOSS_LIMIT_PCT,
+        PER_LEG_STOP_LOSS_LIMIT_PCT,
     )
 
     funding_rows = _read_jsonl(funding_observations_path)
@@ -1289,20 +1291,13 @@ def build_exit_plan(
     # rather than changing either leg's Decimal mark to force an exact sum.
 
     combined_margin_used = rich_margin_used + cheap_margin_used
-    pair_loss_guard = -(
-        combined_margin_used * PAIR_MARGIN_LOSS_LIMIT_PCT / D("100")
-    )
-    # The pair stop is primary: a hedge is evaluated on cumulative net P&L,
-    # after fees, modeled entry delay and settled funding. Executed fill prices
-    # already embed entry/exit slippage, so slippage is not deducted twice.
-    if net_mark_to_market <= pair_loss_guard:
-        reasons.append("cumulative_pair_net_loss_guard")
-    # The venue guard is a separate catastrophic safeguard. It is intentionally
-    # wider than the pair stop because the exchanges do not share collateral.
+    # The one remaining stop closes the entire spread if either venue's net
+    # leg P&L (after allocated fees, delay and realized funding) loses 90% of
+    # that leg's initial deployed margin.
     if rich_net_pnl <= rich_emergency_loss_guard:
-        reasons.append("rich_venue_emergency_margin_loss_guard")
+        reasons.append("rich_leg_90_percent_margin_loss_stop")
     if cheap_net_pnl <= cheap_emergency_loss_guard:
-        reasons.append("cheap_venue_emergency_margin_loss_guard")
+        reasons.append("cheap_leg_90_percent_margin_loss_stop")
 
     summary = json.loads((depth_dir / "summary.json").read_text(encoding="utf-8"))
     (
@@ -1340,11 +1335,9 @@ def build_exit_plan(
         rich_leg_margin_used_usdt=rich_margin_used,
         cheap_leg_margin_used_usdt=cheap_margin_used,
         combined_margin_used_usdt=combined_margin_used,
-        pair_margin_loss_limit_pct=PAIR_MARGIN_LOSS_LIMIT_PCT,
-        pair_loss_guard_usdt=pair_loss_guard,
-        per_leg_emergency_margin_loss_limit_pct=PER_LEG_EMERGENCY_MARGIN_LOSS_LIMIT_PCT,
-        rich_leg_emergency_loss_guard_usdt=rich_emergency_loss_guard,
-        cheap_leg_emergency_loss_guard_usdt=cheap_emergency_loss_guard,
+        per_leg_stop_loss_limit_pct=PER_LEG_STOP_LOSS_LIMIT_PCT,
+        rich_leg_stop_loss_trigger_usdt=rich_emergency_loss_guard,
+        cheap_leg_stop_loss_trigger_usdt=cheap_emergency_loss_guard,
         switching_cost_usdt=rich_exit.fill.notional_usdt * rich_fee
         + cheap_exit.fill.notional_usdt * cheap_fee,
         remaining_horizon_hours=remaining_horizon_hours,

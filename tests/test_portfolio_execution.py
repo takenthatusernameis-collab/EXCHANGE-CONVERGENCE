@@ -137,14 +137,14 @@ def test_candidate_authorization_joins_forecast_books_funding_and_all_costs(
     current_spread = 100 * math.log(102.01 / 100.01)
     research_rows = [
         {
-            "base_asset": "BTC", "observed_at_ms": now - (40 - index) * 60_000,
-            "signed_spread_100_ln": str(current_spread + (index - 39) * 0.00001),
-            "bitget_mid": str(100 * math.exp((current_spread + (index - 39) * 0.00001) / 100)),
+            "base_asset": "BTC", "observed_at_ms": now - (10 - index) * 60_000,
+            "signed_spread_100_ln": str(current_spread + (index - 9) * 0.00001),
+            "bitget_mid": str(100 * math.exp((current_spread + (index - 9) * 0.00001) / 100)),
             "mexc_mid": "100", "bitget_book_age_ms": 1000,
             "mexc_book_age_ms": 1200, "source_timestamp_skew_ms": 500,
             "quality_pass": True,
         }
-        for index in range(40)
+        for index in range(10)
     ]
     research_path.write_text(
         "".join(json.dumps(row) + "\n" for row in research_rows), encoding="utf-8"
@@ -199,6 +199,8 @@ def test_candidate_authorization_joins_forecast_books_funding_and_all_costs(
     assert diagnostic["deterministic_costs_usdt"]["signed_funding_cash_flow"] == str(
         authorization.frictions.funding_cash_flow_usdt
     )
+    assert diagnostic["execution_delay_estimate"]["observation_count"] == 9
+    assert diagnostic["execution_delay_estimate"]["authorization_gate_required"] is False
     assert diagnostic["funding_forecast"]["bitget"]["current_rate_applied"] is True
     assert diagnostic["funding_forecast"]["mexc"]["current_rate_applied"] is True
     assert diagnostic["funding_forecast"]["bitget"]["unpriced_settlement_count"] > 0
@@ -326,15 +328,15 @@ def test_exit_plan_reconciles_funding_and_detects_convergence_target(tmp_path):
 @pytest.mark.parametrize(
     ("notional", "expected_margin", "expected_guard"),
     [
-        ("20", "10", "-5"),
-        ("100", "50", "-25"),
-        ("400", "200", "-100"),
+        ("20", "10", "-9"),
+        ("100", "50", "-45"),
+        ("400", "200", "-180"),
     ],
 )
-def test_per_leg_emergency_margin_guard_scales_with_actual_entry_margin(
+def test_only_per_leg_90_percent_margin_stop_scales_with_actual_entry_margin(
     notional, expected_margin, expected_guard
 ):
-    margin_used, guard = _margin_loss_guard_for_notional(D(notional), D("50"))
+    margin_used, guard = _margin_loss_guard_for_notional(D(notional), D("90"))
     assert margin_used == D(expected_margin)
     assert guard == D(expected_guard)
 
@@ -368,7 +370,7 @@ def _funding_rows_for_exit(now, entry_time):
 
 def _build_margin_guard_exit_plan(
     tmp_path, *, rich_exit_price, cheap_exit_price, entry_delay=D("0"),
-    adverse_stop_fraction=D("100"), notional=D("100"),
+    notional=D("100"), maximum_holding_hours=24,
 ):
     now = 1_700_000_000_000
     depth = _write_common_inputs(tmp_path, now)
@@ -404,55 +406,84 @@ def _build_margin_guard_exit_plan(
         position=position, depth_dir=depth,
         funding_observations_path=funding_path, now_ms=now,
         convergence_exit_fraction=D("0"),
-        adverse_stop_fraction=adverse_stop_fraction,
+        maximum_holding_hours=maximum_holding_hours,
     )
 
 
-def test_pair_loss_stop_uses_combined_margin_and_cumulative_costs(tmp_path):
+def test_old_pair_loss_and_spread_expansion_stops_are_removed(tmp_path):
     plan = _build_margin_guard_exit_plan(
         tmp_path, rich_exit_price=D("112.2"), cheap_exit_price=D("90"),
-        entry_delay=D("1"),
+        entry_delay=D("1"), maximum_holding_hours=1,
     )
-    assert plan.combined_margin_used_usdt == D("100")
-    assert plan.pair_margin_loss_limit_pct == D("20")
-    assert plan.pair_loss_guard_usdt == D("-20")
-    assert plan.entry_execution_delay_cost_usdt == D("1")
-    assert abs(plan.mark_to_market_pnl_usdt - D("-20")) < D("1e-20")
-    assert plan.cumulative_net_costs_usdt > D("1")
-    assert plan.net_mark_to_market_pnl_usdt <= plan.pair_loss_guard_usdt
-    assert abs(plan.venue_pnl_rounding_residual_usdt) <= D("1e-18")
-    assert plan.rich_leg_net_mark_to_market_pnl_usdt > plan.rich_leg_emergency_loss_guard_usdt
-    assert plan.cheap_leg_net_mark_to_market_pnl_usdt > plan.cheap_leg_emergency_loss_guard_usdt
-    assert plan.should_exit
-    assert "cumulative_pair_net_loss_guard" in plan.reason
-    assert "rich_venue_emergency_margin_loss_guard" not in plan.reason
-    assert "cheap_venue_emergency_margin_loss_guard" not in plan.reason
+    assert plan.net_mark_to_market_pnl_usdt < D("-20")
+    assert plan.rich_leg_net_mark_to_market_pnl_usdt > plan.rich_leg_stop_loss_trigger_usdt
+    assert plan.cheap_leg_net_mark_to_market_pnl_usdt > plan.cheap_leg_stop_loss_trigger_usdt
+    # This fixture also widens the spread substantially and is older than its
+    # configured remaining-value horizon; neither is a stop-loss trigger.
+    assert plan.should_exit is False
+    assert plan.reason == "hold_open_position"
 
 
-def test_one_leg_drawdown_does_not_stop_a_hedged_pair_when_net_loss_is_within_limit(tmp_path):
+def test_one_leg_drawdown_below_90_percent_does_not_stop_a_hedged_pair(tmp_path):
     plan = _build_margin_guard_exit_plan(
         tmp_path, rich_exit_price=D("113.2"), cheap_exit_price=D("112"),
         entry_delay=D("0.25"),
     )
     assert plan.rich_leg_mark_to_market_pnl_usdt < D("-10")
     assert plan.cheap_leg_mark_to_market_pnl_usdt > D("10")
-    assert plan.net_mark_to_market_pnl_usdt > plan.pair_loss_guard_usdt
-    assert abs(plan.venue_pnl_rounding_residual_usdt) <= D("1e-18")
-    assert plan.rich_leg_net_mark_to_market_pnl_usdt > plan.rich_leg_emergency_loss_guard_usdt
+    assert plan.rich_leg_net_mark_to_market_pnl_usdt > plan.rich_leg_stop_loss_trigger_usdt
+    assert plan.cheap_leg_net_mark_to_market_pnl_usdt > plan.cheap_leg_stop_loss_trigger_usdt
+    assert plan.per_leg_stop_loss_limit_pct == D("90")
     assert plan.should_exit is False
     assert plan.reason == "hold_open_position"
 
 
-def test_extreme_single_venue_loss_remains_an_independent_emergency_exit(tmp_path):
+def test_either_leg_at_90_percent_margin_loss_closes_the_entire_pair(tmp_path):
     plan = _build_margin_guard_exit_plan(
-        tmp_path, rich_exit_price=D("130"), cheap_exit_price=D("125"),
+        tmp_path, rich_exit_price=D("160"), cheap_exit_price=D("155"),
     )
-    assert plan.net_mark_to_market_pnl_usdt > plan.pair_loss_guard_usdt
-    assert plan.rich_leg_net_mark_to_market_pnl_usdt <= plan.rich_leg_emergency_loss_guard_usdt
-    assert plan.cheap_leg_net_mark_to_market_pnl_usdt > plan.cheap_leg_emergency_loss_guard_usdt
+    assert plan.rich_leg_net_mark_to_market_pnl_usdt <= plan.rich_leg_stop_loss_trigger_usdt
+    assert plan.cheap_leg_net_mark_to_market_pnl_usdt > plan.cheap_leg_stop_loss_trigger_usdt
+    assert plan.per_leg_stop_loss_limit_pct == D("90")
+    assert plan.net_mark_to_market_pnl_usdt > D("-45")
     assert plan.should_exit
-    assert "rich_venue_emergency_margin_loss_guard" in plan.reason
-    assert "cumulative_pair_net_loss_guard" not in plan.reason
+    assert "rich_leg_90_percent_margin_loss_stop" in plan.reason
+    assert "cheap_leg_90_percent_margin_loss_stop" not in plan.reason
+
+
+def test_p95_execution_delay_estimate_is_non_blocking_without_30_observations():
+    from exchange_convergence.portfolio_execution import _execution_delay_cost
+
+    now = 1_700_000_000_000
+    rows = []
+    for index, (bitget_mid, mexc_mid, spread) in enumerate((
+        ("102", "100", "2"),
+        ("102.1", "100", "2.1"),
+        ("102.2", "100.1", "2.0"),
+    )):
+        rows.append({
+            "base_asset": "BTC",
+            "observed_at_ms": now + index * 60_000,
+            "signed_spread_100_ln": spread,
+            "bitget_mid": bitget_mid,
+            "mexc_mid": mexc_mid,
+            "quality_pass": True,
+        })
+    cost, details = _execution_delay_cost(
+        rows, asset="BTC", notional_usdt=D("100")
+    )
+    assert details["observation_count"] == 2
+    assert details["authorization_gate_required"] is False
+    assert details["estimate_status"] == "estimated_from_available_sample"
+    assert cost > 0
+
+    unavailable_cost, unavailable = _execution_delay_cost(
+        [], asset="BTC", notional_usdt=D("100")
+    )
+    assert unavailable_cost == 0
+    assert unavailable["estimate_status"] == "unavailable_no_synchronized_observations"
+    assert unavailable["cost_included_in_profitability"] is False
+    assert unavailable["authorization_gate_required"] is False
 
 
 def test_latest_book_cache_invalidates_when_depth_file_changes(tmp_path):

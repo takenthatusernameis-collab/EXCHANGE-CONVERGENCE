@@ -1,6 +1,14 @@
 # Project status
 
-## Cumulative pair stop-loss implemented — 2026-12-03
+## Current stop-loss and delay-estimate policy — 2026-12-03
+
+- The only stop-loss is a paired close when either leg's net P&L reaches **−90% of that leg's actual entry margin**. Both legs are closed together; the threshold is calculated independently using each executed entry notional divided by configured leverage.
+- The leg-level net calculation includes the leg's allocated entry and exit fees, execution-delay estimate when available, additional costs and signed realized funding. The exchanges' collateral is not netted across venues.
+- Removed: the −20% combined-margin pair stop, the −50% per-leg stop, the 25% adverse-spread expansion stop and the forced 24-hour close. The 50% basis-convergence take-profit and economic remaining-value switching remain.
+- The empirical P95 execution-delay estimate is non-blocking. It is computed from available synchronized observations even below the prior 30-observation threshold. With no valid synchronized observations it is explicitly recorded as unavailable, omitted from expected cost, and does not block paper-entry authorization.
+- Entry still requires the separate validated forecast, fresh books, complete fee/funding metadata, balanced executable sizing, sequential-entry safety, margin and positive-net-profit checks. Paper-only operation is unchanged.
+
+## Superseded cumulative pair stop-loss policy — 2026-12-03
 
 - Primary exit protection now evaluates the hedged position as one unit. It triggers when cumulative net pair P&L is at or below **−20% of combined deployed margin**, with combined margin calculated from each executed leg's notional divided by configured leverage.
 - The net calculation includes both legs' executable close marks, entry and exit fees, the persisted one-time modeled entry-delay estimate, additional allocated costs, and realized signed funding. Entry/exit slippage is embedded in executed fill VWAPs and is not subtracted a second time.
@@ -9,7 +17,7 @@
 - Venue-level net P&L must reconcile to pair net P&L within a strict **1e-18 USDT** Decimal-rounding tolerance. The residual is exposed separately in cycle diagnostics and does not alter either leg's independently calculated P&L; larger discrepancies fail closed.
 - Exit diagnostics now publish pair gross/net P&L, cumulative net costs, combined margin, primary stop threshold and each venue's net P&L/emergency threshold. The paper simulation remains paper-only.
 
-## Prior per-leg margin protection (superseded by cumulative pair stop) — 2026-12-03
+## Superseded earlier per-leg margin policy — 2026-12-03
 
 - Each leg's emergency loss guard is **20% of that leg's actual entry margin**, calculated as its executed entry notional divided by configured leverage.
 - Rich and cheap legs receive separately calculated USDT thresholds, so the limits follow actual leg sizing and remain correct when paper capital or the executed notional changes. The previous 10 USDT figure was only the result at the 100 USDT capital baseline and current sizing.
@@ -20,7 +28,7 @@
 
 - Entry profitability now includes entry/exit taker fees, entry/exit book-walk slippage, a measured execution-delay estimate and a signed funding cash-flow estimate.
 - Funding uses each venue's currently published rate and settlement/update timestamps. The rich leg is short (positive rates pay it; negative rates charge it); the cheap leg is long (the reverse). The forecast includes only a next settlement when current-rate timing metadata says that rate applies. Later unpriced settlements are reported as unpriced and are not assumed to be negative or positive.
-- Execution delay is estimated from the 95th percentile of absolute spread change plus both venue absolute returns over adjacent 30–90 second observations. At least 30 valid observations are required. The estimate is explicitly separate from fees and current-book slippage.
+- Execution delay is optionally estimated from the 95th percentile of available absolute spread change plus both venue absolute returns over adjacent 30–90 second observations. The former 30-observation minimum gate is removed; when no synchronized observations exist, the estimate is marked unavailable and omitted without blocking entry. The estimate remains separate from fees and current-book slippage.
 - Expected net P&L is forecast gross P&L minus fees, slippage and delay, plus signed funding receipts (or minus funding payments). Funding can either reduce or increase net friction depending on both funding rates and the long/short directions.
 - P99 legging-risk, stress-scenario emergency-unwind, capital-lockup and model-uncertainty reserves remain excluded from expected expenses. Sequential-entry and emergency-unwind replays remain hard pass/fail execution safeguards. Actual settled funding remains reconciled into realized paper P&L at exit.
 - Independent forecast validation, fresh paired books, fee metadata, contract precision, balanced sizing, margin, clock and the **0.01 USDT** minimum-net-profit hurdle remain in place. No trading permissions or exchange connectivity were added.
