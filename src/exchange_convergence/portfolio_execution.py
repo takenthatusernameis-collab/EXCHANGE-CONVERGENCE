@@ -40,8 +40,6 @@ D = Decimal
 MAX_BOOK_AGE_MS = 15_000
 MAX_PAIR_RECEIVE_SKEW_MS = 10_000
 MIN_FUNDING_HISTORY = 8
-MIN_SPREAD_CHANGES = 30
-CAPITAL_APR_ASSUMPTION = D("0.25")
 MINIMUM_NET_PROFIT_USDT = D("0.01")
 MAX_FORECAST_REPORT_AGE_MS = 60 * 60 * 1000
 MAX_CANDIDATE_OBSERVATION_AGE_MS = 120_000
@@ -60,14 +58,6 @@ def _read_jsonl(path: Path) -> list[dict[str, Any]]:
             if isinstance(value, dict):
                 rows.append(value)
     return rows
-
-
-def _percentile(values: list[float], percentile: float) -> float:
-    if not values:
-        raise ValueError("percentile requires observations")
-    ordered = sorted(values)
-    index = max(0, min(len(ordered) - 1, math.ceil(percentile * len(ordered)) - 1))
-    return ordered[index]
 
 
 def _load_inventory(path: Path) -> dict[tuple[str, str], dict[str, str]]:
@@ -141,212 +131,6 @@ def _walk_quantity(book: OrderBook, *, side: OrderSide, quantity_base: Decimal) 
         notional_usdt=notional,
         average_price=notional / quantity_base,
         top_of_book_price=levels[0].price,
-    )
-
-
-def _funding_forecast(
-    rows: list[dict[str, Any]],
-    *,
-    asset: str,
-    bitget_symbol: str,
-    mexc_symbol: str,
-    rich_venue: str,
-    horizon_hours: int,
-    notional_usdt: Decimal,
-    now_ms: int,
-) -> tuple[Decimal, Decimal, dict[str, Any]]:
-    """Forecast scheduled funding cash flows without confusing update times with settlements."""
-    if now_ms <= 0 or horizon_hours <= 0:
-        raise ValueError("funding forecast clock and horizon must be positive")
-    horizon_end_ms = now_ms + horizon_hours * 3_600_000
-    estimates: dict[str, dict[str, Any]] = {}
-    for venue, symbol in (("bitget", bitget_symbol), ("mexc", mexc_symbol)):
-        relevant = [
-            row for row in rows
-            if str(row.get("venue", "")).lower() == venue
-            and str(row.get("symbol", "")) == symbol
-            and str(row.get("base_asset", "")).upper() == asset.upper()
-        ]
-        current = [row for row in relevant if row.get("record_type") == "current_estimate"]
-        if not current:
-            raise ValueError(f"current funding estimate missing for {venue}:{symbol}")
-        current_row = max(current, key=lambda x: int(x.get("captured_at_ms", 0) or 0))
-        captured_at_ms = int(current_row.get("captured_at_ms", 0) or 0)
-        if captured_at_ms <= 0 or captured_at_ms > now_ms + 1_000:
-            raise ValueError(f"current funding capture timestamp invalid for {venue}:{symbol}")
-        if now_ms - captured_at_ms > 15 * 60 * 1000:
-            raise ValueError(f"current funding estimate stale for {venue}:{symbol}")
-
-        historical = [
-            row for row in relevant
-            if row.get("source") == "public_historical_funding_endpoint"
-            and row.get("settlement_timestamp_ms") is not None
-            and int(row["settlement_timestamp_ms"]) <= captured_at_ms
-        ]
-        if len(historical) < MIN_FUNDING_HISTORY:
-            raise ValueError(f"funding history incomplete for {venue}:{symbol}")
-        historical.sort(key=lambda x: int(x["settlement_timestamp_ms"]))
-        deduplicated = {
-            int(row["settlement_timestamp_ms"]): D(str(row["funding_rate"]))
-            for row in historical
-        }
-        historical_rates = list(deduplicated.values())
-        if len(historical_rates) < MIN_FUNDING_HISTORY:
-            raise ValueError(f"unique funding history incomplete for {venue}:{symbol}")
-        if any(not rate.is_finite() for rate in historical_rates):
-            raise ValueError(f"non-finite funding rate in {venue}:{symbol}")
-
-        interval_raw = current_row.get("funding_interval_hours")
-        if interval_raw in (None, ""):
-            intervals = [
-                (right - left) / 3_600_000
-                for left, right in zip(deduplicated, list(deduplicated)[1:])
-                if right > left
-            ]
-            interval_hours = statistics.median(intervals) / 1 if intervals else None
-        else:
-            interval_hours = float(interval_raw)
-        if interval_hours is None or not math.isfinite(float(interval_hours)) or interval_hours <= 0:
-            raise ValueError(f"funding interval is unknown for {venue}:{symbol}")
-        interval_ms = int(float(interval_hours) * 3_600_000)
-        if interval_ms <= 0:
-            raise ValueError(f"funding interval is invalid for {venue}:{symbol}")
-
-        median_rate = D(str(statistics.median(historical_rates[-24:])))
-        current_rate = D(str(current_row["funding_rate"]))
-        if not current_rate.is_finite():
-            raise ValueError(f"non-finite current funding rate in {venue}:{symbol}")
-        deviations = [abs(float(rate - median_rate)) for rate in historical_rates[-24:]]
-        rate_uncertainty = D(str(_percentile(deviations, 0.95)))
-        last_settlement = max(deduplicated)
-        first_predicted = last_settlement + interval_ms
-        while first_predicted <= now_ms:
-            first_predicted += interval_ms
-
-        reference_kind = str(current_row.get("funding_time_reference_kind") or "unknown")
-        reference_timestamp = int(current_row.get("funding_time_reference_ms", 0) or 0)
-        if reference_kind == "next_settlement":
-            if reference_timestamp <= 0:
-                raise ValueError(f"next settlement timestamp missing for {venue}:{symbol}")
-            first_settlement = reference_timestamp
-            while first_settlement <= now_ms:
-                first_settlement += interval_ms
-        else:
-            first_settlement = first_predicted
-
-        settlement_times = []
-        settlement = first_settlement
-        while settlement <= horizon_end_ms:
-            settlement_times.append(settlement)
-            settlement += interval_ms
-
-        use_current_rate = False
-        if settlement_times and reference_timestamp > now_ms:
-            if reference_kind == "next_settlement":
-                use_current_rate = settlement_times[0] == reference_timestamp
-            elif reference_kind == "next_rate_update":
-                # The current rate is usable only if it cannot be updated before
-                # the next scheduled settlement.
-                use_current_rate = reference_timestamp > settlement_times[0]
-
-        expected_rates = []
-        for index, _ in enumerate(settlement_times):
-            expected_rates.append(
-                current_rate if index == 0 and use_current_rate else median_rate
-            )
-        expected_rate_sum = sum(expected_rates, D("0"))
-        estimates[venue] = {
-            "interval_hours": str(interval_hours),
-            "settlements": len(settlement_times),
-            "settlement_timestamps_ms": settlement_times,
-            "current_rate": str(current_rate),
-            "current_reference_kind": reference_kind,
-            "current_reference_timestamp_ms": reference_timestamp or None,
-            "current_rate_applied": use_current_rate,
-            "historical_median_rate": str(median_rate),
-            "expected_rate_sum": str(expected_rate_sum),
-            "rate_uncertainty_p95": str(rate_uncertainty),
-        }
-
-    bitget_sum = D(estimates["bitget"]["expected_rate_sum"])
-    mexc_sum = D(estimates["mexc"]["expected_rate_sum"])
-    if rich_venue == "bitget":
-        cash_flow = notional_usdt * (bitget_sum - mexc_sum)
-    elif rich_venue == "mexc":
-        cash_flow = notional_usdt * (mexc_sum - bitget_sum)
-    else:
-        raise ValueError("rich venue must be Bitget or MEXC")
-    uncertainty = notional_usdt * (
-        D(estimates["bitget"]["rate_uncertainty_p95"]) * int(estimates["bitget"]["settlements"])
-        + D(estimates["mexc"]["rate_uncertainty_p95"]) * int(estimates["mexc"]["settlements"])
-    )
-    return cash_flow, uncertainty, estimates
-
-def _legging_risk(
-    rows: list[dict[str, Any]], *, asset: str, notional_usdt: Decimal
-) -> tuple[Decimal, Decimal, dict[str, Any]]:
-    rows, _ = screen_research_observations(rows)
-    selected = []
-    for row in rows:
-        if str(row.get("base_asset", "")).upper() != asset.upper():
-            continue
-        try:
-            selected.append((int(row["observed_at_ms"]), float(row["signed_spread_100_ln"])))
-        except (KeyError, TypeError, ValueError):
-            continue
-    selected.sort()
-    spread_changes = []
-    bitget_returns = []
-    mexc_returns = []
-    for left, right in zip(selected, selected[1:]):
-        elapsed_ms = right[0] - left[0]
-        if not 30_000 <= elapsed_ms <= 90_000:
-            continue
-        spread_changes.append(abs(right[1] - left[1]))
-    # Price-return risk is separately measured for both legs; a stable basis
-    # does not imply that either venue's individual leg is low-risk.
-    raw_rows = [
-        row for row in rows
-        if str(row.get("base_asset", "")).upper() == asset.upper()
-        and row.get("quality_pass") is True
-    ]
-    raw_rows.sort(key=lambda row: int(row.get("observed_at_ms", 0) or 0))
-    for left, right in zip(raw_rows, raw_rows[1:]):
-        try:
-            elapsed_ms = int(right["observed_at_ms"]) - int(left["observed_at_ms"])
-            if not 30_000 <= elapsed_ms <= 90_000:
-                continue
-            b0, b1 = float(left["bitget_mid"]), float(right["bitget_mid"])
-            m0, m1 = float(left["mexc_mid"]), float(right["mexc_mid"])
-            if min(b0, b1, m0, m1) <= 0:
-                continue
-            bitget_returns.append(abs(math.log(b1 / b0) * 100))
-            mexc_returns.append(abs(math.log(m1 / m0) * 100))
-        except (KeyError, TypeError, ValueError, ZeroDivisionError):
-            continue
-    valid = min(len(spread_changes), len(bitget_returns), len(mexc_returns))
-    if valid < MIN_SPREAD_CHANGES:
-        raise ValueError(
-            f"only {valid} synchronized one-minute spread/leg returns; "
-            f"{MIN_SPREAD_CHANGES} required for legging-risk calibration"
-        )
-    p95_spread, p99_spread = _percentile(spread_changes, 0.95), _percentile(spread_changes, 0.99)
-    p95_bitget, p99_bitget = _percentile(bitget_returns, 0.95), _percentile(bitget_returns, 0.99)
-    p95_mexc, p99_mexc = _percentile(mexc_returns, 0.95), _percentile(mexc_returns, 0.99)
-    p95_total = p95_spread + p95_bitget + p95_mexc
-    p99_total = p99_spread + p99_bitget + p99_mexc
-    return (
-        notional_usdt * D(str(p95_total)) / D("100"),
-        notional_usdt * D(str(p99_total)) / D("100"),
-        {
-            "observations": valid,
-            "p95_abs_spread_change_pct_points": p95_spread,
-            "p99_abs_spread_change_pct_points": p99_spread,
-            "p95_bitget_abs_return_pct_points": p95_bitget,
-            "p99_bitget_abs_return_pct_points": p99_bitget,
-            "p95_mexc_abs_return_pct_points": p95_mexc,
-            "p99_mexc_abs_return_pct_points": p99_mexc,
-        },
     )
 
 
@@ -428,10 +212,8 @@ def build_candidate_authorization(
     candidate_forecast: dict[str, Any],
     forecast_report: dict[str, Any],
     depth_dir: Path,
-    funding_observations_path: Path,
     research_observations_path: Path,
     now_ms: int,
-    execution_risk_observations_path: Path | None = None,
     venue_balances_usdt: dict[str, Decimal] | None = None,
     target_notional_usdt: Decimal = TARGET_NOTIONAL_USDT,
 ) -> tuple[AuthorizedPairEntry, dict[str, Any]]:
@@ -695,27 +477,6 @@ def build_candidate_authorization(
     )
 
     horizon_hours = int(candidate_forecast["horizon_hours"])
-    funding_rows = _read_jsonl(funding_observations_path)
-    funding_cash, funding_uncertainty, funding_details = _funding_forecast(
-        funding_rows,
-        asset=asset,
-        bitget_symbol=bitget_symbol,
-        mexc_symbol=mexc_symbol,
-        rich_venue=rich_venue,
-        horizon_hours=horizon_hours,
-        notional_usdt=effective_target_notional,
-        now_ms=now_ms,
-    )
-    risk_rows = (
-        research_rows
-        if execution_risk_observations_path is None
-        else screen_research_observations(
-            _read_jsonl(execution_risk_observations_path)
-        )[0]
-    )
-    execution_delay, legging_risk, delay_details = _legging_risk(
-        risk_rows, asset=asset, notional_usdt=effective_target_notional
-    )
 
     scenario_values = candidate_forecast.get("scenarios")
     if not isinstance(scenario_values, list):
@@ -758,27 +519,6 @@ def build_candidate_authorization(
         scenarios=scenarios,
     )
 
-    exit_slippage = sum(
-        (
-            max(D("0"), item.fill.quantity_base * (item.fill.average_price - item.reference_mid))
-            if item.fill.side is OrderSide.BUY
-            else max(D("0"), item.fill.quantity_base * (item.reference_mid - item.fill.average_price))
-        )
-        for item in exit_fills
-    )
-    point_probability = D(str(candidate_forecast["holdout_probability_calibrated"]))
-    conservative_probability = D(str(candidate_forecast["conservative_convergence_probability"]))
-    scenario_spread = max(
-        abs(scenarios[i].gross_pnl_usdt - scenarios[j].gross_pnl_usdt)
-        for i in range(len(scenarios))
-        for j in range(i + 1, len(scenarios))
-    )
-    model_uncertainty = max(D("0"), point_probability - conservative_probability) * scenario_spread
-    model_uncertainty += funding_uncertainty
-    capital_lockup = (
-        PAPER_CAPITAL_USDT * CAPITAL_APR_ASSUMPTION * D(horizon_hours) / D("8760")
-    )
-
     summary = json.loads((depth_dir / "summary.json").read_text(encoding="utf-8"))
     (
         bitget_offset,
@@ -792,16 +532,6 @@ def build_candidate_authorization(
         mexc_book=mexc_book,
         entry_fills=entry_fills,
         exit_fills=exit_fills,
-        funding_cash_flow_usdt=funding_cash,
-        transfer_fees_usdt=D("0"),  # both venue balances are pre-funded in this paper policy
-        capital_opportunity_cost_usdt=D("0"),  # included once in the capital-lockup charge below
-        execution_delay_cost_usdt=execution_delay,
-        capital_lockup_cost_usdt=capital_lockup,
-        cancel_replace_costs_usdt=D("0"),  # marketable book-walk fills leave no resting orders
-        legging_risk_reserve_usdt=legging_risk,
-        emergency_exit_reserve_usdt=max(exit_slippage * D("2"), emergency_stress.emergency_unwind_cost_usdt),
-        model_uncertainty_reserve_usdt=model_uncertainty,
-        other_costs_usdt=D("0"),
         now_ms=now_ms,
         bitget_clock_offset_ms=bitget_offset,
         mexc_clock_offset_ms=mexc_offset,
@@ -837,16 +567,22 @@ def build_candidate_authorization(
         "net_frictions_usdt": str(authorization.decision.net_frictions_usdt),
         "expected_net_pnl_usdt": str(authorization.decision.expected_net_pnl_usdt),
         "approved": authorization.decision.approved,
-        "funding_forecast": funding_details,
-        "funding_cash_flow_usdt": str(funding_cash),
-        "funding_uncertainty_reserve_usdt": str(funding_uncertainty),
-        "legging_risk": delay_details,
-        "execution_delay_cost_usdt": str(execution_delay),
-        "legging_risk_reserve_usdt": str(legging_risk),
-        "capital_lockup_apr_assumption": str(CAPITAL_APR_ASSUMPTION),
+        "deterministic_costs_usdt": {
+            "entry_fees": str(authorization.frictions.entry_fees_usdt),
+            "exit_fees": str(authorization.frictions.exit_fees_usdt),
+            "entry_slippage": str(authorization.frictions.entry_slippage_usdt),
+            "exit_slippage": str(authorization.frictions.exit_slippage_usdt),
+            "total": str(authorization.frictions.deterministic_costs_usdt),
+        },
+        "excluded_from_expected_profitability_costs": [
+            "future funding estimates; actual settled funding is reconciled at exit",
+            "historical execution-delay and legging-risk reserves",
+            "stress-scenario emergency-unwind reserve",
+            "assumed capital-lockup APR",
+            "model-uncertainty reserve",
+        ],
         "paper_margin_per_venue_usdt": str(PAPER_MARGIN_PER_VENUE_USDT),
         "paper_leverage_per_leg": str(PAPER_LEVERAGE),
-        "capital_lockup_cost_usdt": str(capital_lockup),
         "pre_funded_both_venues_assumption": True,
         "minimum_net_profit_usdt": str(MINIMUM_NET_PROFIT_USDT),
         "sequential_execution_stress": {
@@ -854,7 +590,7 @@ def build_candidate_authorization(
             "emergency_second_leg_depth_haircut": "0.75",
             "entry_replay_complete": sequential.complete,
             "emergency_replay_complete": emergency_stress.complete,
-            "emergency_unwind_cost_usdt": str(emergency_stress.emergency_unwind_cost_usdt),
+            "emergency_unwind_cost_is_not_charged_as_expected_cost": True,
             "residual_unhedged_notional_usdt": str(emergency_stress.residual_unhedged_notional_usdt),
         },
     }
@@ -896,9 +632,8 @@ def _realized_funding_since_entry(
     mexc_symbol: str,
     position: PaperPosition,
     now_ms: int,
-) -> tuple[Decimal, Decimal, dict[str, Any]]:
+) -> tuple[Decimal, dict[str, Any]]:
     cash_by_venue: dict[str, Decimal] = {}
-    uncertainty_by_venue: dict[str, Decimal] = {}
     detail: dict[str, Any] = {}
     for venue, symbol, entry_fill in (
         ("bitget", bitget_symbol, position.rich_entry_fill if position.rich_venue == "bitget" else position.cheap_entry_fill),
@@ -962,13 +697,8 @@ def _realized_funding_since_entry(
             realized_rate_sum += rate
             count += 1
             expected = stamp + interval_ms
-        recent_rates = [D(str(row["funding_rate"])) for row in historical[-24:]]
-        median_rate = D(str(statistics.median(recent_rates)))
-        deviations = [abs(float(rate - median_rate)) for rate in recent_rates]
-        p95_deviation = D(str(_percentile(deviations, 0.95)))
         notional = entry_fill.notional_usdt
         cash_by_venue[venue] = notional * realized_rate_sum
-        uncertainty_by_venue[venue] = notional * p95_deviation * count
         detail[venue] = {
             "settlements_reconciled": count,
             "realized_rate_sum": str(realized_rate_sum),
@@ -978,7 +708,6 @@ def _realized_funding_since_entry(
                 else -cash_by_venue[venue]
             ),
             "funding_interval_hours": interval_hours,
-            "uncertainty_reserve_usdt": str(uncertainty_by_venue[venue]),
         }
 
     # The rich leg is short (receives positive funding); the cheap leg is long.
@@ -986,8 +715,7 @@ def _realized_funding_since_entry(
         cash_flow = cash_by_venue["bitget"] - cash_by_venue["mexc"]
     else:
         cash_flow = cash_by_venue["mexc"] - cash_by_venue["bitget"]
-    uncertainty = uncertainty_by_venue["bitget"] + uncertainty_by_venue["mexc"]
-    return cash_flow, uncertainty, detail
+    return cash_flow, detail
 
 
 def build_exit_plan(
@@ -1067,7 +795,7 @@ def build_exit_plan(
     funding_rows = _read_jsonl(funding_observations_path)
     bitget_symbol_for_funding = bitget_symbol
     mexc_symbol_for_funding = mexc_symbol
-    funding_cash, funding_uncertainty, funding_detail = _realized_funding_since_entry(
+    funding_cash, funding_detail = _realized_funding_since_entry(
         funding_rows,
         asset=position.symbol,
         bitget_symbol=bitget_symbol_for_funding,
@@ -1087,32 +815,16 @@ def build_exit_plan(
     remaining_horizon_hours = max(
         D("0"), D(str(maximum_holding_hours)) - elapsed_hours
     )
-    capital_lockup = PAPER_CAPITAL_USDT * CAPITAL_APR_ASSUMPTION * elapsed_hours / D("8760")
-    emergency_reserve = exit_slippage * D("2")
     funding_cash_flow_by_venue = {
         venue: Decimal(str(funding_detail.get(venue, {}).get("cash_flow_usdt", "0")))
         for venue in ("bitget", "mexc")
     }
-    additional_costs_by_venue = {
-        venue: (
-            capital_lockup / Decimal("2")
-            + emergency_reserve / Decimal("2")
-            + Decimal(str(funding_detail.get(venue, {}).get("uncertainty_reserve_usdt", "0")))
-        )
-        for venue in ("bitget", "mexc")
-    }
-    venue_funding_uncertainty = sum(
-        (
-            Decimal(str(funding_detail.get(venue, {}).get("uncertainty_reserve_usdt", "0")))
-            for venue in ("bitget", "mexc")
-        ),
-        Decimal("0"),
-    )
+    # Settled funding is included at its observed settlement rate. No future
+    # funding estimate, capital APR or stress reserve is booked as an expense.
+    additional_costs_by_venue = {"bitget": D("0"), "mexc": D("0")}
     if sum(funding_cash_flow_by_venue.values(), Decimal("0")) != funding_cash:
         raise ValueError("funding_cash_flow_venue_reconciliation_failed")
-    if venue_funding_uncertainty != funding_uncertainty:
-        raise ValueError("funding_uncertainty_venue_reconciliation_failed")
-    additional_costs = sum(additional_costs_by_venue.values(), Decimal("0"))
+    additional_costs = D("0")
     mark_to_market = rich_leg_mark_to_market + cheap_leg_mark_to_market
     exit_fees = rich_fill.notional_usdt * rich_fee + cheap_fill.notional_usdt * cheap_fee
     net_mark_to_market = (
@@ -1149,7 +861,6 @@ def build_exit_plan(
         cheap_leg_mark_to_market_pnl_usdt=cheap_leg_mark_to_market,
         per_venue_margin_loss_guard_usdt=margin_loss_guard,
         switching_cost_usdt=rich_exit.fill.notional_usdt * rich_fee
-        + cheap_exit.fill.notional_usdt * cheap_fee
-        + additional_costs,
+        + cheap_exit.fill.notional_usdt * cheap_fee,
         remaining_horizon_hours=remaining_horizon_hours,
     )
