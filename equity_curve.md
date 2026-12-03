@@ -1,6 +1,6 @@
 # Exchange Convergence — live paper equity
 
-**Latest mark (UTC):** 2026-12-03T00:56:38.050532+00:00
+**Latest mark (UTC):** 2026-12-03T01:55:57.429678+00:00
 
 ![Paper portfolio equity curve](equity_curve.svg)
 
@@ -15,14 +15,14 @@
 | Net trading P&L | 0.00 USDT |
 | Return on funded capital | 0.00% |
 | Maximum recorded drawdown | 0.00% |
-| Completed cycle points | 39 |
-| Valid equity marks | 39 |
+| Completed cycle points | 40 |
+| Valid equity marks | 40 |
 | Open positions at latest valid mark | 0 |
 | Latest decision | **NO_TRADE** |
 
 ## What the curve means
 
-**No trades have been recorded in these 39 cycles.** Every decision was NO_TRADE, no positions were open, and realized and unrealized P&L remained zero. The 90.00 USDT added in this period is a virtual paper-capital contribution, not trading profit. Capital contributions are excluded from trading P&L and return.
+**No trades have been recorded in these 40 cycles.** Every decision was NO_TRADE, no positions were open, and realized and unrealized P&L remained zero. The 90.00 USDT added in this period is a virtual paper-capital contribution, not trading profit. Capital contributions are excluded from trading P&L and return.
 
 The CSV contains the cycle-by-cycle data. The append-only JSONL history on the paper-state branch is the canonical record; this report and the SVG are presentation views.
 
