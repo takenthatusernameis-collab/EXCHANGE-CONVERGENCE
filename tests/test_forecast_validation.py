@@ -1,7 +1,7 @@
 import json
 import math
 
-from exchange_convergence.forecast_validation import _event_samples, build_report
+from exchange_convergence.forecast_validation import _bucket, _event_samples, build_report
 
 
 def _row(asset, stamp, spread):
@@ -39,6 +39,31 @@ def test_event_samples_use_future_observation_after_full_horizon():
     assert first["origin_timestamp_ms"] == 1_700_000_000_000 + 30 * minute
     assert first["outcome_timestamp_ms"] >= first["origin_timestamp_ms"] + 60 * minute
     assert first["outcome"] == "converged"
+
+
+def test_low_z_score_and_small_nonzero_spread_are_not_entry_cutoffs():
+    minute = 60_000
+    start = 1_700_000_000_000
+    rows = [
+        _row("LOWZ", start + index * minute, 0.00090 if index % 2 else 0.00091)
+        for index in range(30)
+    ]
+    rows.append(_row("LOWZ", start + 30 * minute, 0.000905))
+    rows.extend(
+        _row("LOWZ", start + index * minute, 0.000905)
+        for index in range(31, 90)
+    )
+    rows.append(_row("LOWZ", start + 90 * minute, 0.00045))
+
+    samples, _ = _event_samples(rows, horizon_ms=60 * minute)
+
+    assert len(samples) == 1
+    assert samples[0]["absolute_z_score"] < 1.5
+    assert samples[0]["z_bucket"] == "below_1.5"
+    assert samples[0]["outcome"] == "converged"
+    assert _bucket(0.0) == "below_1.5"
+    assert _bucket(1.4999) == "below_1.5"
+    assert _bucket(1.5) == "1.5_to_2"
 
 
 def test_forecast_report_fails_closed_without_matured_holdout(tmp_path):
@@ -186,15 +211,15 @@ def test_holdout_calibration_uses_independent_block_means():
     from exchange_convergence.forecast_validation import _block_calibration_error
 
     holdout = [
-        {"independent_block_id": 1, "z_bucket": "1.5_to_2", "outcome": "converged"},
-        {"independent_block_id": 1, "z_bucket": "1.5_to_2", "outcome": "adverse"},
-        {"independent_block_id": 2, "z_bucket": "1.5_to_2", "outcome": "converged"},
-        {"independent_block_id": 2, "z_bucket": "1.5_to_2", "outcome": "converged"},
+        {"independent_block_id": 1, "z_bucket": "below_1.5", "outcome": "converged"},
+        {"independent_block_id": 1, "z_bucket": "below_1.5", "outcome": "adverse"},
+        {"independent_block_id": 2, "z_bucket": "below_1.5", "outcome": "converged"},
+        {"independent_block_id": 2, "z_bucket": "below_1.5", "outcome": "converged"},
     ]
     error, details = _block_calibration_error(
         holdout,
-        {"1.5_to_2": 0.75, "2_to_3": None, "3_plus": None},
+        {"below_1.5": 0.75, "1.5_to_2": None, "2_to_3": None, "3_plus": None},
     )
     assert error == 0
-    assert details["1.5_to_2"]["observed_block_mean_probability"] == 0.75
-    assert details["1.5_to_2"]["holdout_block_count"] == 2
+    assert details["below_1.5"]["observed_block_mean_probability"] == 0.75
+    assert details["below_1.5"]["holdout_block_count"] == 2

@@ -924,6 +924,7 @@ def build_candidate_authorization(
             ),
         },
         "expected_gross_pnl_usdt": str(authorization.decision.expected_gross_pnl_usdt),
+        "required_expected_gross_pnl_usdt": str(authorization.decision.required_expected_gross_pnl_usdt),
         "net_frictions_usdt": str(authorization.decision.net_frictions_usdt),
         "expected_net_pnl_usdt": str(authorization.decision.expected_net_pnl_usdt),
         "approved": authorization.decision.approved,

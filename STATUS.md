@@ -1,5 +1,12 @@
 # Project status
 
+## Profitability-only candidate threshold — 2026-12-03
+
+- Removed the hard `|z| >= 1.5` and fixed absolute-spread cutoff from historical event selection. Z-score remains a descriptive/calibration feature only; forecasts now have an explicit `below_1.5` stratum with its own training, holdout, asset, block and calibration coverage requirements.
+- The 24-hour candidate forecast is emitted for all non-zero screened current spreads with sufficient historical lookback. No forecast is allowed unless the chronological independent holdout and full scenario-partition rules validate.
+- Final entry authorization remains candidate-specific: probability-weighted expected gross P&L must strictly exceed cumulative entry/exit fees, entry/exit VWAP shortfall and any available measured execution-delay estimate, adjusted by signed currently applicable next-settlement funding, plus the 0.01 USDT minimum expected-net-profit hurdle.
+- The exact required gross-P&L hurdle is now published as `required_expected_gross_pnl_usdt` in candidate diagnostics. All other fresh-book, funding, balance, quantity, paired-execution and paper-safety checks remain in force.
+
 ## Current stop-loss and delay-estimate policy — 2026-12-03
 
 - The only stop-loss is a paired close when either leg's net P&L reaches **−90% of that leg's actual entry margin**. Both legs are closed together; the threshold is calculated independently using each executed entry notional divided by configured leverage.
@@ -26,7 +33,7 @@
 
 ## Signed funding and measured execution delay restored — 2026-12-03
 
-- Entry profitability now includes entry/exit taker fees, entry/exit book-walk slippage, a measured execution-delay estimate and a signed funding cash-flow estimate.
+- Entry profitability now includes entry/exit taker fees, entry/exit book-walk slippage, a measured execution-delay estimate and a signed funding cash-flow estimate. The entry signal has no minimum Z-score or absolute-spread cutoff; Z-score is forecast stratification only, including the separately validated below-1.5 stratum. A candidate must clear cumulative net frictions plus the 0.01 USDT expected-net-profit hurdle.
 - Funding uses each venue's currently published rate and settlement/update timestamps. The rich leg is short (positive rates pay it; negative rates charge it); the cheap leg is long (the reverse). The forecast includes only a next settlement when current-rate timing metadata says that rate applies. Later unpriced settlements are reported as unpriced and are not assumed to be negative or positive.
 - Execution delay is optionally estimated from the 95th percentile of available absolute spread change plus both venue absolute returns over adjacent 30–90 second observations. The former 30-observation minimum gate is removed; when no synchronized observations exist, the estimate is marked unavailable and omitted without blocking entry. The estimate remains separate from fees and current-book slippage.
 - Expected net P&L is forecast gross P&L minus fees, slippage and delay, plus signed funding receipts (or minus funding payments). Funding can either reduce or increase net friction depending on both funding rates and the long/short directions.
@@ -101,7 +108,7 @@
 3. **Multi-day operational reliability is still accumulating.** The rolling capture and incremental-depth canary thresholds require genuine repeated cycles across multiple UTC days. These metrics qualify infrastructure reliability but do not globally suppress exploratory paper-entry evaluation in current main.
 4. **Historical basis is a daily-close proxy.** It does not reconstruct historical bid/ask spreads, depth, fees, funding or fills. Execution and risk costs are therefore evaluated against current refreshed books and observed execution-risk data.
 5. **Venue capital is pre-funded in the paper model.** No real transfer or rebalancing occurs. Cross-venue transfer delays/costs are not part of this strategy policy because each venue is funded independently; this assumption must remain explicit.
-6. **No profitability claim is established.** Exploratory paper entries may have negative projected or realized economics because forecasts and positive expected-net-profit are no longer authorization requirements.
+6. **No profitability claim is established.** Every candidate must still clear independent forecast validation and positive expected-net-profit after cumulative estimated frictions; successful paper authorization is not proof of future profitability.
 
 ## Latest verified inventory audit
 - Bitget USDT-FUTURES inventory: **902**, all 902 qualified as USDT-linear perpetuals.

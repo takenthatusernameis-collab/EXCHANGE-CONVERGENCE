@@ -104,6 +104,7 @@ def test_profitability_gate_approves_only_after_all_costs_are_covered() -> None:
     )
     assert friction.net_frictions_usdt == D("4")
     assert decision.expected_net_pnl_usdt == D("1")
+    assert decision.required_expected_gross_pnl_usdt == D("5")
     assert decision.approved is False  # Equality does not clear the hurdle.
 
 
@@ -125,6 +126,31 @@ def test_profitability_gate_accepts_only_positive_net_after_hurdle() -> None:
     )
     assert decision.approved is True
     assert decision.expected_net_pnl_usdt == D("1.01")
+
+
+def test_required_gross_profit_hurdle_aggregates_costs_and_signed_funding() -> None:
+    positive_funding = make_friction(
+        execution_delay_cost_usdt=D("0.25"), funding_cash_flow_usdt=D("0.50")
+    )
+    negative_funding = make_friction(
+        execution_delay_cost_usdt=D("0.25"), funding_cash_flow_usdt=D("-0.50")
+    )
+    positive = evaluate_profitability(
+        expected_gross_pnl_usdt=D("3.76"),
+        frictions=positive_funding,
+        minimum_net_profit_usdt=D("0.01"),
+    )
+    negative = evaluate_profitability(
+        expected_gross_pnl_usdt=D("4.76"),
+        frictions=negative_funding,
+        minimum_net_profit_usdt=D("0.01"),
+    )
+
+    assert positive_funding.deterministic_costs_usdt == D("4.25")
+    assert positive.required_expected_gross_pnl_usdt == D("3.76")
+    assert positive.approved is False  # Exact equality does not clear the hurdle.
+    assert negative.required_expected_gross_pnl_usdt == D("4.76")
+    assert negative.approved is False
 
 
 def test_positive_funding_receipt_reduces_net_costs_and_negative_rate_adds_costs() -> None:

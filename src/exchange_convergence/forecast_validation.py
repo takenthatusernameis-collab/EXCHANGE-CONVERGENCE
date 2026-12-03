@@ -20,7 +20,6 @@ from typing import Any
 from .observation_quality import screen_research_observations
 
 LOOKBACK = 30
-ENTRY_Z = 1.5
 DEFAULT_HORIZON_HOURS = 24
 MIN_TRAIN_EVENTS = 100
 MIN_HOLDOUT_EVENTS = 50
@@ -32,7 +31,7 @@ MIN_TRAIN_BUCKET_ASSETS = 10
 MIN_HOLDOUT_BUCKET_ASSETS = 5
 MAX_CALIBRATION_ERROR = 0.10
 TARGET_NOTIONAL_USDT = 10.0
-BUCKETS = ("1.5_to_2", "2_to_3", "3_plus")
+BUCKETS = ("below_1.5", "1.5_to_2", "2_to_3", "3_plus")
 
 
 def _load_rows(path: Path) -> list[dict[str, Any]]:
@@ -51,6 +50,9 @@ def _load_rows(path: Path) -> list[dict[str, Any]]:
 
 
 def _bucket(z_score: float) -> str:
+    """Map absolute Z-score to a calibrated stratum, never an entry threshold."""
+    if z_score < 1.5:
+        return "below_1.5"
     return "1.5_to_2" if z_score < 2 else "2_to_3" if z_score < 3 else "3_plus"
 
 
@@ -88,7 +90,10 @@ def _event_samples(rows: list[dict[str, Any]], horizon_ms: int):
                     "rich_venue": "bitget" if spread > 0 else "mexc" if spread < 0 else None,
                     "history_observations": len(history),
                 }
-            if abs(z) < ENTRY_Z or stamp < next_eligible_ms or abs(spread) < 0.01:
+            # No Z-score or minimum absolute-spread cutoff: retain all non-zero
+            # matured observations in their own calibrated stratum. Final entry
+            # authorization is decided later by candidate-specific profitability.
+            if stamp < next_eligible_ms or spread == 0.0:
                 continue
             target_time = stamp + horizon_ms
             future_index = bisect.bisect_left(timestamps, target_time)
@@ -433,8 +438,6 @@ def build_report(
     if validated:
         for asset, feature in latest_features.items():
             z = float(feature["absolute_z_score"])
-            if z < ENTRY_Z:
-                continue
             stats = scenario_stats[_bucket(z)]
             p_success = stats["conservative_convergence_probability"]
             gain, adverse_delta = stats["mean_convergence_delta"], stats["mean_adverse_delta"]
@@ -457,7 +460,7 @@ def build_report(
             candidate_forecasts[asset] = {
                 **feature,
                 "z_bucket": _bucket(z),
-                "model_id": "basis-convergence-pooled-walk-forward-v2-block-calibration",
+                "model_id": "basis-convergence-pooled-walk-forward-v3-profitability-only-entry",
                 "horizon_hours": horizon_hours,
                 "holdout_validated": True,
                 "holdout_probability_calibrated": stats["convergence_probability"],
@@ -480,7 +483,7 @@ def build_report(
     if not cross_sectional_coverage:
         blockers.append("insufficient distinct-asset coverage across training and holdout")
     if not bucket_coverage:
-        blockers.append("insufficient event, block or distinct-asset coverage across predeclared z-score strata")
+        blockers.append("insufficient event, block or distinct-asset coverage across predeclared z-score strata, including below_1.5")
     if ece is None or ece > MAX_CALIBRATION_ERROR:
         blockers.append("holdout calibration error exceeds limit or is unavailable")
     if brier is None or baseline_brier is None or brier >= baseline_brier:
@@ -539,7 +542,9 @@ def build_report(
         "candidate_forecasts": candidate_forecasts,
         "validation_rules": {
             "lookback_observations": LOOKBACK,
-            "entry_absolute_z_score": ENTRY_Z,
+                        "candidate_entry_filter": "no_z_score_or_absolute_spread_cutoff_profitability_only",
+            "z_score_role": "forecast_stratification_only_not_an_entry_threshold",
+            "z_score_strata": list(BUCKETS),
             "non_overlapping_per_asset": True,
             "training_fraction": 0.70,
             "minimum_training_events": MIN_TRAIN_EVENTS,

@@ -56,6 +56,8 @@ The validation is chronological and block-based. It requires, at minimum:
 
 A candidate forecast is not authorized merely because its spread is large or its historical descriptive frequency looks attractive. A failed, incomplete or stale validation remains non-authorizing.
 
+**Entry signal and profitability cutoff:** there is no minimum absolute Z-score and no minimum absolute-spread entry cutoff. Absolute Z-score remains a forecast-stratification feature, including a separately calibrated `below_1.5` stratum; it is not an entry rule. After an independent forecast is validated, the candidate must clear its full candidate-specific profitability estimate: expected gross P&L must strictly exceed cumulative entry/exit fees, entry/exit VWAP shortfall and any available measured execution-delay cost, adjusted for signed applicable funding, by more than the **0.01 USDT** minimum expected-net-profit hurdle. Fresh paired books, fee/funding completeness, balanced executable quantities, margin and sequential-execution safety remain mandatory.
+
 ### Execution and accounting
 
 

@@ -204,6 +204,11 @@ class ProfitabilityDecision:
     minimum_net_profit_usdt: Decimal
     reason: str
 
+    @property
+    def required_expected_gross_pnl_usdt(self) -> Decimal:
+        """Gross forecast hurdle: cumulative expenses, signed funding and net-profit floor."""
+        return self.net_frictions_usdt + self.minimum_net_profit_usdt
+
 
 def execution_shortfall_vs_mid(fill: BookFill, reference_mid: Decimal) -> Decimal:
     """Adverse execution cost versus mid; price improvement is not credited."""
@@ -286,7 +291,8 @@ def evaluate_profitability(
     deterministic_costs = frictions.deterministic_costs_usdt
     net_frictions = frictions.net_frictions_usdt
     expected_net = expected_gross_pnl_usdt - net_frictions
-    approved = expected_net > minimum_net_profit_usdt
+    required_gross = net_frictions + minimum_net_profit_usdt
+    approved = expected_gross_pnl_usdt > required_gross
     if approved:
         reason = "expected net profit clears fees, slippage, delay, signed funding and the minimum hurdle"
     elif expected_gross_pnl_usdt <= net_frictions:

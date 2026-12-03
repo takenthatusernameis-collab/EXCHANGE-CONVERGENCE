@@ -55,6 +55,9 @@ audit:
 signals:
   signed_spread: "100 * ln(bitget_mid / mexc_mid)"
   compare: [absolute_log_spread, rolling_zscore, historical_percentile]
+  z_score_role: forecast_stratification_only_not_an_entry_threshold
+  z_score_entry_threshold: null
+  minimum_absolute_spread_entry_threshold: null
   lookbacks: ["24h", "72h", "7d", "14d"]
   convergence_horizons: ["1h", "4h", "12h", "24h", "3d", "7d"]
   use_future_data: false
@@ -80,8 +83,11 @@ profitability_gate:
   require_fresh_paired_books_before_paper_fill: true
   require_explicit_clock_calibration_offsets: true
   minimum_expected_net_profit_usdt: 0.01 # Must match portfolio_execution.MINIMUM_NET_PROFIT_USDT.
-  include: [entry_fees, exit_fees, entry_slippage, exit_slippage, funding, transfer_fees, capital_opportunity_cost, execution_delay, capital_lockup, cancel_replace, legging_risk_reserve, emergency_exit_reserve, model_uncertainty_reserve, other_costs]
-  strict_net_profit_comparison: true # expected net must be greater than, not equal to, the hurdle
+  require_expected_gross_pnl_above_cumulative_net_frictions_plus_hurdle: true
+  include: [entry_fees, exit_fees, entry_slippage, exit_slippage, execution_delay_when_estimated]
+  signed_cash_flows: [funding_for_next_settlement_when_current_rate_timing_is_verified]
+  exclude_unpriced_or_non_deterministic_items: [unpriced_future_funding, transfer_principal, capital_opportunity_reserve, capital_lockup_reserve, cancel_replace_reserve, legging_risk_reserve, emergency_exit_reserve, model_uncertainty_reserve]
+  strict_net_profit_comparison: true # expected gross must strictly exceed cumulative net frictions plus this positive net hurdle
 
 execution:
   default_fee_model: taker_conservative
