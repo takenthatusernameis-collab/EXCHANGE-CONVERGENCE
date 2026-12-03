@@ -6,6 +6,7 @@
 - The net calculation includes both legs' executable close marks, entry and exit fees, the persisted one-time modeled entry-delay estimate, additional allocated costs, and realized signed funding. Entry/exit slippage is embedded in executed fill VWAPs and is not subtracted a second time.
 - The entry-delay estimate is persisted with the open paper position, included in the stop calculation and deducted once at final paper close. It is allocated between venue P&Ls pro rata to executed entry notionals so the venue ledger still reconciles to the pair result.
 - A separate **50% of individual leg margin** emergency guard remains for venue-specific collateral risk. The exchanges do not share margin; this is a paper fail-safe and not a prediction of either venue's liquidation price or maintenance-margin calculation.
+- Venue-level net P&L must reconcile exactly after a bounded Decimal rounding adjustment. Only a residual no larger than **1e-18 USDT** is allocated to the cheap-leg presentation value; larger discrepancies fail closed. The adjustment is exposed in cycle diagnostics.
 - Exit diagnostics now publish pair gross/net P&L, cumulative net costs, combined margin, primary stop threshold and each venue's net P&L/emergency threshold. The paper simulation remains paper-only.
 
 ## Prior per-leg margin protection (superseded by cumulative pair stop) — 2026-12-03

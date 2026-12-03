@@ -293,6 +293,7 @@ def run_cycle(
                     ("realized_funding_cash_flow_usdt", "funding_cash_flow_usdt"),
                     ("rich_leg_net_pnl_usdt", "rich_leg_net_mark_to_market_pnl_usdt"),
                     ("cheap_leg_net_pnl_usdt", "cheap_leg_net_mark_to_market_pnl_usdt"),
+                    ("venue_pnl_rounding_adjustment_usdt", "venue_pnl_rounding_adjustment_usdt"),
                     ("rich_leg_emergency_loss_trigger_usdt", "rich_leg_emergency_loss_guard_usdt"),
                     ("cheap_leg_emergency_loss_trigger_usdt", "cheap_leg_emergency_loss_guard_usdt"),
                     ("per_leg_emergency_loss_limit_pct", "per_leg_emergency_margin_loss_limit_pct"),
