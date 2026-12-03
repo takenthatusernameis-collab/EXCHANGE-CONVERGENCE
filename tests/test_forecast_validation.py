@@ -298,8 +298,12 @@ def test_refresh_current_candidate_features_preserves_holdout_and_updates_live_s
             },
         },
     }
+    hash_body = {
+        key: value for key, value in report.items()
+        if key not in {"report_sha256", "validated_at_ms"}
+    }
     canonical = json.dumps(
-        report, sort_keys=True, separators=(",", ":"), allow_nan=False
+        hash_body, sort_keys=True, separators=(",", ":"), allow_nan=False
     ).encode("utf-8")
     report["report_sha256"] = hashlib.sha256(canonical).hexdigest()
     forecast.write_text(json.dumps(report), encoding="utf-8")
