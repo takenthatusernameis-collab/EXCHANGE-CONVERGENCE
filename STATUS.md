@@ -1,5 +1,12 @@
 # Project status
 
+## Per-leg margin protection now scales with executed size — 2026-12-03
+
+- Each leg's emergency loss guard is **20% of that leg's actual entry margin**, calculated as its executed entry notional divided by configured leverage.
+- Rich and cheap legs receive separately calculated USDT thresholds, so the limits follow actual leg sizing and remain correct when paper capital or the executed notional changes. The previous 10 USDT figure was only the result at the 100 USDT capital baseline and current sizing.
+- At the present 2× leverage and 100 USDT notional per leg, the threshold remains 10 USDT per leg. At 400 USDT notional per leg it becomes 40 USDT; at 20 USDT notional it becomes 2 USDT.
+- This is a paper-exit risk rule only. It does not change initial capital, leverage, entry authorization, or exchange connectivity.
+
 ## Signed funding and measured execution delay restored — 2026-12-03
 
 - Entry profitability now includes entry/exit taker fees, entry/exit book-walk slippage, a measured execution-delay estimate and a signed funding cash-flow estimate.

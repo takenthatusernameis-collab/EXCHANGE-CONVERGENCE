@@ -9,6 +9,7 @@ from exchange_convergence.execution import BookFill
 from exchange_convergence.models import OrderSide
 from exchange_convergence.paper import PaperPosition
 from exchange_convergence.portfolio_execution import (
+    _margin_loss_guard_for_notional,
     _read_clock_calibrations,
     build_candidate_authorization,
     build_exit_plan,
@@ -322,18 +323,37 @@ def test_exit_plan_reconciles_funding_and_detects_convergence_target(tmp_path):
 
 
 
-def test_exit_plan_triggers_per_venue_margin_guard_even_when_other_leg_offsets_loss(tmp_path):
+@pytest.mark.parametrize(
+    ("notional", "expected_margin", "expected_guard"),
+    [
+        ("20", "10", "-2"),
+        ("100", "50", "-10"),
+        ("400", "200", "-40"),
+    ],
+)
+def test_per_leg_margin_loss_guard_scales_with_actual_entry_margin(
+    notional, expected_margin, expected_guard
+):
+    margin_used, guard = _margin_loss_guard_for_notional(D(notional))
+    assert margin_used == D(expected_margin)
+    assert guard == D(expected_guard)
+
+
+@pytest.mark.parametrize("notional", [D("100"), D("400")])
+def test_exit_plan_triggers_per_venue_margin_guard_even_when_other_leg_offsets_loss(
+    tmp_path, notional
+):
     now = 1_700_000_000_000
     depth = _write_common_inputs(tmp_path, now)
     snapshot_path = depth / "depth_snapshots.jsonl"
     snapshots = [json.loads(line) for line in snapshot_path.read_text().splitlines()]
     for snapshot in snapshots:
         if snapshot["exchange"] == "bitget":
-            snapshot["bids"] = [["113.18", "2", "2"]]
-            snapshot["asks"] = [["113.2", "2", "2"]]
+            snapshot["bids"] = [["113.18", "10", "10"]]
+            snapshot["asks"] = [["113.2", "10", "10"]]
         else:
-            snapshot["bids"] = [["112", "2", "2"]]
-            snapshot["asks"] = [["112.02", "2", "2"]]
+            snapshot["bids"] = [["112", "10", "10"]]
+            snapshot["asks"] = [["112.02", "10", "10"]]
     snapshot_path.write_text(
         "".join(json.dumps(row) + "\n" for row in snapshots), encoding="utf-8"
     )
@@ -363,8 +383,12 @@ def test_exit_plan_triggers_per_venue_margin_guard_even_when_other_leg_offsets_l
         })
     funding_path = tmp_path / "funding.jsonl"
     _write_funding(funding_path, rows)
-    rich_entry = BookFill(OrderSide.SELL, D("100") / D("102"), D("100"), D("102"), D("102"))
-    cheap_entry = BookFill(OrderSide.BUY, D("1.0"), D("100"), D("100"), D("100"))
+    rich_entry = BookFill(
+        OrderSide.SELL, notional / D("102"), notional, D("102"), D("102")
+    )
+    cheap_entry = BookFill(
+        OrderSide.BUY, notional / D("100"), notional, D("100"), D("100")
+    )
     position = PaperPosition(
         position_id="paper-margin-guard", symbol="BTC", rich_venue="bitget",
         entry_timestamp_ms=entry_time, authorization=None,
@@ -375,13 +399,17 @@ def test_exit_plan_triggers_per_venue_margin_guard_even_when_other_leg_offsets_l
         position=position, depth_dir=depth,
         funding_observations_path=funding_path, now_ms=now,
     )
-    assert plan.rich_leg_mark_to_market_pnl_usdt < D("-10")
-    assert plan.cheap_leg_mark_to_market_pnl_usdt > D("10")
-    assert plan.mark_to_market_pnl_usdt > D("-1")
-    assert plan.per_venue_margin_loss_guard_usdt == D("-10.00")
+    expected_guard = -(notional / D("2") * D("0.20"))
+    assert plan.rich_leg_mark_to_market_pnl_usdt <= expected_guard
+    assert plan.cheap_leg_mark_to_market_pnl_usdt > 0
+    assert plan.mark_to_market_pnl_usdt > -1
+    assert plan.rich_leg_margin_used_usdt == notional / D("2")
+    assert plan.cheap_leg_margin_used_usdt == notional / D("2")
+    assert plan.per_leg_margin_loss_limit_pct == D("20")
+    assert plan.rich_leg_margin_loss_guard_usdt == expected_guard
+    assert plan.cheap_leg_margin_loss_guard_usdt == expected_guard
     assert plan.should_exit
     assert "rich_venue_margin_loss_guard" in plan.reason
-
 
 
 def test_latest_book_cache_invalidates_when_depth_file_changes(tmp_path):

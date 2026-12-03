@@ -21,6 +21,7 @@ from .capital import (
     PAPER_CAPITAL_USDT,
     PAPER_LEVERAGE,
     PAPER_MARGIN_PER_VENUE_USDT,
+    PER_LEG_MARGIN_LOSS_LIMIT_PCT,
     TARGET_NOTIONAL_USDT,
 )
 from .execution import BookFill, simulate_sequential_pair_entry
@@ -976,9 +977,34 @@ class ExitPlan:
     net_mark_to_market_pnl_usdt: Decimal
     rich_leg_mark_to_market_pnl_usdt: Decimal
     cheap_leg_mark_to_market_pnl_usdt: Decimal
-    per_venue_margin_loss_guard_usdt: Decimal
+    rich_leg_margin_used_usdt: Decimal
+    cheap_leg_margin_used_usdt: Decimal
+    per_leg_margin_loss_limit_pct: Decimal
+    rich_leg_margin_loss_guard_usdt: Decimal
+    cheap_leg_margin_loss_guard_usdt: Decimal
     switching_cost_usdt: Decimal
     remaining_horizon_hours: Decimal
+
+
+def _margin_loss_guard_for_notional(
+    entry_notional_usdt: Decimal,
+) -> tuple[Decimal, Decimal]:
+    """Return actual entry margin and its negative percentage loss threshold."""
+    if not entry_notional_usdt.is_finite() or entry_notional_usdt <= 0:
+        raise ValueError("entry notional must be finite and positive")
+    if not PAPER_LEVERAGE.is_finite() or PAPER_LEVERAGE <= 0:
+        raise ValueError("paper leverage must be finite and positive")
+    if (
+        not PER_LEG_MARGIN_LOSS_LIMIT_PCT.is_finite()
+        or PER_LEG_MARGIN_LOSS_LIMIT_PCT <= 0
+        or PER_LEG_MARGIN_LOSS_LIMIT_PCT > 100
+    ):
+        raise ValueError("per-leg margin loss limit must be between 0 and 100 percent")
+    margin_used = entry_notional_usdt / PAPER_LEVERAGE
+    loss_guard = -(
+        margin_used * PER_LEG_MARGIN_LOSS_LIMIT_PCT / D("100")
+    )
+    return margin_used, loss_guard
 
 
 def _realized_funding_since_entry(
@@ -1141,12 +1167,17 @@ def build_exit_plan(
     cheap_leg_mark_to_market = (
         cheap_fill.notional_usdt - position.cheap_entry_fill.notional_usdt
     )
-    margin_loss_guard = -(PAPER_MARGIN_PER_VENUE_USDT * D("0.20"))
-    # The legs are margined independently at their respective venues. A gain
-    # on one leg must never conceal a dangerous loss on the other leg.
-    if rich_leg_mark_to_market <= margin_loss_guard:
+    rich_margin_used, rich_margin_loss_guard = _margin_loss_guard_for_notional(
+        position.rich_entry_fill.notional_usdt
+    )
+    cheap_margin_used, cheap_margin_loss_guard = _margin_loss_guard_for_notional(
+        position.cheap_entry_fill.notional_usdt
+    )
+    # Each loss limit is a percentage of that leg's actual entry margin.
+    # A gain on one venue cannot conceal a loss beyond the other leg's limit.
+    if rich_leg_mark_to_market <= rich_margin_loss_guard:
         reasons.append("rich_venue_margin_loss_guard")
-    if cheap_leg_mark_to_market <= margin_loss_guard:
+    if cheap_leg_mark_to_market <= cheap_margin_loss_guard:
         reasons.append("cheap_venue_margin_loss_guard")
 
     funding_rows = _read_jsonl(funding_observations_path)
@@ -1208,7 +1239,11 @@ def build_exit_plan(
         net_mark_to_market_pnl_usdt=net_mark_to_market,
         rich_leg_mark_to_market_pnl_usdt=rich_leg_mark_to_market,
         cheap_leg_mark_to_market_pnl_usdt=cheap_leg_mark_to_market,
-        per_venue_margin_loss_guard_usdt=margin_loss_guard,
+        rich_leg_margin_used_usdt=rich_margin_used,
+        cheap_leg_margin_used_usdt=cheap_margin_used,
+        per_leg_margin_loss_limit_pct=PER_LEG_MARGIN_LOSS_LIMIT_PCT,
+        rich_leg_margin_loss_guard_usdt=rich_margin_loss_guard,
+        cheap_leg_margin_loss_guard_usdt=cheap_margin_loss_guard,
         switching_cost_usdt=rich_exit.fill.notional_usdt * rich_fee
         + cheap_exit.fill.notional_usdt * cheap_fee,
         remaining_horizon_hours=remaining_horizon_hours,
