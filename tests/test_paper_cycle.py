@@ -634,16 +634,6 @@ def _real_cycle_authorization(now_ms):
     authorization = authorize_pair_entry(
         pair_entry=pair, bitget_book=bitget, mexc_book=mexc,
         entry_fills=entry, exit_fills=exit_fills,
-        funding_cash_flow_usdt=Decimal("0"),
-        transfer_fees_usdt=Decimal("0"),
-        capital_opportunity_cost_usdt=Decimal("0"),
-        execution_delay_cost_usdt=Decimal("0"),
-        capital_lockup_cost_usdt=Decimal("0"),
-        cancel_replace_costs_usdt=Decimal("0"),
-        legging_risk_reserve_usdt=Decimal("0"),
-        emergency_exit_reserve_usdt=Decimal("0"),
-        model_uncertainty_reserve_usdt=Decimal("0"),
-        other_costs_usdt=Decimal("0"),
         now_ms=now_ms, bitget_clock_offset_ms=0, mexc_clock_offset_ms=0,
         forecast=forecast, minimum_net_profit_usdt=Decimal("0.01"),
     )
