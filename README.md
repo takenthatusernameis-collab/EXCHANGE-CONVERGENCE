@@ -1,6 +1,6 @@
 # Exchange Convergence
 
-A unified, public-data-only Bitget–MEXC cross-venue convergence **paper simulation**. The system compares the same USDT-margined perpetual contract on both venues, sells the relatively rich venue and buys the relatively cheap venue, and only simulates a paired position when the independent forecast, executable-book, deterministic fee/slippage, portfolio and accounting checks pass.
+A unified, public-data-only Bitget–MEXC cross-venue convergence **paper simulation**. The system compares the same USDT-margined perpetual contract on both venues, sells the relatively rich venue and buys the relatively cheap venue, and only simulates a paired position when the independent forecast, executable-book, fee/slippage, signed funding, measured execution-delay, portfolio and accounting checks pass.
 
 **No real orders, private API endpoints, testnet orders, deposits or withdrawals are used.**
 
@@ -34,7 +34,7 @@ flowchart TD
     C --> F[Fresh executable-book cost model]
     E --> G[Candidate net-value and risk gates]
     F --> G
-    H[Funding history and current rates] --> K
+    H[Funding history and current rates] --> G
     G --> I[ENTER / HOLD / EXIT / SWITCH / NO_TRADE]
     I --> J[Paired paper fills and failure recovery]
     J --> K[Persistent ledger, equity and drawdown]
@@ -57,16 +57,20 @@ A candidate forecast is not authorized merely because its spread is large or its
 ### Execution and accounting
 
 
-### Deterministic profitability cost budget
+### Measured profitability cost budget
 
-The entry profitability gate deducts only four candidate-specific amounts:
+The entry profitability gate accounts for:
 
-- Entry taker fees and exit taker fees, calculated from each venue's published contract fee metadata and the modeled fill notionals.
-- Entry slippage and immediate round-trip exit slippage, calculated by walking the captured order books and comparing each fill VWAP with that venue's midpoint. This is deterministic for the captured snapshot, not a guarantee of the future exit book.
+- Entry and exit taker fees, calculated from each venue's published contract fee metadata and modeled fill notionals.
+- Entry and immediate round-trip exit slippage, calculated by walking captured order-book depth and comparing each fill VWAP with that venue's midpoint. This is exact for the captured snapshot, not a guarantee of a future exit book.
+- Execution-delay cost, estimated from the 95th percentile of observed absolute spread changes and both venues' absolute price returns over adjacent 30–90 second observations. At least 30 valid synchronized observations are required. This is a market-movement estimate, not an exchange fee.
+- Signed funding cash flow for the next scheduled settlement when the captured exchange rate and timestamp metadata establish that the current published rate applies. Positive funding receipts reduce net costs; negative funding payments increase them. The rich leg is short and the cheap leg is long, so the sign depends on both venue rates and direction. Later settlements without a currently applicable published rate are shown as unpriced rather than extrapolated as losses or income.
 
-Future funding estimates, capital-lockup APR, execution-delay and legging-risk percentiles, emergency-unwind scenario losses, funding uncertainty and model-uncertainty reserves do **not** reduce forecast expected P&L. They are uncertain assumptions or stress scenarios, not deterministic expenses. Actual funding settlements remain included in realized paper P&L. Sequential-entry and emergency-unwind simulations remain operational pass/fail safeguards, but their hypothetical losses are not charged as expected costs.
+The profitability equation is **fees + slippage + execution-delay estimate − signed funding cash flow**. Actual settled funding is reconciled into realized paper P&L at exit.
 
-The execution model walks current venue-specific depth, applies the effective taker-fee schedule, calculates entry/exit slippage from modeled fill VWAPs versus venue midpoints, and checks venue-specific margin exposure. Sequential-entry and emergency-unwind replays remain hard execution-safety checks; their scenario losses are not added as expected expenses. Settled funding is reconciled into realized paper P&L when a position exits. The model simulates partial fills, failure handling, exits and switching. Paper-ledger writes are idempotent and persisted across workflow runs. Every completed cycle also appends a timestamped mark-to-market point to `paper-state/equity_curve.jsonl` and regenerates `equity_curve.csv` plus `equity_curve.svg`. The curve includes realized and unrealized P&L, peak equity, drawdown and mark-quality status; unavailable marks remain explicit gaps rather than being forward-filled. Legacy flat history is reconstructed only where the historical ledgers prove that no positions were opened or closed.
+Capital-lockup APR, P99 legging-risk, stress-scenario emergency-unwind and model-uncertainty reserves remain excluded from expected expenses. Sequential-entry and emergency-unwind simulations remain operational pass/fail safeguards, but hypothetical losses are not charged as expected costs.
+
+The execution model walks current venue-specific depth, applies the effective taker-fee schedule, calculates entry/exit slippage from modeled fill VWAPs versus venue midpoints, estimates a measured execution-delay charge from synchronized observations, and includes signed funding for the next currently priced settlement. It checks venue-specific margin exposure. Sequential-entry and emergency-unwind replays remain hard execution-safety checks; their scenario losses are not added as expected expenses. Settled funding is reconciled into realized paper P&L when a position exits. The model simulates partial fills, failure handling, exits and switching. Paper-ledger writes are idempotent and persisted across workflow runs. Every completed cycle also appends a timestamped mark-to-market point to `paper-state/equity_curve.jsonl` and regenerates `equity_curve.csv` plus `equity_curve.svg`. The curve includes realized and unrealized P&L, peak equity, drawdown and mark-quality status; unavailable marks remain explicit gaps rather than being forward-filled. Legacy flat history is reconstructed only where the historical ledgers prove that no positions were opened or closed.
 
 
 The latest generated curve is also published to the repository's default `main` branch after the durable paper-state commit, so it is visible directly from the repository overview rather than requiring users to switch branches. The `paper-state` branch remains the canonical append-only ledger; the root-level SVG and CSV are presentation mirrors.
