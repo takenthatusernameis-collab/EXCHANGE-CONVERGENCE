@@ -514,12 +514,18 @@ jobs:
             exit 1
           fi
           if ! gh release view "$tag" >/dev/null 2>&1; then
-            gh release create "$tag" \
+            if ! gh release create "$tag" \
               --target "$GITHUB_SHA" \
               --title "Exchange Convergence live paper evidence — $(date -u +%F)" \
-              --notes "Daily evidence archive containing full paired market observations, final candidate-scoped REST book refreshes, protocol events, compact research evidence, shadow candidates, paper-cycle event ledger, portfolio state and SHA-256 manifest. Raw WebSocket frames are excluded."
+              --notes "Daily evidence archive containing full paired market observations, final candidate-scoped REST book refreshes, protocol events, compact research evidence, shadow candidates, paper-cycle event ledger, portfolio state and SHA-256 manifest. Raw WebSocket frames are excluded."; then
+              echo "::warning::GitHub denied daily Release creation. The run artifact (30-day retention) and durable paper/research branches remain the authoritative fallback; paper evaluation and equity publication are already complete."
+              exit 0
+            fi
           fi
-          gh release upload "$tag" "$bundle"
+          if ! gh release upload "$tag" "$bundle"; then
+            echo "::warning::Daily Release asset upload was denied or unavailable. The run artifact (30-day retention) and durable paper/research branches remain available."
+            exit 0
+          fi
           echo "Published $bundle ($size_bytes bytes) to release $tag"
 
       - name: Upload full diagnostic capture (explicit opt-in only)
