@@ -218,3 +218,65 @@ def test_candidate_refresh_includes_open_position_and_appends_fresh_funding(tmp_
     assert result["funding_refresh_count"] == 2
     assert result["funding_refresh_complete"] is True
     assert {row["venue"] for row in funding_rows} == {"bitget", "mexc"}
+
+
+def test_candidate_refresh_limits_work_to_highest_ranked_forecasts(tmp_path: Path):
+    now = 1_700_000_000_100
+    depth_dir = tmp_path / "depth"
+    output_dir = tmp_path / "refresh"
+    depth_dir.mkdir()
+    universe = [
+        ("BTC", "BTCUSDT", "BTC_USDT"),
+        ("ETH", "ETHUSDT", "ETH_USDT"),
+        ("SOL", "SOLUSDT", "SOL_USDT"),
+    ]
+    with (depth_dir / "common_universe.csv").open("w", newline="", encoding="utf-8") as handle:
+        writer = csv.DictWriter(handle, fieldnames=["base_asset", "bitget_symbol", "mexc_symbol"])
+        writer.writeheader()
+        writer.writerows([
+            {"base_asset": asset, "bitget_symbol": bitget, "mexc_symbol": mexc}
+            for asset, bitget, mexc in universe
+        ])
+    (depth_dir / "depth_snapshots.jsonl").write_text("", encoding="utf-8")
+    (depth_dir / "summary.json").write_text("{}", encoding="utf-8")
+    forecast = tmp_path / "forecast.json"
+    forecast.write_text(json.dumps({
+        "candidate_forecasts": {
+            "BTC": {"expected_gross_pnl_per_10_usdt_leg": -0.1},
+            "ETH": {"expected_gross_pnl_per_10_usdt_leg": 0.1},
+            "SOL": {"expected_gross_pnl_per_10_usdt_leg": 0.2},
+        },
+    }), encoding="utf-8")
+    bitget_books = {
+        bitget: _book(Exchange.BITGET, bitget, now - 50, now - 20, "101", "101.02")
+        for _, bitget, _ in universe
+    }
+    mexc_books = {
+        mexc: _book(Exchange.MEXC, mexc, now - 60, now - 10, "100", "100.02")
+        for _, _, mexc in universe
+    }
+    clocks = {
+        "bitget": SimpleNamespace(offset_ms=0, round_trip_ms=10, uncertainty_ms=5, to_local_time_ms=lambda x: x),
+        "mexc": SimpleNamespace(offset_ms=0, round_trip_ms=12, uncertainty_ms=6, to_local_time_ms=lambda x: x),
+    }
+
+    result = refresh_candidate_books(
+        forecast_report=forecast,
+        depth_dir=depth_dir,
+        output_dir=output_dir,
+        bitget_adapter=_MultiAdapter(bitget_books),
+        mexc_adapter=_MultiAdapter(mexc_books),
+        clock_calibrations=clocks,
+        now_ms=now,
+        max_execution_candidates=1,
+    )
+
+    snapshots = [
+        json.loads(line)
+        for line in (depth_dir / "depth_snapshots.jsonl").read_text().splitlines()
+    ]
+    assert result["candidate_count"] == 3
+    assert result["requested_asset_count"] == 1
+    assert result["selected_candidate_assets"] == ["SOL"]
+    assert result["deferred_candidate_count"] == 2
+    assert {row["symbol"] for row in snapshots} == {"SOLUSDT", "SOL_USDT"}

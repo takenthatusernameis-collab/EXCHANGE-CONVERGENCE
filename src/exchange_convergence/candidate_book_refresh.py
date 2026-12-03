@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 import csv
 import json
+import math
 import time
 from concurrent.futures import ThreadPoolExecutor
 from decimal import Decimal
@@ -17,6 +18,25 @@ from .stream_capture import measure_clock_calibration
 
 MAX_BOOK_AGE_MS = 15_000
 MAX_SOURCE_SKEW_MS = 10_000
+MAX_EXECUTION_CANDIDATES = 8
+
+
+def _finite_rank_value(candidate: dict[str, Any], key: str, default: float) -> float:
+    try:
+        value = float(candidate.get(key, default))
+    except (TypeError, ValueError):
+        return default
+    return value if math.isfinite(value) else default
+
+
+def _candidate_priority(
+    asset: str, candidate: dict[str, Any]
+) -> tuple[float, float, float, str]:
+    """Prioritize the bounded execution queue; never act as an entry cutoff."""
+    gross = _finite_rank_value(candidate, "expected_gross_pnl_per_10_usdt_leg", -1.0e30)
+    probability = _finite_rank_value(candidate, "conservative_convergence_probability", -1.0)
+    spread = abs(_finite_rank_value(candidate, "latest_signed_spread_100_ln", 0.0))
+    return gross, probability, spread, asset
 
 
 def _write_snapshot(handle, book: OrderBook) -> None:
@@ -48,11 +68,14 @@ def refresh_candidate_books(
     funding_observations_path: Path | None = None,
     open_positions_path: Path | None = None,
     now_ms: int | None = None,
+    max_execution_candidates: int = MAX_EXECUTION_CANDIDATES,
 ) -> dict[str, Any]:
     report = json.loads(forecast_report.read_text(encoding="utf-8"))
     candidates = report.get("candidate_forecasts", {})
     if not isinstance(candidates, dict):
         raise ValueError("candidate forecast map is malformed")
+    if max_execution_candidates < 1:
+        raise ValueError("max_execution_candidates must be at least one")
 
     common_by_asset: dict[str, dict[str, str]] = {}
     with (depth_dir / "common_universe.csv").open(encoding="utf-8", newline="") as handle:
@@ -177,7 +200,25 @@ def refresh_candidate_books(
                 "reason": f"{type(exc).__name__}: {exc}",
             }
 
-    assets = sorted(set(str(key).upper() for key in candidates) | set(open_position_assets))
+    candidate_by_asset = {
+        str(key).upper(): value if isinstance(value, dict) else {}
+        for key, value in candidates.items()
+    }
+    ranked_candidate_assets = sorted(
+        candidate_by_asset,
+        key=lambda asset: _candidate_priority(asset, candidate_by_asset[asset]),
+    )
+    selected_candidate_assets = ranked_candidate_assets[-max_execution_candidates:]
+    selected_set = set(selected_candidate_assets)
+    deferred_candidate_assets = [
+        asset for asset in ranked_candidate_assets if asset not in selected_set
+    ]
+    open_position_set = set(open_position_assets)
+    # Refresh open positions first, then the strongest new-entry candidates.
+    # This keeps the final shortlist's books as recent as possible.
+    assets = open_position_assets + [
+        asset for asset in selected_candidate_assets if asset not in open_position_set
+    ]
     with ThreadPoolExecutor(max_workers=min(4, max(1, len(assets)))) as candidate_pool:
         results = list(candidate_pool.map(refresh_one, assets))
 
@@ -249,6 +290,14 @@ def refresh_candidate_books(
     }
     summary["candidate_scoped_rest_refresh"] = {
         "candidate_count": len(candidates),
+        "max_execution_candidates": max_execution_candidates,
+        "selected_candidate_assets": selected_candidate_assets,
+        "deferred_candidate_count": len(deferred_candidate_assets),
+        "deferred_candidate_assets": deferred_candidate_assets,
+        "selection_policy": (
+            "descending expected gross PnL, conservative convergence probability, "
+            "then absolute latest spread; prioritization only, not an entry gate"
+        ),
         "open_position_assets": open_position_assets,
         "requested_asset_count": len(assets),
         "refreshed_count": refreshed,
@@ -266,6 +315,10 @@ def refresh_candidate_books(
 
     result = {
         "candidate_count": len(candidates),
+        "max_execution_candidates": max_execution_candidates,
+        "selected_candidate_assets": selected_candidate_assets,
+        "deferred_candidate_count": len(deferred_candidate_assets),
+        "deferred_candidate_assets": deferred_candidate_assets,
         "open_position_assets": open_position_assets,
         "requested_asset_count": len(assets),
         "refreshed_count": refreshed,
@@ -291,6 +344,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--output-dir", type=Path, required=True)
     parser.add_argument("--funding-observations", type=Path)
     parser.add_argument("--open-positions", type=Path)
+    parser.add_argument("--max-execution-candidates", type=int, default=MAX_EXECUTION_CANDIDATES)
     args = parser.parse_args(argv)
     print(json.dumps(refresh_candidate_books(
         forecast_report=args.forecast_report,
@@ -298,6 +352,7 @@ def main(argv: list[str] | None = None) -> int:
         output_dir=args.output_dir,
         funding_observations_path=args.funding_observations,
         open_positions_path=args.open_positions,
+        max_execution_candidates=args.max_execution_candidates,
     ), indent=2, sort_keys=True))
     return 0
 

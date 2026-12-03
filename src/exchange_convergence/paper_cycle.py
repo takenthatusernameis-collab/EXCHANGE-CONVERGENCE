@@ -33,6 +33,82 @@ def _read_json(path: Path) -> dict[str, Any]:
     return value if isinstance(value, dict) else {}
 
 
+def _execution_candidate_scope(
+    depth_dir: Path | None,
+    forecast_data: dict[str, Any],
+    *,
+    require_refresh_summary: bool,
+) -> tuple[set[str], dict[str, Any]]:
+    """Allow entries only for forecasts updated from this cycle's fresh refresh."""
+    forecasts = forecast_data.get("candidate_forecasts")
+    all_candidates = {
+        str(asset).upper() for asset in forecasts
+    } if isinstance(forecasts, dict) else set()
+    root = _read_json(depth_dir / "summary.json") if depth_dir else {}
+    refresh = root.get("candidate_scoped_rest_refresh")
+    feature_refresh = forecast_data.get("candidate_feature_refresh")
+    if (
+        not isinstance(refresh, dict)
+        or not isinstance(refresh.get("selected_candidate_assets"), list)
+        or not isinstance(feature_refresh, dict)
+        or not isinstance(feature_refresh.get("updated_candidate_assets"), list)
+    ):
+        if require_refresh_summary:
+            return set(), {
+                "mode": "fail_closed_missing_fresh_feature_refresh",
+                "candidate_forecast_count": len(all_candidates),
+                "eligible_candidate_count": 0,
+                "deferred_candidate_count": len(all_candidates),
+                "required": True,
+                "required_summary_missing": True,
+                "block_reason": (
+                    "fresh candidate-book or feature-refresh metadata missing; "
+                    "new paper entries suppressed"
+                ),
+            }
+        return all_candidates, {
+            "mode": "legacy_unscoped_compatibility",
+            "candidate_forecast_count": len(all_candidates),
+            "eligible_candidate_count": len(all_candidates),
+            "deferred_candidate_count": 0,
+            "required": False,
+            "required_summary_missing": False,
+        }
+
+    selected = {
+        str(asset).upper() for asset in refresh["selected_candidate_assets"]
+    }
+    diagnostics = refresh.get("diagnostics")
+    refreshed = {
+        str(row.get("base_asset", "")).upper()
+        for row in diagnostics
+        if isinstance(row, dict)
+        and row.get("status") == "refreshed"
+        and row.get("quality_pass") is True
+        and row.get("funding_refresh_status") == "complete"
+    } if isinstance(diagnostics, list) else set()
+    updated = {
+        str(asset).upper() for asset in feature_refresh["updated_candidate_assets"]
+    }
+    eligible = all_candidates & selected & refreshed & updated
+    deferred = all_candidates - eligible
+    return eligible, {
+        "mode": "validated_forecast_with_fresh_rest_feature_shortlist",
+        "candidate_forecast_count": len(all_candidates),
+        "execution_shortlist_limit": refresh.get("max_execution_candidates"),
+        "selected_candidate_assets": sorted(selected),
+        "fresh_paired_book_and_funding_assets": sorted(refreshed),
+        "updated_candidate_assets": sorted(updated),
+        "eligible_candidate_assets": sorted(eligible),
+        "eligible_candidate_count": len(eligible),
+        "refresh_failed_candidate_count": len(selected - refreshed),
+        "feature_refresh_failed_candidate_count": len(selected - updated),
+        "deferred_candidate_count": len(deferred),
+        "required": require_refresh_summary,
+        "required_summary_missing": False,
+    }
+
+
 def run_cycle(
     *,
     observation_summary: Path,
@@ -46,6 +122,7 @@ def run_cycle(
     depth_dir: Path | None = None,
     funding_observations: Path | None = None,
     incremental_depth_canary_summary: Path | None = None,
+    require_candidate_refresh_summary: bool = False,
     now: datetime | None = None,
 ) -> dict[str, Any]:
     """Persist an idempotent cycle record and a conservative portfolio snapshot."""
@@ -197,6 +274,17 @@ def run_cycle(
     )
 
     forecast_data = _read_json(forecast_report) if forecast_report else {}
+    candidate_forecasts = forecast_data.get("candidate_forecasts", {})
+    if not isinstance(candidate_forecasts, dict):
+        candidate_forecasts = {}
+    execution_candidate_assets, execution_scope = _execution_candidate_scope(
+        depth_dir,
+        forecast_data,
+        require_refresh_summary=require_candidate_refresh_summary,
+    )
+    decision = {**decision, "execution_shortlist": execution_scope}
+    if execution_scope.get("required_summary_missing"):
+        blockers = [*blockers, str(execution_scope["block_reason"])]
     # The shadow observer runs before the final model/cost/portfolio stages.
     # Remove its provisional blockers once those later stages have supplied
     # the corresponding evidence; retain concrete per-candidate failures.
@@ -228,7 +316,9 @@ def run_cycle(
         and funding_observations is not None
         and forecast_data.get("holdout_validated") is True
     ):
-        for asset, candidate_forecast in forecast_data.get("candidate_forecasts", {}).items():
+        for asset, candidate_forecast in candidate_forecasts.items():
+            if str(asset).upper() not in execution_candidate_assets:
+                continue
             try:
                 authorization, diagnostic = build_candidate_authorization(
                     asset=str(asset),
@@ -627,6 +717,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--depth-dir", type=Path)
     parser.add_argument("--funding-observations", type=Path)
     parser.add_argument("--incremental-depth-canary-summary", type=Path)
+    parser.add_argument("--require-candidate-refresh-summary", action="store_true")
     args = parser.parse_args(argv)
     print(json.dumps(run_cycle(
         observation_summary=args.observation_summary,
@@ -640,6 +731,7 @@ def main(argv: list[str] | None = None) -> int:
         depth_dir=args.depth_dir,
         funding_observations=args.funding_observations,
         incremental_depth_canary_summary=args.incremental_depth_canary_summary,
+        require_candidate_refresh_summary=args.require_candidate_refresh_summary,
     ), indent=2))
     return 0
 

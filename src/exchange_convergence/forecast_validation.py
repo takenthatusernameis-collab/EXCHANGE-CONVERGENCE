@@ -569,13 +569,171 @@ def build_report(
     return body
 
 
+def refresh_current_candidate_features(
+    *,
+    forecast_report: Path,
+    live_source: Path,
+    historical_source: Path,
+    candidate_refresh_summary: Path,
+    now_ms: int | None = None,
+) -> dict[str, Any]:
+    """Refresh shortlisted live features without retraining the validated holdout."""
+    now_ms = now_ms or int(datetime.now(timezone.utc).timestamp() * 1000)
+    report = json.loads(forecast_report.read_text(encoding="utf-8"))
+    if report.get("status") != "validated_walk_forward_forecast" or report.get("holdout_validated") is not True:
+        raise ValueError("candidate feature refresh requires a validated walk-forward report")
+    report_hash = str(report.get("report_sha256", ""))
+    hash_body = {
+        key: value for key, value in report.items()
+        if key not in {"report_sha256", "validated_at_ms"}
+    }
+    canonical = json.dumps(
+        hash_body, sort_keys=True, separators=(",", ":"), allow_nan=False
+    ).encode("utf-8")
+    if len(report_hash) != 64 or hashlib.sha256(canonical).hexdigest() != report_hash:
+        raise ValueError("validated forecast integrity hash mismatch before live-feature refresh")
+    validated_at = int(report.get("validated_at_ms", 0) or 0)
+    holdout_end = int(report.get("holdout_end_ms", 0) or 0)
+    if validated_at < holdout_end or validated_at > now_ms + 1_000:
+        raise ValueError("validated forecast timestamp is inconsistent with its holdout")
+    if now_ms - validated_at > 60 * 60 * 1000:
+        raise ValueError("validated forecast is older than the one-hour refresh limit")
+
+    refresh = json.loads(candidate_refresh_summary.read_text(encoding="utf-8"))
+    selected = {
+        str(asset).upper()
+        for asset in refresh.get("selected_candidate_assets", [])
+        if str(asset).strip()
+    }
+    diagnostics = refresh.get("diagnostics")
+    refreshed = {
+        str(row.get("base_asset", "")).upper()
+        for row in diagnostics
+        if isinstance(row, dict)
+        and row.get("status") == "refreshed"
+        and row.get("quality_pass") is True
+        and row.get("funding_refresh_status") == "complete"
+    } if isinstance(diagnostics, list) else set()
+    eligible_refreshes = selected & refreshed
+
+    live_rows, live_rejections = screen_research_observations(_load_rows(live_source))
+    historical_raw = _load_rows(historical_source)
+    historical_rows = [
+        row for row in historical_raw
+        if row.get("source_type") == "historical_daily_candle_close"
+        and row.get("quality_pass") is True
+    ]
+    latest_features = _latest_features_from_live(live_rows, historical_rows)
+    scenario_stats = report.get("training_scenario_stats_by_z_bucket")
+    if not isinstance(scenario_stats, dict):
+        raise ValueError("validated forecast is missing training scenario statistics")
+    forecasts = report.get("candidate_forecasts")
+    if not isinstance(forecasts, dict):
+        raise ValueError("validated forecast candidate map is malformed")
+
+    updated: list[str] = []
+    blockers: dict[str, str] = {}
+    for asset in sorted(eligible_refreshes):
+        previous = forecasts.get(asset)
+        feature = latest_features.get(asset)
+        if not isinstance(previous, dict):
+            blockers[asset] = "candidate_forecast_missing_from_validated_report"
+            continue
+        if feature is None:
+            blockers[asset] = "fresh_candidate_feature_missing_or_failed_research_screen"
+            continue
+        stamp = int(feature.get("latest_observed_at_ms", 0) or 0)
+        if stamp <= 0 or stamp > now_ms + 1_000 or now_ms - stamp > 120_000:
+            blockers[asset] = "fresh_candidate_feature_timestamp_outside_120s_tolerance"
+            continue
+        z = float(feature["absolute_z_score"])
+        bucket = _bucket(z)
+        stats = scenario_stats.get(bucket)
+        if not isinstance(stats, dict):
+            blockers[asset] = f"training_scenario_statistics_missing_for_{bucket}"
+            continue
+        p_success = stats.get("conservative_convergence_probability")
+        gain = stats.get("mean_convergence_delta")
+        adverse_delta = stats.get("mean_adverse_delta")
+        adverse_conditional = stats.get("adverse_probability_conditional_on_failure")
+        if None in (p_success, gain, adverse_delta, adverse_conditional):
+            blockers[asset] = f"incomplete_training_scenario_statistics_for_{bucket}"
+            continue
+        scenarios = _candidate_scenarios(
+            conservative_convergence_probability=float(p_success),
+            adverse_probability_conditional_on_failure=float(adverse_conditional),
+            convergence_delta=float(gain),
+            adverse_delta=float(adverse_delta),
+            other_delta=(
+                float(stats["mean_other_delta"])
+                if stats.get("mean_other_delta") is not None else None
+            ),
+        )
+        if scenarios is None:
+            blockers[asset] = f"incomplete_probability_partition_for_{bucket}"
+            continue
+        forecasts[asset] = {
+            **previous,
+            **feature,
+            "z_bucket": bucket,
+            "holdout_validated": True,
+            "holdout_probability_calibrated": stats.get("convergence_probability"),
+            "conservative_convergence_probability": float(p_success),
+            "scenarios": scenarios,
+            "expected_gross_pnl_per_10_usdt_leg": sum(
+                float(item["probability"]) * float(item["gross_pnl_per_10_usdt_leg"])
+                for item in scenarios
+            ),
+        }
+        updated.append(asset)
+
+    report["candidate_feature_refresh"] = {
+        "refreshed_at_ms": now_ms,
+        "selected_candidate_assets": sorted(selected),
+        "fresh_paired_book_and_funding_assets": sorted(eligible_refreshes),
+        "updated_candidate_assets": updated,
+        "blocked_candidates": blockers,
+        "live_quality_rejections": live_rejections,
+        "holdout_retrained": False,
+        "holdout_validation_preserved": True,
+        "validated_at_ms_preserved": validated_at,
+    }
+    hash_body = {
+        key: value for key, value in report.items()
+        if key not in {"report_sha256", "validated_at_ms"}
+    }
+    canonical = json.dumps(
+        hash_body, sort_keys=True, separators=(",", ":"), allow_nan=False
+    ).encode("utf-8")
+    report["report_sha256"] = hashlib.sha256(canonical).hexdigest()
+    report["validated_at_ms"] = validated_at
+    forecast_report.write_text(
+        json.dumps(report, indent=2, sort_keys=True, allow_nan=False) + "\n",
+        encoding="utf-8",
+    )
+    return report["candidate_feature_refresh"]
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--input", type=Path, required=True)
     parser.add_argument("--historical-input", type=Path)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--horizon-hours", type=int, default=DEFAULT_HORIZON_HOURS)
+    parser.add_argument("--refresh-current-features", action="store_true")
+    parser.add_argument("--candidate-refresh-summary", type=Path)
     args = parser.parse_args(argv)
+    if args.refresh_current_features:
+        if args.historical_input is None or args.candidate_refresh_summary is None:
+            parser.error("--refresh-current-features requires --historical-input and --candidate-refresh-summary")
+        result = refresh_current_candidate_features(
+            forecast_report=args.output,
+            live_source=args.input,
+            historical_source=args.historical_input,
+            candidate_refresh_summary=args.candidate_refresh_summary,
+        )
+        print(json.dumps(result, indent=2))
+        return 0
     report = build_report(
         args.input, args.output, horizon_hours=args.horizon_hours,
         historical_source=args.historical_input,

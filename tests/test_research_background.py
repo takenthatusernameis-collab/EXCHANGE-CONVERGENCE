@@ -138,3 +138,26 @@ def test_execution_risk_tape_retains_enough_one_minute_history_for_calibration(t
     assert {row["observed_at_ms"] for row in risk_rows} == {
         retained["observed_at_ms"], incoming["observed_at_ms"],
     }
+
+
+def test_append_can_skip_candidate_bursts_in_execution_risk_tape(tmp_path: Path) -> None:
+    source = tmp_path / "candidate-refresh.jsonl"
+    incoming = _observation("BTC", 2_000, 1.1)
+    _write_rows(source, [incoming])
+    state = tmp_path / "state"
+    state.mkdir()
+    risk_path = state / "recent_execution_risk_observations.jsonl"
+    retained = _observation("ETH", 1_000, 0.8)
+    _write_rows(risk_path, [retained])
+
+    append_observations(
+        source, state, now_ms=2_000, include_execution_risk=False
+    )
+
+    risk_rows = [json.loads(line) for line in risk_path.read_text().splitlines()]
+    live_rows = [
+        json.loads(line)
+        for line in (state / "research_observations.jsonl").read_text().splitlines()
+    ]
+    assert risk_rows == [retained]
+    assert [row["base_asset"] for row in live_rows] == ["BTC"]

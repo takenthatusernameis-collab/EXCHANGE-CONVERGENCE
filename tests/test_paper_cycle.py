@@ -742,3 +742,70 @@ def test_unified_cycle_enters_exits_and_reconstructs_real_paper_ledger(tmp_path,
         for line in (state / "paper_positions.jsonl").read_text(encoding="utf-8").splitlines()
     ]
     assert [event["event"] for event in events] == ["paper_entry", "paper_exit"]
+
+
+def test_cycle_authorizes_only_freshly_refreshed_and_updated_shortlist(tmp_path, monkeypatch):
+    from exchange_convergence import paper_cycle as module
+
+    summary = tmp_path / "summary.json"
+    summary.write_text(json.dumps({"input_present": True, "counts": {}}), encoding="utf-8")
+    forecast = tmp_path / "forecast.json"
+    forecast.write_text(json.dumps({
+        "holdout_validated": True,
+        "candidate_forecasts": {
+            "BTC": {"holdout_validated": True},
+            "ETH": {"holdout_validated": True},
+        },
+        "candidate_feature_refresh": {
+            "updated_candidate_assets": ["BTC"],
+        },
+    }), encoding="utf-8")
+    depth_dir = tmp_path / "depth"
+    depth_dir.mkdir()
+    (depth_dir / "summary.json").write_text(json.dumps({
+        "candidate_scoped_rest_refresh": {
+            "max_execution_candidates": 8,
+            "selected_candidate_assets": ["BTC", "ETH"],
+            "diagnostics": [
+                {
+                    "base_asset": "BTC",
+                    "status": "refreshed",
+                    "quality_pass": True,
+                    "funding_refresh_status": "complete",
+                },
+                {
+                    "base_asset": "ETH",
+                    "status": "refreshed",
+                    "quality_pass": True,
+                    "funding_refresh_status": "complete",
+                },
+            ],
+        },
+    }), encoding="utf-8")
+    calls = []
+
+    def blocked_authorization(**kwargs):
+        calls.append(kwargs["asset"])
+        raise ValueError("fixture deliberately blocked")
+
+    monkeypatch.setattr(module, "build_candidate_authorization", blocked_authorization)
+    monkeypatch.setattr(
+        module, "evaluate_operational_reliability",
+        lambda **kwargs: {"ready": True, "blockers": []},
+    )
+    report = module.run_cycle(
+        observation_summary=summary,
+        state_dir=tmp_path / "state",
+        run_id="fresh-shortlist",
+        forecast_report=forecast,
+        depth_dir=depth_dir,
+        funding_observations=tmp_path / "funding.jsonl",
+        require_candidate_refresh_summary=True,
+        now=datetime(2026, 12, 1, tzinfo=timezone.utc),
+    )
+
+    assert calls == ["BTC"]
+    assert report["cycle"]["paper_positions_opened_this_cycle"] == 0
+    scope = report["cycle"]["portfolio_decision"]["execution_shortlist"]
+    assert scope["eligible_candidate_assets"] == ["BTC"]
+    assert scope["feature_refresh_failed_candidate_count"] == 1

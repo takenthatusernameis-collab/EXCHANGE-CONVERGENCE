@@ -300,7 +300,19 @@ jobs:
             git push origin research-state
           fi
 
-      - name: Refresh candidate books and revalidate the final signal
+      - name: Validate full-universe forecast before the final execution refresh
+        timeout-minutes: 3
+        id: pre-refresh-forecast
+        if: always() && steps.depth.outcome == 'success'
+        continue-on-error: true
+        run: |
+          python -m exchange_convergence.forecast_validation \
+            --input paper-state/research_observations.jsonl \
+            --historical-input research-state/daily_basis_observations.jsonl \
+            --output paper-state/walk_forward_forecast.json \
+            --horizon-hours 24
+
+      - name: Refresh ranked executable shortlist and update live forecast features
         timeout-minutes: 3
         id: candidate-refresh
         if: always() && steps.depth.outcome == 'success'
@@ -311,15 +323,18 @@ jobs:
             --depth-dir depth-capture-output \
             --output-dir candidate-book-refresh-output \
             --funding-observations funding-capture-output/funding_observations.jsonl \
-            --open-positions paper-state/paper_positions.jsonl
+            --open-positions paper-state/paper_positions.jsonl \
+            --max-execution-candidates 8
           python -m exchange_convergence.research_background \
             --append-file candidate-book-refresh-output/research_observations.jsonl \
-            --state-dir paper-state
+            --state-dir paper-state \
+            --skip-execution-risk-tape
           python -m exchange_convergence.forecast_validation \
             --input paper-state/research_observations.jsonl \
             --historical-input research-state/daily_basis_observations.jsonl \
             --output paper-state/walk_forward_forecast.json \
-            --horizon-hours 24
+            --refresh-current-features \
+            --candidate-refresh-summary candidate-book-refresh-output/summary.json
 
       - name: Run the unified evidence-driven portfolio decision engine
         if: always()
@@ -335,7 +350,8 @@ jobs:
             --forecast-report paper-state/walk_forward_forecast.json \
             --depth-dir depth-capture-output \
             --funding-observations funding-capture-output/funding_observations.jsonl \
-            --incremental-depth-canary-summary incremental-depth-canary-output/summary.json
+            --incremental-depth-canary-summary incremental-depth-canary-output/summary.json \
+            --require-candidate-refresh-summary
           mkdir -p paper-simulation-output
           cp -a paper-state/. paper-simulation-output/
           cp paper-state/walk_forward_forecast.json convergence-research-output/ 2>/dev/null || true

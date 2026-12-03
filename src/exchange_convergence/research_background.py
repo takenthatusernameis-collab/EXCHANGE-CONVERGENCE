@@ -54,6 +54,7 @@ def append_observations(
     *,
     now_ms: int | None = None,
     retention_days: int = LIVE_OBSERVATION_RETENTION_DAYS,
+    include_execution_risk: bool = True,
 ) -> int:
     """Keep the latest quality-passed sample per asset/hour for recent diagnostics.
 
@@ -71,30 +72,31 @@ def append_observations(
     existing = screen_research_observations(_rows(target))[0]
     incoming = screen_research_observations(_rows(source))[0]
 
-    # Keep a separate short high-frequency tape for one-minute legging-risk
-    # calibration. The hourly feature cache below must not erase these rows.
-    risk_target = state_dir / "recent_execution_risk_observations.jsonl"
-    risk_cutoff_ms = now_ms - EXECUTION_RISK_RETENTION_HOURS * HOUR_MS
-    risk_rows_by_key: dict[tuple[str, int], dict[str, Any]] = {}
-    for row in [*screen_research_observations(_rows(risk_target))[0], *incoming]:
-        try:
-            asset = str(row["base_asset"]).upper()
-            stamp = int(row["observed_at_ms"])
-        except (KeyError, TypeError, ValueError):
-            continue
-        if not asset or stamp < risk_cutoff_ms or stamp > now_ms:
-            continue
-        risk_rows_by_key[(asset, stamp)] = row
-    risk_rows = sorted(
-        risk_rows_by_key.values(),
-        key=lambda row: (int(row["observed_at_ms"]), str(row["base_asset"]).upper()),
-    )
-    risk_temporary = risk_target.with_suffix(".jsonl.tmp")
-    risk_temporary.write_text(
-        "".join(json.dumps(row, sort_keys=True, separators=(",", ":")) + "\n" for row in risk_rows),
-        encoding="utf-8",
-    )
-    risk_temporary.replace(risk_target)
+    if include_execution_risk:
+        # Keep a separate short high-frequency tape for one-minute legging-risk
+        # calibration. The hourly feature cache below must not erase these rows.
+        risk_target = state_dir / "recent_execution_risk_observations.jsonl"
+        risk_cutoff_ms = now_ms - EXECUTION_RISK_RETENTION_HOURS * HOUR_MS
+        risk_rows_by_key: dict[tuple[str, int], dict[str, Any]] = {}
+        for row in [*screen_research_observations(_rows(risk_target))[0], *incoming]:
+            try:
+                asset = str(row["base_asset"]).upper()
+                stamp = int(row["observed_at_ms"])
+            except (KeyError, TypeError, ValueError):
+                continue
+            if not asset or stamp < risk_cutoff_ms or stamp > now_ms:
+                continue
+            risk_rows_by_key[(asset, stamp)] = row
+        risk_rows = sorted(
+            risk_rows_by_key.values(),
+            key=lambda row: (int(row["observed_at_ms"]), str(row["base_asset"]).upper()),
+        )
+        risk_temporary = risk_target.with_suffix(".jsonl.tmp")
+        risk_temporary.write_text(
+            "".join(json.dumps(row, sort_keys=True, separators=(",", ":")) + "\n" for row in risk_rows),
+            encoding="utf-8",
+        )
+        risk_temporary.replace(risk_target)
     selected: dict[tuple[str, int], dict[str, Any]] = {}
     for row in existing:
         try:
@@ -238,9 +240,14 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--append-file", type=Path)
     parser.add_argument("--state-dir", type=Path, required=True)
     parser.add_argument("--evaluate", action="store_true")
+    parser.add_argument("--skip-execution-risk-tape", action="store_true")
     args = parser.parse_args(argv)
     if args.append_file:
-        added = append_observations(args.append_file, args.state_dir)
+        added = append_observations(
+            args.append_file,
+            args.state_dir,
+            include_execution_risk=not args.skip_execution_risk_tape,
+        )
         print(json.dumps({"observations_added": added}))
     if args.evaluate:
         report = build_report(

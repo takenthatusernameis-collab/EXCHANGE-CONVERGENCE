@@ -1,3 +1,11 @@
+## Freshness-aware final execution refresh — 2026-12-03
+
+- Paper simulation [#232](https://github.com/takenthatusernameis-collab/EXCHANGE-CONVERGENCE/actions/runs/47041187160) passed the full workflow but had 401 Bitget receipt-age failures and 101 stale candidate features. Its candidate refresh took approximately 133 seconds for 503 assets; the earliest observations aged beyond the strict 15-second execution-book and 120-second candidate-feature limits before authorization.
+- The production workflow now validates the full-universe walk-forward model before a bounded final execution refresh. It refreshes the eight highest-ranked candidates by expected gross P&L, conservative convergence probability and absolute latest spread, plus any open position. This is prioritization only; it is not a Z-score, spread, gross-profit or net-profit entry cutoff. Full exchange-universe capture and research remain unchanged.
+- After the short refresh, the live feature is recomputed from the refreshed paired spread against the same prior-only historical daily basis distribution. The validated training/holdout and its probability/scenario calibration are preserved; the model is not retrained on the fresh candidate quote. The forecast integrity hash is regenerated and checked.
+- Candidate refresh bursts are excluded from the one-minute execution-risk tape. Production entry authorization now requires both a successful paired-book/funding refresh and a matching refreshed forecast feature; missing or failed refresh metadata suppresses new entries.
+- The 15-second paired-book limit, 10-second source/receive skew limits, 120-second feature freshness, one-hour validated-report maximum age, independent holdout, fee/funding checks, sequential execution safeguards, positive expected-net-profit hurdle and paper-only boundary remain unchanged. No real exchange order capability is added.
+
 # Project status
 
 ## Profitability-only candidate threshold — 2026-12-03

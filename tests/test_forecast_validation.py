@@ -223,3 +223,128 @@ def test_holdout_calibration_uses_independent_block_means():
     assert error == 0
     assert details["below_1.5"]["observed_block_mean_probability"] == 0.75
     assert details["below_1.5"]["holdout_block_count"] == 2
+
+
+def test_refresh_current_candidate_features_preserves_holdout_and_updates_live_spread(tmp_path):
+    import hashlib
+    from exchange_convergence.forecast_validation import refresh_current_candidate_features
+
+    now = 1_800_000_000_000
+    day = 86_400_000
+    historical = tmp_path / "daily.jsonl"
+    live = tmp_path / "live.jsonl"
+    forecast = tmp_path / "forecast.json"
+    refresh_summary = tmp_path / "refresh-summary.json"
+    historical_rows = [
+        {
+            "source_type": "historical_daily_candle_close",
+            "base_asset": "BTC",
+            "observed_at_ms": now - (index + 1) * day,
+            "signed_spread_100_ln": str((index % 7 - 3) * 0.02),
+            "quality_pass": True,
+        }
+        for index in range(35)
+    ]
+    live_spread = 0.35
+    live_rows = [{
+        "base_asset": "BTC",
+        "observed_at_ms": now,
+        "signed_spread_100_ln": str(live_spread),
+        "bitget_mid": str(math.exp(live_spread / 100)),
+        "mexc_mid": "1",
+        "bitget_book_age_ms": 100,
+        "mexc_book_age_ms": 200,
+        "source_timestamp_skew_ms": 50,
+        "quality_pass": True,
+    }]
+    historical.write_text(
+        "".join(json.dumps(row) + "\n" for row in historical_rows), encoding="utf-8"
+    )
+    live.write_text(
+        "".join(json.dumps(row) + "\n" for row in live_rows), encoding="utf-8"
+    )
+    refresh_summary.write_text(json.dumps({
+        "selected_candidate_assets": ["BTC"],
+        "diagnostics": [{
+            "base_asset": "BTC",
+            "status": "refreshed",
+            "quality_pass": True,
+            "funding_refresh_status": "complete",
+        }],
+    }), encoding="utf-8")
+    report = {
+        "status": "validated_walk_forward_forecast",
+        "holdout_validated": True,
+        "validated_at_ms": now - 10_000,
+        "holdout_end_ms": now - 20_000,
+        "training_scenario_stats_by_z_bucket": {
+            bucket: {
+                "conservative_convergence_probability": 0.6,
+                "adverse_probability_conditional_on_failure": 0.5,
+                "mean_convergence_delta": 0.3,
+                "mean_adverse_delta": -0.1,
+                "mean_other_delta": 0.02,
+                "convergence_probability": 0.65,
+            }
+            for bucket in ("below_1.5", "1.5_to_2", "2_to_3", "3_plus")
+        },
+        "candidate_forecasts": {
+            "BTC": {
+                "latest_observed_at_ms": now - 5_000,
+                "latest_signed_spread_100_ln": -0.1,
+                "rich_venue": "mexc",
+                "holdout_validated": True,
+                "expected_gross_pnl_per_10_usdt_leg": 0.01,
+            },
+        },
+    }
+    canonical = json.dumps(
+        report, sort_keys=True, separators=(",", ":"), allow_nan=False
+    ).encode("utf-8")
+    report["report_sha256"] = hashlib.sha256(canonical).hexdigest()
+    forecast.write_text(json.dumps(report), encoding="utf-8")
+
+    result = refresh_current_candidate_features(
+        forecast_report=forecast,
+        live_source=live,
+        historical_source=historical,
+        candidate_refresh_summary=refresh_summary,
+        now_ms=now,
+    )
+    updated_report = json.loads(forecast.read_text())
+    candidate = updated_report["candidate_forecasts"]["BTC"]
+    assert result["updated_candidate_assets"] == ["BTC"]
+    assert result["holdout_retrained"] is False
+    assert candidate["latest_observed_at_ms"] == now
+    assert candidate["latest_signed_spread_100_ln"] == live_spread
+    assert candidate["rich_venue"] == "bitget"
+    assert candidate["z_bucket"] == "3_plus"
+    assert updated_report["validated_at_ms"] == now - 10_000
+    hash_body = {
+        key: value for key, value in updated_report.items()
+        if key not in {"report_sha256", "validated_at_ms"}
+    }
+    canonical = json.dumps(
+        hash_body, sort_keys=True, separators=(",", ":"), allow_nan=False
+    ).encode("utf-8")
+    assert hashlib.sha256(canonical).hexdigest() == updated_report["report_sha256"]
+
+
+def test_refresh_current_candidate_features_rejects_unvalidated_report(tmp_path):
+    from exchange_convergence.forecast_validation import refresh_current_candidate_features
+    import pytest
+
+    report = tmp_path / "forecast.json"
+    report.write_text(json.dumps({
+        "status": "collecting_matured_independent_holdout_evidence",
+        "holdout_validated": False,
+        "candidate_forecasts": {},
+    }))
+    with pytest.raises(ValueError, match="requires a validated walk-forward report"):
+        refresh_current_candidate_features(
+            forecast_report=report,
+            live_source=tmp_path / "live.jsonl",
+            historical_source=tmp_path / "daily.jsonl",
+            candidate_refresh_summary=tmp_path / "refresh.json",
+            now_ms=1_800_000_000_000,
+        )
