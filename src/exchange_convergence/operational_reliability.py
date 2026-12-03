@@ -86,8 +86,19 @@ def evaluate_operational_reliability(
             "mexc_depth_commit_recovery_events": int(
                 mexc.get("depth_commit_recovery_events", 0) or 0
             ),
-            "bitget_updates": int(bitget.get("updates", 0) or 0),
-            "mexc_updates": int(mexc.get("updates", 0) or 0),
+            # The canary summary exposes updates_applied; retain the older
+            # updates key as a compatibility fallback for previously generated summaries.
+            "bitget_updates": int(bitget.get("updates_applied", bitget.get("updates", 0)) or 0),
+            "mexc_updates": int(mexc.get("updates_applied", mexc.get("updates", 0)) or 0),
+            # Keep protocol failures in durable history so reliability dips are diagnosable.
+            "protocol_errors": {
+                str(venue): str(error)
+                for venue, error in (
+                    summary.get("errors", {}).items()
+                    if isinstance(summary.get("errors"), dict)
+                    else ()
+                )
+            },
             "reason": reason or None,
         }
         history_path.parent.mkdir(parents=True, exist_ok=True)

@@ -43,8 +43,8 @@ def test_operational_reliability_requires_multiday_capture_canary_and_persisted_
         "completed_at_utc_ms": now_ms,
         "protocol_canary_pass": True,
         "synthetic_gap_recovery_self_test": {"passed": True},
-        "mexc": {"depth_commit_recovery_events": 1, "updates": 30},
-        "bitget": {"updates": 30},
+        "mexc": {"depth_commit_recovery_events": 1, "updates_applied": 30},
+        "bitget": {"updates_applied": 30},
     }), encoding="utf-8")
 
     report = evaluate_operational_reliability(
@@ -62,6 +62,14 @@ def test_operational_reliability_requires_multiday_capture_canary_and_persisted_
     assert report["state_persistence_confirmed"] is True
     assert report["canary_runs"] == 13
     assert report["observed_mexc_gap_recovery_events"] == 1
+    stored_rows = [
+        json.loads(line)
+        for line in (state / "incremental_depth_canary_history.jsonl").read_text().splitlines()
+    ]
+    current_record = next(row for row in stored_rows if row["cycle_id"] == "current:1")
+    assert current_record["bitget_updates"] == 30
+    assert current_record["mexc_updates"] == 30
+    assert current_record["protocol_errors"] == {}
 
 
 def test_operational_reliability_is_idempotent_and_fails_closed_without_state_persistence(tmp_path):
@@ -97,6 +105,47 @@ def test_operational_reliability_is_idempotent_and_fails_closed_without_state_pe
     assert second["ready"] is False
     assert "paper-state persistence" in " ".join(second["blockers"])
 
+
+
+def test_canary_history_records_applied_updates_and_protocol_errors(tmp_path):
+    now = datetime(2026, 12, 1, 12, tzinfo=timezone.utc)
+    state = tmp_path / "state"
+    state.mkdir()
+    summary = tmp_path / "canary.json"
+    summary.write_text(json.dumps({
+        "completed_at_utc_ms": int(now.timestamp() * 1000),
+        "protocol_canary_pass": False,
+        "synthetic_gap_recovery_self_test": {"passed": True},
+        "bitget": {"updates_applied": 1186},
+        "mexc": {
+            "updates_applied": 11623,
+            "depth_commit_recovery_events": 1,
+        },
+        "errors": {
+            "mexc": "BookProtocolError: mexc_depth_commits_do_not_bridge_gap",
+        },
+    }), encoding="utf-8")
+
+    report = evaluate_operational_reliability(
+        state_dir=state,
+        previous_portfolio={},
+        canary_summary_path=summary,
+        run_id="failed-canary",
+        run_attempt="1",
+        now=now,
+    )
+
+    record = json.loads(
+        (state / "incremental_depth_canary_history.jsonl").read_text().splitlines()[0]
+    )
+    assert record["bitget_updates"] == 1186
+    assert record["mexc_updates"] == 11623
+    assert record["mexc_depth_commit_recovery_events"] == 1
+    assert record["protocol_errors"] == {
+        "mexc": "BookProtocolError: mexc_depth_commits_do_not_bridge_gap",
+    }
+    assert report["canary_runs"] == 1
+    assert report["canary_successes"] == 0
 
 
 def test_legacy_canary_without_synthetic_self_test_is_not_counted_as_failure(tmp_path):
