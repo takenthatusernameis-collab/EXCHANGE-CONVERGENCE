@@ -1,6 +1,6 @@
 # Exchange Convergence
 
-A unified, public-data-only Bitget–MEXC cross-venue convergence **paper simulation**. The system compares the same USDT-margined perpetual contract on both venues, sells the relatively rich venue and buys the relatively cheap venue, and can simulate exploratory paired entries when execution, funding, contract, risk and accounting controls pass. Validated prediction and positive expected-profit authorization are not required for exploratory paper entries.
+A unified, public-data-only Bitget–MEXC cross-venue convergence **paper simulation**. The system compares the same USDT-margined perpetual contract on both venues, sells the relatively rich venue and buys the relatively cheap venue, and only simulates a paired position when the forecast, execution, funding, risk and accounting gates all pass.
 
 **No real orders, private API endpoints, testnet orders, deposits or withdrawals are used.**
 
@@ -10,7 +10,7 @@ There is one recurring foreground operating cycle: the **🚦 LIVE PAPER SIMULAT
 
 Source-code pushes run CI but do not start a long capture cycle. Auxiliary research and diagnostic workflows are manual-only and do not create a second recurring strategy runner. The foreground cycle owns observation, research, decision, execution simulation, risk management and accounting.
 
-A `NO_TRADE` result remains valid when execution controls fail. Exploratory paper entries do not require a validated return forecast or a positive expected-net-profit decision; their purpose is to measure realized paired execution outcomes. Missing fee, funding, depth, clock or risk evidence must not be substituted with zero.
+A `NO_TRADE` result is a valid operating outcome. The system must not weaken a gate, substitute an unmeasured cost with zero, or create a position merely to demonstrate activity.
 
 ## Strategy contract
 
@@ -29,10 +29,10 @@ A `NO_TRADE` result remains valid when execution controls fail. Exploratory pape
 flowchart TD
     A[Common USDT perpetual universe] --> B[Public REST and WebSocket capture]
     B --> C[Paired depth and data-quality screening]
-    C --> D[Screened live spread candidate ranking]
-    D --> E[Observed rich/cheap direction]
-    C --> F[Fresh executable-book and paired-fill checks]
-    E --> G[Execution, funding, sizing and risk controls]
+    C --> D[Matched 180-day daily-basis history]
+    D --> E[Chronological walk-forward forecast]
+    C --> F[Fresh executable-book cost model]
+    E --> G[Candidate net-value and risk gates]
     F --> G
     H[Funding history and current rates] --> G
     G --> I[ENTER / HOLD / EXIT / SWITCH / NO_TRADE]
@@ -52,7 +52,7 @@ The validation is chronological and block-based. It requires, at minimum:
 - per-stratum event, asset and block coverage;
 - calibration error within the configured maximum and Brier performance better than the baseline.
 
-A candidate forecast is not authorized merely because its spread is large or its historical descriptive frequency looks attractive. A failed, incomplete or stale validation remains a research diagnostic and no longer gates exploratory paper entries.
+A candidate forecast is not authorized merely because its spread is large or its historical descriptive frequency looks attractive. A failed, incomplete or stale validation remains non-authorizing.
 
 ### Execution and accounting
 
@@ -92,7 +92,7 @@ See [MEXC API compatibility and fee policy](docs/MEXC_API_COMPATIBILITY.md).
 - Historical daily closes are a basis proxy, not historical bid/ask or order-book replay. Historical forecast validation does not claim to reconstruct historical executable fills.
 - Execution costs and fills are evaluated against current captured depth. Missing depth, fee, funding, freshness, venue-balance or risk inputs block authorization rather than being imputed as zero.
 - Venue capital is pre-funded in the paper model. No real transfer or rebalancing is performed.
-- The system is exploratory research software. Paper entries intentionally do not require validated predictions or a profitability hurdle; realized outcomes may be negative. A paper result does not authorize live trading.
+- The system is research software. A validated paper result is not proof of future profitability and does not authorize live trading.
 
 ## GitHub Actions
 
