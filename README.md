@@ -22,7 +22,8 @@ A `NO_TRADE` result is a valid operating outcome. The system must not weaken a g
 - Leverage assumption: 2× per leg. This is a simulation parameter, not a request to change any exchange account.
 - Switching: a new candidate must clear the remaining value of the current position plus observable exit/entry fees and book-walk execution impact, and the configured hurdle.
 - Exits: tested convergence, economic remaining-value, holding-horizon and risk rules. A failed or partial leg is handled through the paired-execution and emergency-unwind state machine.
-- Per-leg loss protection: exit if either leg's mark-to-market loss reaches **20% of that leg's actual entry margin** (executed notional divided by configured leverage). Each leg has its own dollar threshold, so the protection scales with the position size instead of relying on a fixed 10 USDT amount.
+- Primary stop-loss: exit when cumulative **net pair P&L** reaches a loss of **20% of combined deployed margin** (each executed leg notional divided by configured leverage). Net pair P&L includes both legs' executable mark-to-market, entry and exit fees, the one-time modeled entry-delay cost, additional costs and realized funding receipts/payments. Slippage is already reflected in executed fill prices and is not deducted twice.
+- Separate venue emergency protection: exit if either leg's own net P&L reaches a loss of **50% of that leg's entry margin**. This remains because the exchanges do not share collateral; it is an independent catastrophic safeguard, not the primary strategy stop or an exchange-calculated liquidation price.
 
 ## Unified cycle
 

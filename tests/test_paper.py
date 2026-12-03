@@ -48,7 +48,7 @@ def _funded_ledger(path):
     )
 
 
-def make_authorization(target_notional=D("500")):
+def make_authorization(target_notional=D("500"), execution_delay=D("0")):
     bitget, mexc = book(Exchange.BITGET), book(Exchange.MEXC)
     pair = build_marketable_pair_entry(
         rich_venue="bitget",
@@ -88,7 +88,7 @@ def make_authorization(target_notional=D("500")):
         mexc_book=mexc,
         entry_fills=entry,
         exit_fills=exit_fills,
-        execution_delay_cost_usdt=D("0"),
+        execution_delay_cost_usdt=execution_delay,
         funding_cash_flow_usdt=D("0"),
         now_ms=100_000,
         bitget_clock_offset_ms=0,
@@ -108,6 +108,7 @@ def test_ledger_books_only_authorized_pair_entry_and_persists_audit(tmp_path):
         authorization=make_authorization(),
     )
     assert position.position_id == "paper-001"
+    assert position.entry_execution_delay_cost_usdt == D("0")
     assert len(ledger.open_positions) == 1
     assert ledger.reserved_margin_by_venue_usdt == {"bitget": D("250"), "mexc": D("250")}
     assert ledger.available_margin_by_venue_usdt == {"bitget": D("49.5"), "mexc": D("49.5")}
@@ -239,7 +240,7 @@ def test_ledger_requires_explicit_funding_and_additional_cost_inputs():
 
 def test_ledger_closes_full_position_and_persists_realized_pnl(tmp_path):
     path = tmp_path / "paper-ledger.jsonl"
-    auth = make_authorization()
+    auth = make_authorization(execution_delay=D("1.25"))
     ledger = _funded_ledger(path)
     ledger.book_entry(
         position_id="paper-001",
@@ -254,11 +255,13 @@ def test_ledger_closes_full_position_and_persists_realized_pnl(tmp_path):
     assert len(ledger.closed_positions) == 1
     assert closed.position_id == "paper-001"
     assert closed.realized_gross_pnl_usdt < D("0")
+    assert closed.execution_delay_cost_usdt == D("1.25")
     assert closed.realized_net_pnl_usdt == (
         closed.realized_gross_pnl_usdt
         - closed.entry_fees_usdt
         - closed.exit_fees_usdt
         - closed.additional_costs_usdt
+        - closed.execution_delay_cost_usdt
         + closed.funding_cash_flow_usdt
     )
 
@@ -266,6 +269,7 @@ def test_ledger_closes_full_position_and_persists_realized_pnl(tmp_path):
     assert len(restored.open_positions) == 0
     assert len(restored.closed_positions) == 1
     assert restored.closed_positions[0].realized_net_pnl_usdt == closed.realized_net_pnl_usdt
+    assert restored.closed_positions[0].execution_delay_cost_usdt == D("1.25")
 
 
 def test_ledger_rejects_exit_with_mismatched_base_quantity(tmp_path):

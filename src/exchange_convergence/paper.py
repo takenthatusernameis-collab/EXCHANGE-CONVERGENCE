@@ -30,6 +30,7 @@ class PaperPosition:
     entry_fees_usdt: Decimal = Decimal("0")
     rich_entry_fee_usdt: Decimal = Decimal("0")
     cheap_entry_fee_usdt: Decimal = Decimal("0")
+    entry_execution_delay_cost_usdt: Decimal = Decimal("0")
 
 
 @dataclass(frozen=True, slots=True)
@@ -45,6 +46,7 @@ class PaperClosedPosition:
     funding_cash_flow_usdt: Decimal
     additional_costs_usdt: Decimal
     realized_net_pnl_usdt: Decimal
+    execution_delay_cost_usdt: Decimal = Decimal("0")
     bitget_realized_net_pnl_usdt: Decimal = Decimal("0")
     mexc_realized_net_pnl_usdt: Decimal = Decimal("0")
     venue_allocation_complete: bool = True
@@ -199,6 +201,7 @@ class PaperLedger:
                 authorization.entry_fills[1].fill.notional_usdt
                 * authorization.entry_fills[1].fee_rate
             ),
+            entry_execution_delay_cost_usdt=authorization.frictions.execution_delay_cost_usdt,
         )
         self._positions[position_id] = position
         self._entry_ids.add(position_id)
@@ -445,10 +448,14 @@ class PaperLedger:
             + cheap_exit.fill.notional_usdt * cheap_exit.fee_rate
         )
         gross = PaperLedger._gross_pnl(position, rich_exit.fill, cheap_exit.fill)
+        entry_delay_cost = position.entry_execution_delay_cost_usdt
+        if not entry_delay_cost.is_finite() or entry_delay_cost < ZERO:
+            raise ValueError("entry execution-delay cost must be finite and non-negative")
         net = (
             gross
             - position.entry_fees_usdt
             - exit_fees
+            - entry_delay_cost
             - additional_costs_usdt
             + funding_cash_flow_usdt
         )
@@ -468,6 +475,7 @@ class PaperLedger:
                     "fee_rate": str(cheap_exit.fee_rate),
                 },
             },
+            "entry_execution_delay_cost_usdt": str(entry_delay_cost),
             "funding_cash_flow_usdt": str(funding_cash_flow_usdt),
             "additional_costs_usdt": str(additional_costs_usdt),
             "funding_cash_flow_by_venue_usdt": {k: str(v) for k, v in funding_by_venue.items()},
@@ -476,6 +484,7 @@ class PaperLedger:
                 "gross_pnl_usdt": str(gross),
                 "entry_fees_usdt": str(position.entry_fees_usdt),
                 "exit_fees_usdt": str(exit_fees),
+                "execution_delay_cost_usdt": str(entry_delay_cost),
                 "net_pnl_usdt": str(net),
             },
         }
@@ -500,6 +509,11 @@ class PaperLedger:
             )
             funding = Decimal(str(event["funding_cash_flow_usdt"]))
             additional = Decimal(str(event["additional_costs_usdt"]))
+            has_entry_delay_record = "entry_execution_delay_cost_usdt" in event
+            entry_delay_cost = (
+                Decimal(str(event["entry_execution_delay_cost_usdt"]))
+                if has_entry_delay_record else ZERO
+            )
             if "funding_cash_flow_by_venue_usdt" not in event or "additional_costs_by_venue_usdt" not in event:
                 raise ValueError("legacy exit event has no auditable per-venue cost allocation")
             funding_by_venue = {
@@ -518,6 +532,10 @@ class PaperLedger:
             raise ValueError("paper exit funding cash flow must be finite")
         if not additional.is_finite() or additional < ZERO:
             raise ValueError("paper exit additional costs must be finite and non-negative")
+        if not entry_delay_cost.is_finite() or entry_delay_cost < ZERO:
+            raise ValueError("paper exit execution-delay cost must be finite and non-negative")
+        if has_entry_delay_record and entry_delay_cost != position.entry_execution_delay_cost_usdt:
+            raise ValueError("paper exit entry execution-delay cost does not match the entry event")
         if any(not value.is_finite() for value in funding_by_venue.values()) or sum(funding_by_venue.values(), ZERO) != funding:
             raise ValueError("paper exit venue funding allocations do not reconcile")
         if any(not value.is_finite() or value < ZERO for value in costs_by_venue.values()) or sum(costs_by_venue.values(), ZERO) != additional:
@@ -531,9 +549,22 @@ class PaperLedger:
             rich_exit.fill.notional_usdt * rich_exit.fee_rate
             + cheap_exit.fill.notional_usdt * cheap_exit.fee_rate
         )
-        net = gross - position.entry_fees_usdt - exit_fees - additional + funding
+        net = (
+            gross - position.entry_fees_usdt - exit_fees
+            - additional - entry_delay_cost + funding
+        )
         rich_venue = position.rich_venue
         cheap_venue = "mexc" if rich_venue == "bitget" else "bitget"
+        total_entry_notional = (
+            position.rich_entry_fill.notional_usdt
+            + position.cheap_entry_fill.notional_usdt
+        )
+        rich_delay_cost = (
+            entry_delay_cost
+            * position.rich_entry_fill.notional_usdt
+            / total_entry_notional
+        )
+        cheap_delay_cost = entry_delay_cost - rich_delay_cost
         rich_gross = (
             position.rich_entry_fill.quantity_base
             * (position.rich_entry_fill.average_price - rich_exit.fill.average_price)
@@ -547,11 +578,13 @@ class PaperLedger:
         venue_net = {
             rich_venue: (
                 rich_gross - position.rich_entry_fee_usdt - rich_exit_fee
-                - costs_by_venue[rich_venue] + funding_by_venue[rich_venue]
+                - costs_by_venue[rich_venue] - rich_delay_cost
+                + funding_by_venue[rich_venue]
             ),
             cheap_venue: (
                 cheap_gross - position.cheap_entry_fee_usdt - cheap_exit_fee
-                - costs_by_venue[cheap_venue] + funding_by_venue[cheap_venue]
+                - costs_by_venue[cheap_venue] - cheap_delay_cost
+                + funding_by_venue[cheap_venue]
             ),
         }
         if sum(venue_net.values(), ZERO) != net:
@@ -565,6 +598,8 @@ class PaperLedger:
                     "exit_fees_usdt": exit_fees,
                     "net_pnl_usdt": net,
                 }
+                if "execution_delay_cost_usdt" in recorded:
+                    expected["execution_delay_cost_usdt"] = entry_delay_cost
                 for name, actual in expected.items():
                     if Decimal(str(recorded[name])) != actual:
                         raise ValueError(f"paper exit {name} does not reconcile")
@@ -579,6 +614,7 @@ class PaperLedger:
             realized_gross_pnl_usdt=gross,
             entry_fees_usdt=position.entry_fees_usdt,
             exit_fees_usdt=exit_fees,
+            execution_delay_cost_usdt=entry_delay_cost,
             funding_cash_flow_usdt=funding,
             additional_costs_usdt=additional,
             realized_net_pnl_usdt=net,
@@ -773,6 +809,9 @@ class PaperLedger:
                         rich_fill = self._fill_from_record(fills["rich_leg"])
                         cheap_fill = self._fill_from_record(fills["cheap_leg"])
                         entry_fees = Decimal(str(event["frictions_usdt"]["entry_fees"]))
+                        entry_execution_delay_cost = Decimal(
+                            str(event["frictions_usdt"].get("execution_delay", "0"))
+                        )
                         entry_fees_by_venue = {
                             str(venue).lower(): Decimal(str(value))
                             for venue, value in event["entry_fees_by_venue_usdt"].items()
@@ -784,7 +823,13 @@ class PaperLedger:
                         raise ValueError(f"invalid paper entry at line {line_number}") from exc
                     if rich_venue not in {"bitget", "mexc"}:
                         raise ValueError(f"invalid rich venue at line {line_number}")
-                    if timestamp <= 0 or not entry_fees.is_finite() or entry_fees < ZERO:
+                    if (
+                        timestamp <= 0
+                        or not entry_fees.is_finite()
+                        or entry_fees < ZERO
+                        or not entry_execution_delay_cost.is_finite()
+                        or entry_execution_delay_cost < ZERO
+                    ):
                         raise ValueError(f"invalid entry timestamp or fees at line {line_number}")
                     cheap_venue = "mexc" if rich_venue == "bitget" else "bitget"
                     if set(entry_fees_by_venue) != {"bitget", "mexc"}:
@@ -806,6 +851,7 @@ class PaperLedger:
                         entry_fees_usdt=entry_fees,
                         rich_entry_fee_usdt=entry_fees_by_venue[rich_venue],
                         cheap_entry_fee_usdt=entry_fees_by_venue[cheap_venue],
+                        entry_execution_delay_cost_usdt=entry_execution_delay_cost,
                     )
                     self._positions[position_id] = position
                     self._entry_ids.add(position_id)

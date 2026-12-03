@@ -21,7 +21,8 @@ from .capital import (
     PAPER_CAPITAL_USDT,
     PAPER_LEVERAGE,
     PAPER_MARGIN_PER_VENUE_USDT,
-    PER_LEG_MARGIN_LOSS_LIMIT_PCT,
+    PAIR_MARGIN_LOSS_LIMIT_PCT,
+    PER_LEG_EMERGENCY_MARGIN_LOSS_LIMIT_PCT,
     TARGET_NOTIONAL_USDT,
 )
 from .execution import BookFill, simulate_sequential_pair_entry
@@ -975,19 +976,27 @@ class ExitPlan:
     entry_abs_spread_pct_points: Decimal
     mark_to_market_pnl_usdt: Decimal
     net_mark_to_market_pnl_usdt: Decimal
+    cumulative_net_costs_usdt: Decimal
+    entry_execution_delay_cost_usdt: Decimal
     rich_leg_mark_to_market_pnl_usdt: Decimal
     cheap_leg_mark_to_market_pnl_usdt: Decimal
+    rich_leg_net_mark_to_market_pnl_usdt: Decimal
+    cheap_leg_net_mark_to_market_pnl_usdt: Decimal
     rich_leg_margin_used_usdt: Decimal
     cheap_leg_margin_used_usdt: Decimal
-    per_leg_margin_loss_limit_pct: Decimal
-    rich_leg_margin_loss_guard_usdt: Decimal
-    cheap_leg_margin_loss_guard_usdt: Decimal
+    combined_margin_used_usdt: Decimal
+    pair_margin_loss_limit_pct: Decimal
+    pair_loss_guard_usdt: Decimal
+    per_leg_emergency_margin_loss_limit_pct: Decimal
+    rich_leg_emergency_loss_guard_usdt: Decimal
+    cheap_leg_emergency_loss_guard_usdt: Decimal
     switching_cost_usdt: Decimal
     remaining_horizon_hours: Decimal
 
 
 def _margin_loss_guard_for_notional(
     entry_notional_usdt: Decimal,
+    loss_limit_pct: Decimal,
 ) -> tuple[Decimal, Decimal]:
     """Return actual entry margin and its negative percentage loss threshold."""
     if not entry_notional_usdt.is_finite() or entry_notional_usdt <= 0:
@@ -995,16 +1004,33 @@ def _margin_loss_guard_for_notional(
     if not PAPER_LEVERAGE.is_finite() or PAPER_LEVERAGE <= 0:
         raise ValueError("paper leverage must be finite and positive")
     if (
-        not PER_LEG_MARGIN_LOSS_LIMIT_PCT.is_finite()
-        or PER_LEG_MARGIN_LOSS_LIMIT_PCT <= 0
-        or PER_LEG_MARGIN_LOSS_LIMIT_PCT > 100
+        not loss_limit_pct.is_finite()
+        or loss_limit_pct <= 0
+        or loss_limit_pct > 100
     ):
-        raise ValueError("per-leg margin loss limit must be between 0 and 100 percent")
+        raise ValueError("margin loss limit must be between 0 and 100 percent")
     margin_used = entry_notional_usdt / PAPER_LEVERAGE
-    loss_guard = -(
-        margin_used * PER_LEG_MARGIN_LOSS_LIMIT_PCT / D("100")
-    )
+    loss_guard = -(margin_used * loss_limit_pct / D("100"))
     return margin_used, loss_guard
+
+
+def _allocate_pair_cost_by_notional(
+    pair_cost_usdt: Decimal,
+    rich_notional_usdt: Decimal,
+    cheap_notional_usdt: Decimal,
+) -> tuple[Decimal, Decimal]:
+    """Allocate a pair-level cost pro rata to executed entry notionals."""
+    total_notional = rich_notional_usdt + cheap_notional_usdt
+    if (
+        not pair_cost_usdt.is_finite()
+        or pair_cost_usdt < 0
+        or rich_notional_usdt <= 0
+        or cheap_notional_usdt <= 0
+        or total_notional <= 0
+    ):
+        raise ValueError("pair cost allocation inputs must be valid")
+    rich_cost = pair_cost_usdt * rich_notional_usdt / total_notional
+    return rich_cost, pair_cost_usdt - rich_cost
 
 
 def _realized_funding_since_entry(
@@ -1167,18 +1193,14 @@ def build_exit_plan(
     cheap_leg_mark_to_market = (
         cheap_fill.notional_usdt - position.cheap_entry_fill.notional_usdt
     )
-    rich_margin_used, rich_margin_loss_guard = _margin_loss_guard_for_notional(
-        position.rich_entry_fill.notional_usdt
+    rich_margin_used, rich_emergency_loss_guard = _margin_loss_guard_for_notional(
+        position.rich_entry_fill.notional_usdt,
+        PER_LEG_EMERGENCY_MARGIN_LOSS_LIMIT_PCT,
     )
-    cheap_margin_used, cheap_margin_loss_guard = _margin_loss_guard_for_notional(
-        position.cheap_entry_fill.notional_usdt
+    cheap_margin_used, cheap_emergency_loss_guard = _margin_loss_guard_for_notional(
+        position.cheap_entry_fill.notional_usdt,
+        PER_LEG_EMERGENCY_MARGIN_LOSS_LIMIT_PCT,
     )
-    # Each loss limit is a percentage of that leg's actual entry margin.
-    # A gain on one venue cannot conceal a loss beyond the other leg's limit.
-    if rich_leg_mark_to_market <= rich_margin_loss_guard:
-        reasons.append("rich_venue_margin_loss_guard")
-    if cheap_leg_mark_to_market <= cheap_margin_loss_guard:
-        reasons.append("cheap_venue_margin_loss_guard")
 
     funding_rows = _read_jsonl(funding_observations_path)
     bitget_symbol_for_funding = bitget_symbol
@@ -1206,11 +1228,66 @@ def build_exit_plan(
         raise ValueError("funding_cash_flow_venue_reconciliation_failed")
     additional_costs = D("0")
     mark_to_market = rich_leg_mark_to_market + cheap_leg_mark_to_market
-    exit_fees = rich_fill.notional_usdt * rich_fee + cheap_fill.notional_usdt * cheap_fee
-    net_mark_to_market = (
-        mark_to_market - position.entry_fees_usdt - exit_fees
-        - additional_costs + funding_cash
+    rich_exit_fee = rich_fill.notional_usdt * rich_fee
+    cheap_exit_fee = cheap_fill.notional_usdt * cheap_fee
+    exit_fees = rich_exit_fee + cheap_exit_fee
+    entry_delay_cost = position.entry_execution_delay_cost_usdt
+    if not entry_delay_cost.is_finite() or entry_delay_cost < 0:
+        raise ValueError("entry execution-delay cost must be finite and non-negative")
+
+    # Ledger-created positions carry venue-level entry fees. Directly-created
+    # legacy fixtures may contain only the pair total, in which case allocate
+    # that total pro rata so the two venue marks still reconcile.
+    rich_entry_fee = position.rich_entry_fee_usdt
+    cheap_entry_fee = position.cheap_entry_fee_usdt
+    if rich_entry_fee + cheap_entry_fee != position.entry_fees_usdt:
+        rich_entry_fee, cheap_entry_fee = _allocate_pair_cost_by_notional(
+            position.entry_fees_usdt,
+            position.rich_entry_fill.notional_usdt,
+            position.cheap_entry_fill.notional_usdt,
+        )
+    rich_delay_cost, cheap_delay_cost = _allocate_pair_cost_by_notional(
+        entry_delay_cost,
+        position.rich_entry_fill.notional_usdt,
+        position.cheap_entry_fill.notional_usdt,
     )
+    additional_costs_by_venue = {"bitget": D("0"), "mexc": D("0")}
+    rich_additional_costs = additional_costs_by_venue[position.rich_venue]
+    cheap_additional_costs = additional_costs_by_venue[cheap_venue]
+    rich_net_pnl = (
+        rich_leg_mark_to_market - rich_entry_fee - rich_exit_fee
+        - rich_delay_cost - rich_additional_costs
+        + funding_cash_flow_by_venue[position.rich_venue]
+    )
+    cheap_net_pnl = (
+        cheap_leg_mark_to_market - cheap_entry_fee - cheap_exit_fee
+        - cheap_delay_cost - cheap_additional_costs
+        + funding_cash_flow_by_venue[cheap_venue]
+    )
+    cumulative_net_costs = (
+        position.entry_fees_usdt + exit_fees + entry_delay_cost
+        + additional_costs - funding_cash
+    )
+    net_mark_to_market = mark_to_market - cumulative_net_costs
+    if rich_net_pnl + cheap_net_pnl != net_mark_to_market:
+        raise ValueError("per_venue_net_mark_to_market_does_not_reconcile")
+
+    combined_margin_used = rich_margin_used + cheap_margin_used
+    pair_loss_guard = -(
+        combined_margin_used * PAIR_MARGIN_LOSS_LIMIT_PCT / D("100")
+    )
+    # The pair stop is primary: a hedge is evaluated on cumulative net P&L,
+    # after fees, modeled entry delay and settled funding. Executed fill prices
+    # already embed entry/exit slippage, so slippage is not deducted twice.
+    if net_mark_to_market <= pair_loss_guard:
+        reasons.append("cumulative_pair_net_loss_guard")
+    # The venue guard is a separate catastrophic safeguard. It is intentionally
+    # wider than the pair stop because the exchanges do not share collateral.
+    if rich_net_pnl <= rich_emergency_loss_guard:
+        reasons.append("rich_venue_emergency_margin_loss_guard")
+    if cheap_net_pnl <= cheap_emergency_loss_guard:
+        reasons.append("cheap_venue_emergency_margin_loss_guard")
+
     summary = json.loads((depth_dir / "summary.json").read_text(encoding="utf-8"))
     (
         bitget_offset,
@@ -1237,13 +1314,20 @@ def build_exit_plan(
         entry_abs_spread_pct_points=entry_abs,
         mark_to_market_pnl_usdt=mark_to_market,
         net_mark_to_market_pnl_usdt=net_mark_to_market,
+        cumulative_net_costs_usdt=cumulative_net_costs,
+        entry_execution_delay_cost_usdt=entry_delay_cost,
         rich_leg_mark_to_market_pnl_usdt=rich_leg_mark_to_market,
         cheap_leg_mark_to_market_pnl_usdt=cheap_leg_mark_to_market,
+        rich_leg_net_mark_to_market_pnl_usdt=rich_net_pnl,
+        cheap_leg_net_mark_to_market_pnl_usdt=cheap_net_pnl,
         rich_leg_margin_used_usdt=rich_margin_used,
         cheap_leg_margin_used_usdt=cheap_margin_used,
-        per_leg_margin_loss_limit_pct=PER_LEG_MARGIN_LOSS_LIMIT_PCT,
-        rich_leg_margin_loss_guard_usdt=rich_margin_loss_guard,
-        cheap_leg_margin_loss_guard_usdt=cheap_margin_loss_guard,
+        combined_margin_used_usdt=combined_margin_used,
+        pair_margin_loss_limit_pct=PAIR_MARGIN_LOSS_LIMIT_PCT,
+        pair_loss_guard_usdt=pair_loss_guard,
+        per_leg_emergency_margin_loss_limit_pct=PER_LEG_EMERGENCY_MARGIN_LOSS_LIMIT_PCT,
+        rich_leg_emergency_loss_guard_usdt=rich_emergency_loss_guard,
+        cheap_leg_emergency_loss_guard_usdt=cheap_emergency_loss_guard,
         switching_cost_usdt=rich_exit.fill.notional_usdt * rich_fee
         + cheap_exit.fill.notional_usdt * cheap_fee,
         remaining_horizon_hours=remaining_horizon_hours,

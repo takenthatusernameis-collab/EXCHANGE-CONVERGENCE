@@ -326,38 +326,20 @@ def test_exit_plan_reconciles_funding_and_detects_convergence_target(tmp_path):
 @pytest.mark.parametrize(
     ("notional", "expected_margin", "expected_guard"),
     [
-        ("20", "10", "-2"),
-        ("100", "50", "-10"),
-        ("400", "200", "-40"),
+        ("20", "10", "-5"),
+        ("100", "50", "-25"),
+        ("400", "200", "-100"),
     ],
 )
-def test_per_leg_margin_loss_guard_scales_with_actual_entry_margin(
+def test_per_leg_emergency_margin_guard_scales_with_actual_entry_margin(
     notional, expected_margin, expected_guard
 ):
-    margin_used, guard = _margin_loss_guard_for_notional(D(notional))
+    margin_used, guard = _margin_loss_guard_for_notional(D(notional), D("50"))
     assert margin_used == D(expected_margin)
     assert guard == D(expected_guard)
 
 
-@pytest.mark.parametrize("notional", [D("100"), D("400")])
-def test_exit_plan_triggers_per_venue_margin_guard_even_when_other_leg_offsets_loss(
-    tmp_path, notional
-):
-    now = 1_700_000_000_000
-    depth = _write_common_inputs(tmp_path, now)
-    snapshot_path = depth / "depth_snapshots.jsonl"
-    snapshots = [json.loads(line) for line in snapshot_path.read_text().splitlines()]
-    for snapshot in snapshots:
-        if snapshot["exchange"] == "bitget":
-            snapshot["bids"] = [["113.18", "10", "10"]]
-            snapshot["asks"] = [["113.2", "10", "10"]]
-        else:
-            snapshot["bids"] = [["112", "10", "10"]]
-            snapshot["asks"] = [["112.02", "10", "10"]]
-    snapshot_path.write_text(
-        "".join(json.dumps(row) + "\n" for row in snapshots), encoding="utf-8"
-    )
-    entry_time = now - 5 * 3_600_000
+def _funding_rows_for_exit(now, entry_time):
     rows = []
     for venue, symbol, rate in (
         ("bitget", "BTCUSDT", "0.0001"),
@@ -381,8 +363,30 @@ def test_exit_plan_triggers_per_venue_margin_guard_even_when_other_leg_offsets_l
             "record_type": "current_estimate", "captured_at_ms": now,
             "funding_interval_hours": "4", "funding_rate": rate,
         })
+    return rows
+
+
+def _build_margin_guard_exit_plan(
+    tmp_path, *, rich_exit_price, cheap_exit_price, entry_delay=D("0"),
+    adverse_stop_fraction=D("100"), notional=D("100"),
+):
+    now = 1_700_000_000_000
+    depth = _write_common_inputs(tmp_path, now)
+    snapshot_path = depth / "depth_snapshots.jsonl"
+    snapshots = [json.loads(line) for line in snapshot_path.read_text().splitlines()]
+    for snapshot in snapshots:
+        if snapshot["exchange"] == "bitget":
+            snapshot["bids"] = [[str(rich_exit_price - D("0.02")), "10", "10"]]
+            snapshot["asks"] = [[str(rich_exit_price), "10", "10"]]
+        else:
+            snapshot["bids"] = [[str(cheap_exit_price), "10", "10"]]
+            snapshot["asks"] = [[str(cheap_exit_price + D("0.02")), "10", "10"]]
+    snapshot_path.write_text(
+        "".join(json.dumps(row) + "\n" for row in snapshots), encoding="utf-8"
+    )
+    entry_time = now - 5 * 3_600_000
     funding_path = tmp_path / "funding.jsonl"
-    _write_funding(funding_path, rows)
+    _write_funding(funding_path, _funding_rows_for_exit(now, entry_time))
     rich_entry = BookFill(
         OrderSide.SELL, notional / D("102"), notional, D("102"), D("102")
     )
@@ -394,22 +398,59 @@ def test_exit_plan_triggers_per_venue_margin_guard_even_when_other_leg_offsets_l
         entry_timestamp_ms=entry_time, authorization=None,
         rich_entry_fill=rich_entry, cheap_entry_fill=cheap_entry,
         entry_fees_usdt=D("0.02"),
+        entry_execution_delay_cost_usdt=entry_delay,
     )
-    plan = build_exit_plan(
+    return build_exit_plan(
         position=position, depth_dir=depth,
         funding_observations_path=funding_path, now_ms=now,
+        convergence_exit_fraction=D("0"),
+        adverse_stop_fraction=adverse_stop_fraction,
     )
-    expected_guard = -(notional / D("2") * D("0.20"))
-    assert plan.rich_leg_mark_to_market_pnl_usdt <= expected_guard
-    assert plan.cheap_leg_mark_to_market_pnl_usdt > 0
-    assert plan.mark_to_market_pnl_usdt > -1
-    assert plan.rich_leg_margin_used_usdt == notional / D("2")
-    assert plan.cheap_leg_margin_used_usdt == notional / D("2")
-    assert plan.per_leg_margin_loss_limit_pct == D("20")
-    assert plan.rich_leg_margin_loss_guard_usdt == expected_guard
-    assert plan.cheap_leg_margin_loss_guard_usdt == expected_guard
+
+
+def test_pair_loss_stop_uses_combined_margin_and_cumulative_costs(tmp_path):
+    plan = _build_margin_guard_exit_plan(
+        tmp_path, rich_exit_price=D("112.2"), cheap_exit_price=D("90"),
+        entry_delay=D("1"),
+    )
+    assert plan.combined_margin_used_usdt == D("100")
+    assert plan.pair_margin_loss_limit_pct == D("20")
+    assert plan.pair_loss_guard_usdt == D("-20")
+    assert plan.entry_execution_delay_cost_usdt == D("1")
+    assert plan.mark_to_market_pnl_usdt == D("-20")
+    assert plan.cumulative_net_costs_usdt > D("1")
+    assert plan.net_mark_to_market_pnl_usdt <= plan.pair_loss_guard_usdt
+    assert plan.rich_leg_net_mark_to_market_pnl_usdt > plan.rich_leg_emergency_loss_guard_usdt
+    assert plan.cheap_leg_net_mark_to_market_pnl_usdt > plan.cheap_leg_emergency_loss_guard_usdt
     assert plan.should_exit
-    assert "rich_venue_margin_loss_guard" in plan.reason
+    assert "cumulative_pair_net_loss_guard" in plan.reason
+    assert "rich_venue_emergency_margin_loss_guard" not in plan.reason
+    assert "cheap_venue_emergency_margin_loss_guard" not in plan.reason
+
+
+def test_one_leg_drawdown_does_not_stop_a_hedged_pair_when_net_loss_is_within_limit(tmp_path):
+    plan = _build_margin_guard_exit_plan(
+        tmp_path, rich_exit_price=D("113.2"), cheap_exit_price=D("112"),
+        entry_delay=D("0.25"),
+    )
+    assert plan.rich_leg_mark_to_market_pnl_usdt < D("-10")
+    assert plan.cheap_leg_mark_to_market_pnl_usdt > D("10")
+    assert plan.net_mark_to_market_pnl_usdt > plan.pair_loss_guard_usdt
+    assert plan.rich_leg_net_mark_to_market_pnl_usdt > plan.rich_leg_emergency_loss_guard_usdt
+    assert plan.should_exit is False
+    assert plan.reason == "hold_open_position"
+
+
+def test_extreme_single_venue_loss_remains_an_independent_emergency_exit(tmp_path):
+    plan = _build_margin_guard_exit_plan(
+        tmp_path, rich_exit_price=D("130"), cheap_exit_price=D("125"),
+    )
+    assert plan.net_mark_to_market_pnl_usdt > plan.pair_loss_guard_usdt
+    assert plan.rich_leg_net_mark_to_market_pnl_usdt <= plan.rich_leg_emergency_loss_guard_usdt
+    assert plan.cheap_leg_net_mark_to_market_pnl_usdt > plan.cheap_leg_emergency_loss_guard_usdt
+    assert plan.should_exit
+    assert "rich_venue_emergency_margin_loss_guard" in plan.reason
+    assert "cumulative_pair_net_loss_guard" not in plan.reason
 
 
 def test_latest_book_cache_invalidates_when_depth_file_changes(tmp_path):

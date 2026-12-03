@@ -1,6 +1,14 @@
 # Project status
 
-## Per-leg margin protection now scales with executed size — 2026-12-03
+## Cumulative pair stop-loss implemented — 2026-12-03
+
+- Primary exit protection now evaluates the hedged position as one unit. It triggers when cumulative net pair P&L is at or below **−20% of combined deployed margin**, with combined margin calculated from each executed leg's notional divided by configured leverage.
+- The net calculation includes both legs' executable close marks, entry and exit fees, the persisted one-time modeled entry-delay estimate, additional allocated costs, and realized signed funding. Entry/exit slippage is embedded in executed fill VWAPs and is not subtracted a second time.
+- The entry-delay estimate is persisted with the open paper position, included in the stop calculation and deducted once at final paper close. It is allocated between venue P&Ls pro rata to executed entry notionals so the venue ledger still reconciles to the pair result.
+- A separate **50% of individual leg margin** emergency guard remains for venue-specific collateral risk. The exchanges do not share margin; this is a paper fail-safe and not a prediction of either venue's liquidation price or maintenance-margin calculation.
+- Exit diagnostics now publish pair gross/net P&L, cumulative net costs, combined margin, primary stop threshold and each venue's net P&L/emergency threshold. The paper simulation remains paper-only.
+
+## Prior per-leg margin protection (superseded by cumulative pair stop) — 2026-12-03
 
 - Each leg's emergency loss guard is **20% of that leg's actual entry margin**, calculated as its executed entry notional divided by configured leverage.
 - Rich and cheap legs receive separately calculated USDT thresholds, so the limits follow actual leg sizing and remain correct when paper capital or the executed notional changes. The previous 10 USDT figure was only the result at the 100 USDT capital baseline and current sizing.

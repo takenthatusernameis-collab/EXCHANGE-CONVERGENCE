@@ -281,6 +281,25 @@ def run_cycle(
                 )
                 unrealized_pnl = exit_plan.net_mark_to_market_pnl_usdt
                 equity_status = "net_liquidation_marked_from_fresh_paired_books_and_reconciled_funding"
+                exit_risk_diagnostics = {}
+                for output_key, attribute in (
+                    ("gross_pair_pnl_usdt", "mark_to_market_pnl_usdt"),
+                    ("net_pair_pnl_usdt", "net_mark_to_market_pnl_usdt"),
+                    ("cumulative_net_costs_usdt", "cumulative_net_costs_usdt"),
+                    ("combined_deployed_margin_usdt", "combined_margin_used_usdt"),
+                    ("pair_loss_limit_pct", "pair_margin_loss_limit_pct"),
+                    ("pair_loss_trigger_usdt", "pair_loss_guard_usdt"),
+                    ("entry_execution_delay_cost_usdt", "entry_execution_delay_cost_usdt"),
+                    ("realized_funding_cash_flow_usdt", "funding_cash_flow_usdt"),
+                    ("rich_leg_net_pnl_usdt", "rich_leg_net_mark_to_market_pnl_usdt"),
+                    ("cheap_leg_net_pnl_usdt", "cheap_leg_net_mark_to_market_pnl_usdt"),
+                    ("rich_leg_emergency_loss_trigger_usdt", "rich_leg_emergency_loss_guard_usdt"),
+                    ("cheap_leg_emergency_loss_trigger_usdt", "cheap_leg_emergency_loss_guard_usdt"),
+                    ("per_leg_emergency_loss_limit_pct", "per_leg_emergency_margin_loss_limit_pct"),
+                ):
+                    value = getattr(exit_plan, attribute, None)
+                    if value is not None:
+                        exit_risk_diagnostics[output_key] = str(value)
                 same_asset = next((item for item in authorizations if item[0] == position.symbol.upper()), None)
                 # A switch is an expected-value comparison, not a comparison
                 # between a new forecast and the current mark-to-market. If the
@@ -378,12 +397,14 @@ def run_cycle(
                         "decision": action,
                         "reason": (
                             f"closed {position.symbol}: {exit_plan.reason}; "
-                            f"mark-to-market before close={exit_plan.mark_to_market_pnl_usdt}"
+                            f"net pair P&L before close={exit_plan.net_mark_to_market_pnl_usdt}; "
+                            f"pair stop threshold={getattr(exit_plan, 'pair_loss_guard_usdt', 'not available')}"
                             + (
                                 f"; alternative entry blocked after close: {switch_entry_error}"
                                 if switch_entry_error else ""
                             )
                         ),
+                        "exit_risk": exit_risk_diagnostics,
                         "entry_authorized": bool(opened_this_cycle),
                         "selected_asset": best_alternative[0] if opened_this_cycle and best_alternative else None,
                         "switching_evaluation": switching_evaluation,
@@ -400,13 +421,15 @@ def run_cycle(
                         **decision,
                         "decision": "HOLD",
                         "reason": (
-                            f"retain {position.symbol}; no exit trigger and no alternative clears "
-                            f"the remaining-value plus switching-cost hurdle"
+                            f"retain {position.symbol}; cumulative net pair P&L="
+                            f"{exit_plan.net_mark_to_market_pnl_usdt}; no risk trigger and no "
+                            f"alternative clears the remaining-value plus switching-cost hurdle"
                             + (
                                 f"; switching blocked: {switching_evaluation['block_reason']}"
                                 if switching_evaluation["block_reason"] else ""
                             )
                         ),
+                        "exit_risk": exit_risk_diagnostics,
                         "entry_authorized": False,
                         "switching_evaluation": switching_evaluation,
                         "activation_blockers": [],
