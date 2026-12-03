@@ -439,71 +439,16 @@ def require_profitable_pair_trade(
 
 
 
-def validate_pair_execution_books(
-    *,
-    bitget_book: OrderBook,
-    mexc_book: OrderBook,
-    now_ms: int,
-    bitget_clock_offset_ms: int,
-    mexc_clock_offset_ms: int,
-    bitget_clock_uncertainty_ms: int = 0,
-    mexc_clock_uncertainty_ms: int = 0,
-    max_book_age_ms: int = 15_000,
-    max_pair_timestamp_skew_ms: int = 10_000,
-) -> None:
-    """Validate current paired-book freshness and calibrated clock alignment."""
-    if (
-        now_ms <= 0
-        or max_book_age_ms < 0
-        or max_pair_timestamp_skew_ms < 0
-        or bitget_clock_uncertainty_ms < 0
-        or mexc_clock_uncertainty_ms < 0
-    ):
-        raise ValueError("execution clock, calibration uncertainty and freshness limits must be valid")
-    if bitget_book.exchange is not Exchange.BITGET:
-        raise ValueError("bitget_book must contain a Bitget order book")
-    if mexc_book.exchange is not Exchange.MEXC:
-        raise ValueError("mexc_book must contain a MEXC order book")
-    for label, book in (("Bitget", bitget_book), ("MEXC", mexc_book)):
-        book.validate(max_age_ms=max_book_age_ms)
-        receipt_age_ms = now_ms - book.received_timestamp_ms
-        if receipt_age_ms > max_book_age_ms:
-            raise ValueError(
-                f"blocked: {label} book receipt age {receipt_age_ms}ms "
-                f"exceeds {max_book_age_ms}ms"
-            )
-        if receipt_age_ms < -1_000:
-            raise ValueError(f"blocked: {label} book receipt timestamp is in the future")
-
-    bitget_corrected_ts = bitget_book.exchange_timestamp_ms + bitget_clock_offset_ms
-    mexc_corrected_ts = mexc_book.exchange_timestamp_ms + mexc_clock_offset_ms
-    measured_pair_skew_ms = abs(bitget_corrected_ts - mexc_corrected_ts)
-    pair_skew_ms = (
-        measured_pair_skew_ms
-        + bitget_clock_uncertainty_ms
-        + mexc_clock_uncertainty_ms
-    )
-    if pair_skew_ms > max_pair_timestamp_skew_ms:
-        raise ValueError(
-            f"blocked: corrected pair timestamp skew plus calibration uncertainty "
-            f"{pair_skew_ms}ms (measured={measured_pair_skew_ms}ms, "
-            f"Bitget uncertainty={bitget_clock_uncertainty_ms}ms, "
-            f"MEXC uncertainty={mexc_clock_uncertainty_ms}ms) "
-            f"exceeds {max_pair_timestamp_skew_ms}ms"
-        )
-
-
 @dataclass(frozen=True, slots=True)
 class AuthorizedPairEntry:
-    """Execution-ready paired paper entry with optional forecast/profit analysis."""
+    """A modeled pair entry that has passed forecast, freshness and net-profit gates."""
 
     pair_entry: PairEntry
-    forecast: ConvergenceForecast | None
+    forecast: ConvergenceForecast
     frictions: TradeFriction
-    decision: ProfitabilityDecision | None
+    decision: ProfitabilityDecision
     entry_fills: tuple[FillCostInput, ...] = ()
     exit_fills: tuple[FillCostInput, ...] = ()
-    authorization_mode: str = "forecast_profitability_gated"
 
 
 def authorize_pair_entry(
