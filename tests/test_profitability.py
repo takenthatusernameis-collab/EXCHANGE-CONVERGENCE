@@ -373,7 +373,7 @@ def test_authorized_pair_entry_rejects_insufficient_expected_profit() -> None:
             D("0.001"),
         ),
     )
-    with pytest.raises(ValueError, match="does not cover deterministic fees and slippage") as rejected:
+    with pytest.raises(ValueError, match="does not cover net fees, slippage, delay and funding") as rejected:
         authorize_pair_entry(
             pair_entry=pair,
             bitget_book=bitget,
