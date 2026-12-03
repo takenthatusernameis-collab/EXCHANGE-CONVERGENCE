@@ -1,11 +1,12 @@
 # Project status
 
-## Exploratory paper-entry policy — 2026-12-03
+## Validated forecast and profitability gate restored — 2026-12-03
 
-- The foreground runner now selects entry candidates from the shadow observer's latest quality-passed spread observations. Candidate-specific out-of-sample forecast eligibility and positive expected-net-profit authorization are removed from the exploratory paper-entry path.
-- Missing forecasts are recorded as unavailable, not replaced with invented probabilities or expected returns. Profitability is not used as an entry veto; realized P&L and full modeled fees, slippage, funding, lockup, legging and emergency-unwind costs remain recorded for post-trade analysis.
-- Mandatory execution controls remain: common USDT-perpetual contract identity, research-quality observations, current fresh synchronized paired depth, explicit clock calibration, complete current/historical funding records, fee and contract metadata, exchange minimum quantities/notional, quantity-step rounding, maximum 1% pair-notional imbalance, prefunded per-venue margin, sequential/partial-fill replay and emergency-unwind stress, and empirical legging-risk evidence.
-- This remains strictly local paper accounting. No private exchange endpoints, authenticated orders, testnet orders, transfers or withdrawals were enabled. An entry can lose money; the objective is to collect realized execution and convergence evidence, not claim forecast-backed profitability.
+- The exploratory spread-only entry bypass has been removed. The foreground paper runner again selects candidates from the current validated forecast report; a quality-passed spread observation by itself cannot authorize an entry.
+- Each candidate must pass the chronological independent forecast-validation checks and the complete paired execution authorization. Probability-weighted expected gross P&L must cover cumulative modeled net frictions and exceed the minimum expected-net-profit hurdle of **0.01 USDT**.
+- The friction budget retains entry/exit fees, depth-walk slippage, signed funding cash flow and funding uncertainty, execution delay, legging-risk reserve, capital lock-up, emergency-unwind reserve and model-uncertainty reserve. Missing or stale cost, funding, contract, depth or clock evidence fails closed.
+- The paper ledger again requires a complete profitability authorization object. No forecast or expected-return value is fabricated. A rejected candidate remains NO_TRADE.
+- This remains strictly paper-only: no private exchange endpoints, authenticated orders, testnet orders, transfers or withdrawals.
 
 ## Run #225 release-permission fallback and #226 status — 2026-12-03
 
@@ -30,8 +31,8 @@
 ## Live activation and entry-gate correction — 2026-12-03
 
 - The paper strategy evaluator and paper-entry authorization path are enabled on every completed cycle. `strategy_entries_enabled` means the evaluator is running; `paper_entry_authorized` reports whether a candidate passed this cycle's complete gates.
-- Multi-day capture, persistence and incremental-protocol canary metrics are reported as operational reliability warnings. They are not a global kill switch for exploratory paper entries in current `paper_cycle.py`; that behavior is covered by regression tests.
-- Candidate-specific execution controls remain mandatory: fresh synchronized executable books, clock calibration, complete historical/current funding evidence, contract precision and minimums, balanced sequential fills, legging/emergency-unwind stress, measured costs and venue margin. Forecast validation and positive expected net value are research diagnostics, not paper-entry gates.
+- Multi-day capture, persistence and incremental-protocol canary metrics remain operational-reliability evidence; they do not waive candidate-specific authorization. Entries again require a current independently validated forecast and expected net P&L greater than full modeled frictions plus the 0.01 USDT hurdle.
+- Candidate-specific authorization requires fresh synchronized executable books, clock calibration, complete historical/current funding evidence, contract precision and minimums, balanced sequential fills, legging/emergency-unwind stress, measured costs and venue margin. Independent forecast validation and positive expected net value after all modeled frictions are mandatory entry gates.
 - The owner-only GitHub recovery command is `/activate-live-paper-simulation` as a new comment on an open repository issue. Its bridge cancels only foreground runs older than two hours, preserves recent queued/running runs, and dispatches a fresh cycle only when the foreground runner is idle. No exchange orders or private endpoints are introduced.
 
 ## Current operating state — paper evaluator enabled, entries fail closed individually
@@ -302,7 +303,7 @@ Current performance correction on main:
 - The first CI attempts after the change exposed three stale `SimpleNamespace` exit-plan fixtures that lacked the newly required uncertainty fields. Updated those fixtures; this was a test-fixture compatibility issue, not a reason to weaken the production gate.
 - Final CI on commit `ef07257`: lint passed and **226 tests passed**. Run [46649439355](https://github.com/takenthatusernameis-collab/EXCHANGE-CONVERGENCE/actions/runs/46649439355) succeeded.
 - The 15-minute cron is now configured, but the full foreground pipeline has at least 600 seconds of observation, up to 120 seconds of recovery and a further 300-second depth capture before research/accounting work. Treat 15 minutes as the scheduled trigger cadence, not a guaranteed completed-cycle cadence. Measure actual start gaps and keep the serialized state writer.
-- At this historical 2026-12-01 snapshot, strategy entries remained blocked. Current main now permits exploratory paper-entry evaluation while still requiring independent forecast, execution, funding/capital and portfolio-state authorization.
+- At this historical 2026-12-01 snapshot, strategy entries remained blocked. Current main again requires independent forecast validation, positive expected net P&L after full modeled frictions, execution, funding/capital and portfolio-state authorization.
 
 ## Latest integrated live-paper evidence — run #206 — 2026-12-01
 
