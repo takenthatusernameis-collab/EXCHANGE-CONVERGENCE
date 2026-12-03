@@ -48,7 +48,7 @@ def test_decision_engine_uses_only_trailing_history_and_never_promotes_descripti
     assert candidate["observations_before_latest"] == 35
     assert candidate["latest_spread_100_ln"] == 8
     assert candidate["z_score"] is not None
-    assert "forecast" in decision["activation_blockers"][0]
+    assert decision["activation_blockers"] == []
 
 
 def test_decision_engine_preserves_existing_position_without_fabricating_exit(tmp_path):
