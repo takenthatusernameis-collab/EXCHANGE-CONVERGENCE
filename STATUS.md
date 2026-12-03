@@ -1,6 +1,15 @@
 # Project status
 
+## Run #225 release-permission fallback and #226 status — 2026-12-03
+
+- Run [#225](https://github.com/takenthatusernameis-collab/EXCHANGE-CONVERGENCE/actions/runs/46997103240) completed the full market-data, research, portfolio-decision, paper-ledger persistence, equity-curve publication and 30-day artifact-upload pipeline. The final daily GitHub Release creation alone failed with HTTP 403 `Resource not accessible by integration`; no earlier workflow step failed.
+- Run #225's decision was `NO_TRADE`: no position opened, no trade P&L was booked, and the 100 USDT paper equity remained unchanged. EVAA and XAU could not produce a balanced executable pair at the available exchange precision/capacity. The authorization gates were not relaxed.
+- The durable paper-state branch and main equity-curve files were published successfully. The complete run artifact was uploaded successfully (artifact ID 15669725776, 30-day retention).
+- The daily GitHub Release is now a best-effort mirror: if GitHub denies release creation or asset upload, the workflow emits a warning and relies on the already-uploaded run artifact plus durable state branches, rather than marking an otherwise-complete paper cycle as failed. This does not claim that Release publishing permissions were repaired.
+- Run [#226](https://github.com/takenthatusernameis-collab/EXCHANGE-CONVERGENCE/actions/runs/46997125861) was created immediately after #225 and began its main job at 2026-12-03 00:07:43 UTC. At the latest inspection, setup and state restoration had succeeded and full-universe Bitget–MEXC capture was in progress. It uses the pre-fallback workflow revision, so the new Release fallback applies to subsequent runs, not to #226 itself.
+
 ## Run #224 audit and paired-capacity correction — 2026-12-03
+
 
 - Run [#224](https://github.com/takenthatusernameis-collab/EXCHANGE-CONVERGENCE/actions/runs/46990612130) completed its portfolio decision and persisted its report and equity curve. The result was `NO_TRADE`, 100.00 USDT paper equity, zero open positions and zero realized P&L.
 - Candidate-specific blockers: EVAA had a 1.45365 USDT rounded-notional gap; PEPE's legs were balanced to a 0.0008071 USDT gap but were rejected by the old 90%-of-balance-cap utilization floor; XAU had a 3.63657 USDT gap; TRX had expected net P&L of -0.90824 USDT after 0.98774 USDT of modeled frictions versus 0.07950 USDT expected gross P&L.
