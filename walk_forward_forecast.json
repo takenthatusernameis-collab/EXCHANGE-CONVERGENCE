@@ -1,11 +1,42 @@
 {
   "assets_with_latest_features": 503,
-  "blockers": [
-    "validated model has no current candidate with complete positive and adverse scenarios"
-  ],
-  "candidate_forecasts": {},
-  "forecast_probabilities_emitted": false,
-  "generated_at_utc": "2026-12-03T01:55:57.186521+00:00",
+  "blockers": [],
+  "candidate_forecasts": {
+    "QNTSTOCK": {
+      "absolute_z_score": 3.5222205582676724,
+      "conservative_convergence_probability": 0.7273365491231869,
+      "expected_gross_pnl_per_10_usdt_leg": 0.03093014442126884,
+      "feature_source": "live_paired_market_observation_against_historical_daily_close_distribution",
+      "history_observations": 30,
+      "holdout_probability_calibrated": 0.7751964644094734,
+      "holdout_validated": true,
+      "horizon_hours": 24,
+      "latest_observed_at_ms": 1796264572354,
+      "latest_signed_spread_100_ln": 0.5187117966114926,
+      "model_id": "basis-convergence-pooled-walk-forward-v2-block-calibration",
+      "rich_venue": "bitget",
+      "scenarios": [
+        {
+          "gross_pnl_per_10_usdt_leg": 0.04087185721959229,
+          "name": "convergence",
+          "probability": 0.7273365491231869
+        },
+        {
+          "gross_pnl_per_10_usdt_leg": -0.01953197120378951,
+          "name": "adverse_expansion",
+          "probability": 0.059849928168316954
+        },
+        {
+          "gross_pnl_per_10_usdt_leg": 0.011143727514420434,
+          "name": "other",
+          "probability": 0.21281352270849613
+        }
+      ],
+      "z_bucket": "3_plus"
+    }
+  },
+  "forecast_probabilities_emitted": true,
+  "generated_at_utc": "2026-12-03T02:23:06.504112+00:00",
   "historical_assets": 510,
   "historical_observation_rows": 87144,
   "historical_source_file": "daily_basis_observations.jsonl",
@@ -63,9 +94,9 @@
   "quality_rejected_observations": 0,
   "quality_rejection_reasons": {},
   "quality_screen_version": 1,
-  "raw_observation_rows": 9625,
-  "raw_quality_observations": 9625,
-  "report_sha256": "0d9ef7ccc46fb4aada5a3940f96b703bf8b0f87d6c20e875272bcbc0ec431a73",
+  "raw_observation_rows": 10128,
+  "raw_quality_observations": 10128,
+  "report_sha256": "633970d434e18e8aaf8025d1cce621706ba624cd870115ef3b6eaeec7b1cda46",
   "schema_version": 1,
   "source_file": "research_observations.jsonl",
   "status": "validated_walk_forward_forecast",
@@ -133,7 +164,7 @@
     "2_to_3": 1218,
     "3_plus": 428
   },
-  "validated_at_ms": 1796262957186,
+  "validated_at_ms": 1796264586504,
   "validation_rules": {
     "authorization_probability": "one-sided 95% independent-block normal lower bound",
     "brier_must_beat_training_base_rate": true,
