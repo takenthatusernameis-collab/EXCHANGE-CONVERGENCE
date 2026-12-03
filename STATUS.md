@@ -1,18 +1,19 @@
 # Project status
 
-## Deterministic profitability costs only — 2026-12-03
+## Signed funding and measured execution delay restored — 2026-12-03
 
-- The entry expected-net-profit gate now deducts only four candidate-specific values: entry taker fees, exit taker fees, entry book-walk slippage and immediate round-trip exit book-walk slippage. Fees use public venue contract metadata (including the conservative MEXC API fee floor); slippage uses captured depth and modeled fill VWAPs versus midpoints.
-- Future funding estimates, funding uncertainty, execution-delay/legging percentiles, emergency-unwind scenario losses, the assumed 25% capital-lockup APR and model-uncertainty reserves no longer reduce forecast expected P&L. These are uncertain forecasts or stress allowances, not deterministic expenses.
-- Actual settled funding remains reconciled into realized paper P&L at exit. Sequential-entry and emergency-unwind replays remain hard execution-safety checks, but their hypothetical losses are not booked as cost reserves.
-- Exit P&L no longer adds capital-lockup, funding-uncertainty or emergency-exit surcharges. It retains observed exit fees and reconciled settled funding; current-book VWAP already embeds the modeled execution impact.
-- The independent forecast, fresh-book, fee metadata, contract precision, balanced sizing, margin, clock and 0.01 USDT minimum-net-profit gates remain in place. No trading permissions or exchange connectivity were added.
+- Entry profitability now includes entry/exit taker fees, entry/exit book-walk slippage, a measured execution-delay estimate and a signed funding cash-flow estimate.
+- Funding uses each venue's currently published rate and settlement/update timestamps. The rich leg is short (positive rates pay it; negative rates charge it); the cheap leg is long (the reverse). The forecast includes only a next settlement when current-rate timing metadata says that rate applies. Later unpriced settlements are reported as unpriced and are not assumed to be negative or positive.
+- Execution delay is estimated from the 95th percentile of absolute spread change plus both venue absolute returns over adjacent 30–90 second observations. At least 30 valid observations are required. The estimate is explicitly separate from fees and current-book slippage.
+- Expected net P&L is forecast gross P&L minus fees, slippage and delay, plus signed funding receipts (or minus funding payments). Funding can either reduce or increase net friction depending on both funding rates and the long/short directions.
+- P99 legging-risk, stress-scenario emergency-unwind, capital-lockup and model-uncertainty reserves remain excluded from expected expenses. Sequential-entry and emergency-unwind replays remain hard pass/fail execution safeguards. Actual settled funding remains reconciled into realized paper P&L at exit.
+- Independent forecast validation, fresh paired books, fee metadata, contract precision, balanced sizing, margin, clock and the **0.01 USDT** minimum-net-profit hurdle remain in place. No trading permissions or exchange connectivity were added.
 
 ## Validated forecast and profitability gate restored — 2026-12-03
 
 - The exploratory spread-only entry bypass has been removed. The foreground paper runner again selects candidates from the current validated forecast report; a quality-passed spread observation by itself cannot authorize an entry.
 - Each candidate must pass the chronological independent forecast-validation checks and the complete paired execution authorization. Probability-weighted expected gross P&L must cover cumulative modeled net frictions and exceed the minimum expected-net-profit hurdle of **0.01 USDT**.
-- The profitability budget now contains only entry/exit taker fees and entry/exit book-walk slippage. Future funding and probabilistic/capital reserves are excluded from forecast expected P&L; actual settled funding is still reconciled at exit. Missing or stale fee, contract, depth or clock evidence fails closed.
+- The profitability budget contains entry/exit taker fees, entry/exit book-walk slippage, measured execution delay and signed next-settlement funding when current-rate timestamps support it. Unpriced future settlements and probabilistic/capital reserves are not extrapolated. Actual settled funding is reconciled at exit. Missing or stale fee, funding schedule, contract, depth or clock evidence fails closed.
 - The paper ledger again requires a complete profitability authorization object. No forecast or expected-return value is fabricated. A rejected candidate remains NO_TRADE.
 - This remains strictly paper-only: no private exchange endpoints, authenticated orders, testnet orders, transfers or withdrawals.
 
@@ -39,7 +40,7 @@
 ## Live activation and entry-gate correction — 2026-12-03
 
 - The paper strategy evaluator and paper-entry authorization path are enabled on every completed cycle. `strategy_entries_enabled` means the evaluator is running; `paper_entry_authorized` reports whether a candidate passed this cycle's complete gates.
-- Multi-day capture, persistence and incremental-protocol canary metrics remain operational-reliability evidence; they do not waive candidate-specific authorization. Entries again require a current independently validated forecast and expected net P&L after deterministic fees and book-walk slippage to exceed the 0.01 USDT hurdle.
+- Multi-day capture, persistence and incremental-protocol canary metrics remain operational-reliability evidence; they do not waive candidate-specific authorization. Entries again require a current independently validated forecast and expected net P&L after fees, slippage, measured execution delay and signed funding to exceed the 0.01 USDT hurdle.
 - Candidate-specific authorization requires fresh synchronized executable books, clock calibration, complete historical/current funding evidence, contract precision and minimums, balanced sequential fills, legging/emergency-unwind stress, measured costs and venue margin. Independent forecast validation and positive expected net value after all modeled frictions are mandatory entry gates.
 - The owner-only GitHub recovery command is `/activate-live-paper-simulation` as a new comment on an open repository issue. Its bridge cancels only foreground runs older than two hours, preserves recent queued/running runs, and dispatches a fresh cycle only when the foreground runner is idle. No exchange orders or private endpoints are introduced.
 
@@ -61,9 +62,9 @@
 - Public unauthenticated Bitget and MEXC adapters and a 511-contract common USDT-linear perpetual universe.
 - Full-universe paired market and depth capture, data-quality screening, MEXC/Bitget timestamp calibration, and candidate-scoped fresh public REST book refresh.
 - 180-day matched daily basis history with durable state and explicit source-quality checks.
-- Historical/current funding capture for realized settlement reconciliation; future funding forecasts and uncertainty reserves are excluded from entry expected-profit calculations.
+- Historical/current funding capture for signed next-settlement estimates when current-rate timestamps apply, plus realized settlement reconciliation; unknown later rates are not extrapolated.
 - Chronological, non-overlapping 24-hour convergence model with independent holdout blocks, calibrated scenario probabilities, Brier baseline comparison and report-hash verification.
-- Candidate execution authorization using exchange contract metadata, deterministic fee/slippage calculations, depth walking, precision/minimum-order constraints, sequential/partial-fill and emergency-unwind safety checks, plus independent forecast and positive expected net profit after deterministic costs.
+- Candidate execution authorization using exchange contract metadata, fee/slippage and measured delay costs, signed published-rate funding estimates, depth walking, precision/minimum-order constraints, sequential/partial-fill and emergency-unwind safety checks, plus independent forecast and positive expected net profit.
 - Append-only paper ledger with separate venue cash, reserved margin, matched entry/exit fills, per-venue realized P&L, funding/cost reconciliation and restart reconstruction.
 - Unified portfolio state machine with ENTER, HOLD, EXIT, SWITCH and NO_TRADE decisions; switching requires a horizon-matched remaining-value forecast and complete switching-cost hurdle. Multi-day capture/persistence/canary reliability is reported as operational telemetry; candidate-specific authorization remains the entry gate. Existing positions remain eligible for safe exit management.
 - Durable `paper-state` and `research-state` branches, audit reports, compact artifacts and daily full-evidence Release publishing.
