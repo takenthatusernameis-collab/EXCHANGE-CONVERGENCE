@@ -34,8 +34,6 @@ from .profitability import (
     ForecastValidationEvidence,
     FillCostInput,
     authorize_pair_entry,
-    build_trade_friction,
-    validate_pair_execution_books,
 )
 
 D = Decimal
@@ -427,8 +425,8 @@ def _read_clock_calibrations(summary: dict[str, Any]) -> tuple[int, int, int, in
 def build_candidate_authorization(
     *,
     asset: str,
-    candidate_forecast: dict[str, Any] | None,
-    forecast_report: dict[str, Any] | None,
+    candidate_forecast: dict[str, Any],
+    forecast_report: dict[str, Any],
     depth_dir: Path,
     funding_observations_path: Path,
     research_observations_path: Path,
@@ -436,42 +434,11 @@ def build_candidate_authorization(
     execution_risk_observations_path: Path | None = None,
     venue_balances_usdt: dict[str, Decimal] | None = None,
     target_notional_usdt: Decimal = TARGET_NOTIONAL_USDT,
-    candidate_observation: dict[str, Any] | None = None,
 ) -> tuple[AuthorizedPairEntry, dict[str, Any]]:
-    """Authorize a paper entry from execution evidence; forecasts are optional diagnostics."""
-    exploratory_mode = candidate_observation is not None
-    if exploratory_mode:
-        if candidate_forecast is not None or forecast_report is not None:
-            raise ValueError("exploratory paper entries cannot be mixed with forecast authorization inputs")
-        if candidate_observation.get("quality_pass") is not True:
-            raise ValueError("candidate observation did not pass the research-quality screen")
-        if str(candidate_observation.get("base_asset", "")).upper() != asset.upper():
-            raise ValueError("candidate observation asset does not match the requested contract")
-        candidate_stamp = int(candidate_observation["observed_at_ms"])
-        candidate_spread = D(str(candidate_observation["signed_spread_100_ln"]))
-        rich_venue = str(candidate_observation.get("rich_venue", "")).lower()
-        horizon_hours = 24
-        observation_age_ms = now_ms - candidate_stamp
-        if (
-            candidate_stamp <= 0
-            or observation_age_ms < -1_000
-            or observation_age_ms > MAX_CANDIDATE_OBSERVATION_AGE_MS
-            or not candidate_spread.is_finite()
-            or candidate_spread == 0
-        ):
-            raise ValueError("candidate observation must be recent, finite and nonzero")
-        if rich_venue not in {"bitget", "mexc"}:
-            raise ValueError("candidate observation has no valid rich-venue direction")
-    else:
-        if candidate_forecast is None or forecast_report is None:
-            raise ValueError("validated candidate forecast inputs are required outside exploratory paper mode")
-        if candidate_forecast.get("holdout_validated") is not True:
-            raise ValueError("candidate walk-forward forecast is not validated")
-        _validate_forecast_report(forecast_report, candidate_forecast, now_ms=now_ms)
-        candidate_stamp = int(candidate_forecast["latest_observed_at_ms"])
-        candidate_spread = D(str(candidate_forecast["latest_signed_spread_100_ln"]))
-        rich_venue = str(candidate_forecast.get("rich_venue", "")).lower()
-        horizon_hours = int(candidate_forecast["horizon_hours"])
+    """Build a complete, auditable authorization or raise with a specific blocker."""
+    if candidate_forecast.get("holdout_validated") is not True:
+        raise ValueError("candidate walk-forward forecast is not validated")
+    _validate_forecast_report(forecast_report, candidate_forecast, now_ms=now_ms)
     target_notional_usdt = D(str(target_notional_usdt))
     if not target_notional_usdt.is_finite() or target_notional_usdt <= 0:
         raise ValueError("target notional must be a finite positive amount")
@@ -522,17 +489,20 @@ def build_candidate_authorization(
     if not asset_research_rows:
         raise ValueError("no research-grade spread observations remain for candidate")
     latest_research = max(asset_research_rows, key=lambda row: int(row["observed_at_ms"]))
+    candidate_stamp = int(candidate_forecast["latest_observed_at_ms"])
     if int(latest_research["observed_at_ms"]) != candidate_stamp:
-        raise ValueError("candidate feature does not match the latest screened research observation")
+        raise ValueError("forecast feature does not match the latest screened research observation")
+    candidate_spread = D(str(candidate_forecast["latest_signed_spread_100_ln"]))
     current_spread = D("100") * (bitget_book.mid_price / mexc_book.mid_price).ln()
+    rich_venue = str(candidate_forecast.get("rich_venue", "")).lower()
     current_rich_venue = "bitget" if current_spread > 0 else "mexc" if current_spread < 0 else ""
     if not rich_venue or current_rich_venue != rich_venue:
-        raise ValueError("current executable books disagree with the observed rich-venue direction")
+        raise ValueError("current executable books disagree with the forecast rich-venue direction")
     if candidate_spread == 0:
-        raise ValueError("candidate observation spread is zero")
+        raise ValueError("candidate forecast spread is zero")
     spread_scale_ratio = abs(current_spread / candidate_spread)
     if spread_scale_ratio < D("0.5") or spread_scale_ratio > D("2"):
-        raise ValueError("current executable spread magnitude is outside the screened observation tolerance")
+        raise ValueError("current executable spread magnitude is outside the forecast feature tolerance")
     rich_symbol = bitget_symbol if rich_venue == "bitget" else mexc_symbol
     cheap_venue = "mexc" if rich_venue == "bitget" else "bitget"
     cheap_symbol = mexc_symbol if rich_venue == "bitget" else bitget_symbol
@@ -724,6 +694,7 @@ def build_candidate_authorization(
         FillCostInput(cheap_exit, cheap_book.mid_price, cheap_fee),
     )
 
+    horizon_hours = int(candidate_forecast["horizon_hours"])
     funding_rows = _read_jsonl(funding_observations_path)
     funding_cash, funding_uncertainty, funding_details = _funding_forecast(
         funding_rows,
@@ -746,6 +717,47 @@ def build_candidate_authorization(
         risk_rows, asset=asset, notional_usdt=effective_target_notional
     )
 
+    scenario_values = candidate_forecast.get("scenarios")
+    if not isinstance(scenario_values, list):
+        raise ValueError("candidate forecast scenarios are missing")
+    scenarios = tuple(
+        ForecastScenario(
+            name=str(row["name"]),
+            probability=D(str(row["probability"])),
+            gross_pnl_usdt=(
+                D(str(row["gross_pnl_per_10_usdt_leg"]))
+                * effective_target_notional / FORECAST_SCENARIO_NOTIONAL_USDT
+            ),
+        )
+        for row in scenario_values
+    )
+    cutoff = int(forecast_report["training_cutoff_ms"])
+    holdout_start = int(forecast_report["holdout_start_ms"])
+    holdout_end = int(forecast_report["holdout_end_ms"])
+    validated_at = int(forecast_report["validated_at_ms"])
+    holdout_count = int(forecast_report["holdout_independent_block_count"])
+    calibration_error = D(str(forecast_report["holdout_calibration_error"]))
+    evidence = ForecastValidationEvidence(
+        holdout_id=f"{horizon_hours}h:{holdout_start}:{holdout_end}",
+        report_sha256=str(forecast_report["report_sha256"]),
+        training_data_end_ms=cutoff - 1,
+        holdout_start_ms=holdout_start,
+        holdout_end_ms=holdout_end,
+        validated_at_ms=validated_at,
+        holdout_observation_count=holdout_count,
+        probability_calibration_error=calibration_error,
+        maximum_calibration_error=D("0.10"),
+    )
+    forecast = ConvergenceForecast(
+        horizon=f"{horizon_hours}h" if horizon_hours in (1, 4, 12, 24) else "24h",
+        model_id=str(candidate_forecast["model_id"]),
+        holdout_id=evidence.holdout_id,
+        out_of_sample_validated=True,
+        calibration_observation_count=holdout_count,
+        validation_evidence=evidence,
+        scenarios=scenarios,
+    )
+
     exit_slippage = sum(
         (
             max(D("0"), item.fill.quantity_base * (item.fill.average_price - item.reference_mid))
@@ -754,62 +766,15 @@ def build_candidate_authorization(
         )
         for item in exit_fills
     )
-    forecast: ConvergenceForecast | None = None
-    if exploratory_mode:
-        # The trial has no modelled expected return; retain funding uncertainty
-        # as an explicit reserve and record realized P&L from paper exits.
-        model_uncertainty = funding_uncertainty
-    else:
-        assert candidate_forecast is not None and forecast_report is not None
-        scenario_values = candidate_forecast.get("scenarios")
-        if not isinstance(scenario_values, list):
-            raise ValueError("candidate forecast scenarios are missing")
-        scenarios = tuple(
-            ForecastScenario(
-                name=str(row["name"]),
-                probability=D(str(row["probability"])),
-                gross_pnl_usdt=(
-                    D(str(row["gross_pnl_per_10_usdt_leg"]))
-                    * effective_target_notional / FORECAST_SCENARIO_NOTIONAL_USDT
-                ),
-            )
-            for row in scenario_values
-        )
-        cutoff = int(forecast_report["training_cutoff_ms"])
-        holdout_start = int(forecast_report["holdout_start_ms"])
-        holdout_end = int(forecast_report["holdout_end_ms"])
-        validated_at = int(forecast_report["validated_at_ms"])
-        holdout_count = int(forecast_report["holdout_independent_block_count"])
-        calibration_error = D(str(forecast_report["holdout_calibration_error"]))
-        evidence = ForecastValidationEvidence(
-            holdout_id=f"{horizon_hours}h:{holdout_start}:{holdout_end}",
-            report_sha256=str(forecast_report["report_sha256"]),
-            training_data_end_ms=cutoff - 1,
-            holdout_start_ms=holdout_start,
-            holdout_end_ms=holdout_end,
-            validated_at_ms=validated_at,
-            holdout_observation_count=holdout_count,
-            probability_calibration_error=calibration_error,
-            maximum_calibration_error=D("0.10"),
-        )
-        forecast = ConvergenceForecast(
-            horizon=f"{horizon_hours}h" if horizon_hours in (1, 4, 12, 24) else "24h",
-            model_id=str(candidate_forecast["model_id"]),
-            holdout_id=evidence.holdout_id,
-            out_of_sample_validated=True,
-            calibration_observation_count=holdout_count,
-            validation_evidence=evidence,
-            scenarios=scenarios,
-        )
-        point_probability = D(str(candidate_forecast["holdout_probability_calibrated"]))
-        conservative_probability = D(str(candidate_forecast["conservative_convergence_probability"]))
-        scenario_spread = max(
-            abs(scenarios[i].gross_pnl_usdt - scenarios[j].gross_pnl_usdt)
-            for i in range(len(scenarios))
-            for j in range(i + 1, len(scenarios))
-        )
-        model_uncertainty = max(D("0"), point_probability - conservative_probability) * scenario_spread
-        model_uncertainty += funding_uncertainty
+    point_probability = D(str(candidate_forecast["holdout_probability_calibrated"]))
+    conservative_probability = D(str(candidate_forecast["conservative_convergence_probability"]))
+    scenario_spread = max(
+        abs(scenarios[i].gross_pnl_usdt - scenarios[j].gross_pnl_usdt)
+        for i in range(len(scenarios))
+        for j in range(i + 1, len(scenarios))
+    )
+    model_uncertainty = max(D("0"), point_probability - conservative_probability) * scenario_spread
+    model_uncertainty += funding_uncertainty
     capital_lockup = (
         PAPER_CAPITAL_USDT * CAPITAL_APR_ASSUMPTION * D(horizon_hours) / D("8760")
     )
@@ -821,65 +786,30 @@ def build_candidate_authorization(
         bitget_uncertainty,
         mexc_uncertainty,
     ) = _read_clock_calibrations(summary)
-    if exploratory_mode:
-        frictions = build_trade_friction(
-            entry_fills=entry_fills,
-            exit_fills=exit_fills,
-            funding_cash_flow_usdt=funding_cash,
-            transfer_fees_usdt=D("0"),
-            capital_opportunity_cost_usdt=D("0"),
-            execution_delay_cost_usdt=execution_delay,
-            capital_lockup_cost_usdt=capital_lockup,
-            cancel_replace_costs_usdt=D("0"),
-            legging_risk_reserve_usdt=legging_risk,
-            emergency_exit_reserve_usdt=max(exit_slippage * D("2"), emergency_stress.emergency_unwind_cost_usdt),
-            model_uncertainty_reserve_usdt=model_uncertainty,
-            other_costs_usdt=D("0"),
-        )
-        validate_pair_execution_books(
-            bitget_book=bitget_book,
-            mexc_book=mexc_book,
-            now_ms=now_ms,
-            bitget_clock_offset_ms=bitget_offset,
-            mexc_clock_offset_ms=mexc_offset,
-            bitget_clock_uncertainty_ms=bitget_uncertainty,
-            mexc_clock_uncertainty_ms=mexc_uncertainty,
-        )
-        authorization = AuthorizedPairEntry(
-            pair_entry=pair_entry,
-            forecast=None,
-            frictions=frictions,
-            decision=None,
-            entry_fills=tuple(entry_fills),
-            exit_fills=tuple(exit_fills),
-            authorization_mode="exploratory_paper_only",
-        )
-    else:
-        assert forecast is not None
-        authorization = authorize_pair_entry(
-            pair_entry=pair_entry,
-            bitget_book=bitget_book,
-            mexc_book=mexc_book,
-            entry_fills=entry_fills,
-            exit_fills=exit_fills,
-            funding_cash_flow_usdt=funding_cash,
-            transfer_fees_usdt=D("0"),
-            capital_opportunity_cost_usdt=D("0"),
-            execution_delay_cost_usdt=execution_delay,
-            capital_lockup_cost_usdt=capital_lockup,
-            cancel_replace_costs_usdt=D("0"),
-            legging_risk_reserve_usdt=legging_risk,
-            emergency_exit_reserve_usdt=max(exit_slippage * D("2"), emergency_stress.emergency_unwind_cost_usdt),
-            model_uncertainty_reserve_usdt=model_uncertainty,
-            other_costs_usdt=D("0"),
-            now_ms=now_ms,
-            bitget_clock_offset_ms=bitget_offset,
-            mexc_clock_offset_ms=mexc_offset,
-            bitget_clock_uncertainty_ms=bitget_uncertainty,
-            mexc_clock_uncertainty_ms=mexc_uncertainty,
-            forecast=forecast,
-            minimum_net_profit_usdt=MINIMUM_NET_PROFIT_USDT,
-        )
+    authorization = authorize_pair_entry(
+        pair_entry=pair_entry,
+        bitget_book=bitget_book,
+        mexc_book=mexc_book,
+        entry_fills=entry_fills,
+        exit_fills=exit_fills,
+        funding_cash_flow_usdt=funding_cash,
+        transfer_fees_usdt=D("0"),  # both venue balances are pre-funded in this paper policy
+        capital_opportunity_cost_usdt=D("0"),  # included once in the capital-lockup charge below
+        execution_delay_cost_usdt=execution_delay,
+        capital_lockup_cost_usdt=capital_lockup,
+        cancel_replace_costs_usdt=D("0"),  # marketable book-walk fills leave no resting orders
+        legging_risk_reserve_usdt=legging_risk,
+        emergency_exit_reserve_usdt=max(exit_slippage * D("2"), emergency_stress.emergency_unwind_cost_usdt),
+        model_uncertainty_reserve_usdt=model_uncertainty,
+        other_costs_usdt=D("0"),
+        now_ms=now_ms,
+        bitget_clock_offset_ms=bitget_offset,
+        mexc_clock_offset_ms=mexc_offset,
+        bitget_clock_uncertainty_ms=bitget_uncertainty,
+        mexc_clock_uncertainty_ms=mexc_uncertainty,
+        forecast=forecast,
+        minimum_net_profit_usdt=MINIMUM_NET_PROFIT_USDT,
+    )
     diagnostics = {
         "base_asset": asset.upper(),
         "rich_venue": rich_venue,
@@ -903,25 +833,10 @@ def build_candidate_authorization(
                 effective_target_notional / max_affordable_target
             ),
         },
-        "authorization_mode": authorization.authorization_mode,
-        "forecast_available": authorization.forecast is not None,
-        "profitability_gate_applied": authorization.decision is not None,
-        "expected_gross_pnl_usdt": (
-            str(authorization.decision.expected_gross_pnl_usdt)
-            if authorization.decision is not None else None
-        ),
-        "net_frictions_usdt": str(authorization.frictions.net_frictions_usdt),
-        "expected_net_pnl_usdt": (
-            str(authorization.decision.expected_net_pnl_usdt)
-            if authorization.decision is not None else None
-        ),
-        "approved": (
-            authorization.decision.approved
-            if authorization.decision is not None else None
-        ),
-        "absolute_observed_spread_100_ln": str(abs(current_spread)),
-        "current_spread_100_ln": str(current_spread),
-        "funding_horizon_hours": horizon_hours,
+        "expected_gross_pnl_usdt": str(authorization.decision.expected_gross_pnl_usdt),
+        "net_frictions_usdt": str(authorization.decision.net_frictions_usdt),
+        "expected_net_pnl_usdt": str(authorization.decision.expected_net_pnl_usdt),
+        "approved": authorization.decision.approved,
         "funding_forecast": funding_details,
         "funding_cash_flow_usdt": str(funding_cash),
         "funding_uncertainty_reserve_usdt": str(funding_uncertainty),
@@ -933,9 +848,7 @@ def build_candidate_authorization(
         "paper_leverage_per_leg": str(PAPER_LEVERAGE),
         "capital_lockup_cost_usdt": str(capital_lockup),
         "pre_funded_both_venues_assumption": True,
-        "minimum_net_profit_usdt": (
-            str(MINIMUM_NET_PROFIT_USDT) if authorization.decision is not None else None
-        ),
+        "minimum_net_profit_usdt": str(MINIMUM_NET_PROFIT_USDT),
         "sequential_execution_stress": {
             "entry_second_leg_depth_haircut": "0.25",
             "emergency_second_leg_depth_haircut": "0.75",
