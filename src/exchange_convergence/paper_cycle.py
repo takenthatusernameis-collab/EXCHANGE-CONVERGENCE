@@ -293,10 +293,10 @@ def run_cycle(
                 unrealized_pnl = exit_plan.net_mark_to_market_pnl_usdt
                 equity_status = "net_liquidation_marked_from_fresh_paired_books_and_reconciled_funding"
                 same_asset = next((item for item in authorizations if item[0] == position.symbol.upper()), None)
-                # A switch is an expected-value comparison, not a comparison
-                # between a new forecast and the current mark-to-market. If the
-                # current position has no validated remaining-horizon forecast,
-                # its hold value is unknown and switching is not authorized.
+                # While a position remains open, retain the established
+                # horizon-matched hold-value comparison. After an independent
+                # exit trigger closes it, a fresh execution-ready alternative
+                # may be opened as a new exploratory paper position.
                 remaining_horizon = getattr(exit_plan, "remaining_horizon_hours", None)
                 same_asset_forecast = (
                     getattr(same_asset[1], "forecast", None) if same_asset else None
@@ -312,13 +312,14 @@ def run_cycle(
                     same_asset[1].decision.expected_net_pnl_usdt
                     + same_asset[1].frictions.entry_fees_usdt
                     + same_asset[1].frictions.entry_slippage_usdt
-                    if same_asset and horizon_matches else None
+                    if same_asset and horizon_matches and same_asset[1].decision is not None else None
                 )
                 alternatives = [item for item in authorizations if item[0] != position.symbol.upper()]
                 best_alternative = alternatives[0] if alternatives else None
                 should_switch = bool(
                     best_alternative
                     and current_hold_value is not None
+                    and best_alternative[1].decision is not None
                     and best_alternative[1].decision.expected_net_pnl_usdt
                     - exit_plan.switching_cost_usdt
                     > current_hold_value + Decimal("0.01")
@@ -362,7 +363,7 @@ def run_cycle(
                     )
                     closed_this_cycle = 1
                     switch_entry_error = None
-                    if best_alternative and should_switch:
+                    if best_alternative and (should_switch or exit_plan.should_exit):
                         asset, authorization, diagnostic = best_alternative
                         new_position_id = f"{cycle_id}:{asset}"
                         known_ids = {
@@ -411,8 +412,8 @@ def run_cycle(
                         **decision,
                         "decision": "HOLD",
                         "reason": (
-                            f"retain {position.symbol}; no exit trigger and no alternative clears "
-                            f"the remaining-value plus switching-cost hurdle"
+                            f"retain {position.symbol}; no exit trigger or horizon-matched alternative "
+                            f"clears the remaining-value comparison"
                             + (
                                 f"; switching blocked: {switching_evaluation['block_reason']}"
                                 if switching_evaluation["block_reason"] else ""
