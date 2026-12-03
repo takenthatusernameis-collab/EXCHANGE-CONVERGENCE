@@ -151,83 +151,46 @@ class ConvergenceForecast:
 
 @dataclass(frozen=True, slots=True)
 class TradeFriction:
-    """Complete round-trip friction budget; funding cash flow is signed.
-
-    Every field is required at construction time. Use Decimal("0") only when
-    the corresponding cost has been measured or explicitly ruled out.
-    """
+    """Candidate-specific costs derived from published fees and modeled book fills."""
 
     entry_fees_usdt: Decimal
     exit_fees_usdt: Decimal
     entry_slippage_usdt: Decimal
     exit_slippage_usdt: Decimal
-    funding_cash_flow_usdt: Decimal
-    transfer_fees_usdt: Decimal
-    capital_opportunity_cost_usdt: Decimal
-    execution_delay_cost_usdt: Decimal
-    capital_lockup_cost_usdt: Decimal
-    cancel_replace_costs_usdt: Decimal
-    legging_risk_reserve_usdt: Decimal
-    emergency_exit_reserve_usdt: Decimal
-    model_uncertainty_reserve_usdt: Decimal
-    other_costs_usdt: Decimal
 
     def __post_init__(self) -> None:
-        cost_fields = (
+        for name in (
             "entry_fees_usdt",
             "exit_fees_usdt",
             "entry_slippage_usdt",
             "exit_slippage_usdt",
-            "transfer_fees_usdt",
-            "capital_opportunity_cost_usdt",
-            "execution_delay_cost_usdt",
-            "capital_lockup_cost_usdt",
-            "cancel_replace_costs_usdt",
-            "legging_risk_reserve_usdt",
-            "emergency_exit_reserve_usdt",
-            "model_uncertainty_reserve_usdt",
-            "other_costs_usdt",
-        )
-        for name in cost_fields:
+        ):
             value = getattr(self, name)
             if not value.is_finite() or value < ZERO:
                 raise ValueError(f"{name} must be finite and non-negative")
-        if not self.funding_cash_flow_usdt.is_finite():
-            raise ValueError("funding_cash_flow_usdt must be finite")
 
     @property
-    def costs_before_funding_usdt(self) -> Decimal:
+    def deterministic_costs_usdt(self) -> Decimal:
         return sum(
             (
                 self.entry_fees_usdt,
                 self.exit_fees_usdt,
                 self.entry_slippage_usdt,
                 self.exit_slippage_usdt,
-                self.transfer_fees_usdt,
-                self.capital_opportunity_cost_usdt,
-                self.execution_delay_cost_usdt,
-                self.capital_lockup_cost_usdt,
-                self.cancel_replace_costs_usdt,
-                self.legging_risk_reserve_usdt,
-                self.emergency_exit_reserve_usdt,
-                self.model_uncertainty_reserve_usdt,
-                self.other_costs_usdt,
             ),
             ZERO,
         )
 
     @property
     def net_frictions_usdt(self) -> Decimal:
-        """Costs less expected funding receipts (or plus expected funding debits)."""
-        return self.costs_before_funding_usdt - self.funding_cash_flow_usdt
+        return self.deterministic_costs_usdt
 
 
 @dataclass(frozen=True, slots=True)
 class ProfitabilityDecision:
     approved: bool
     expected_gross_pnl_usdt: Decimal
-    costs_before_funding_usdt: Decimal
-    funding_cash_flow_usdt: Decimal
+    deterministic_costs_usdt: Decimal
     net_frictions_usdt: Decimal
     expected_net_pnl_usdt: Decimal
     minimum_net_profit_usdt: Decimal
@@ -249,22 +212,12 @@ def build_trade_friction(
     *,
     entry_fills: Sequence[FillCostInput],
     exit_fills: Sequence[FillCostInput],
-    funding_cash_flow_usdt: Decimal,
-    transfer_fees_usdt: Decimal,
-    capital_opportunity_cost_usdt: Decimal,
-    execution_delay_cost_usdt: Decimal,
-    capital_lockup_cost_usdt: Decimal,
-    cancel_replace_costs_usdt: Decimal,
-    legging_risk_reserve_usdt: Decimal,
-    emergency_exit_reserve_usdt: Decimal,
-    model_uncertainty_reserve_usdt: Decimal,
-    other_costs_usdt: Decimal,
 ) -> TradeFriction:
-    """Build a full two-leg round-trip friction budget from modeled fills.
+    """Build deterministic two-leg round-trip fees and current-book slippage.
 
-    Entry/exit slippage is measured from each venue's mid to its fill VWAP.
-    Do not add a separate bid/ask or depth-impact estimate on top of these
-    shortfalls: those effects are already represented in the fill VWAP.
+    Future funding, capital opportunity costs and scenario-based execution
+    reserves are deliberately excluded from expected profitability. Slippage
+    uses the exact modeled book-walk VWAPs, with no second spread/depth charge.
     """
     if len(entry_fills) != 2 or len(exit_fills) != 2:
         raise ValueError("exactly two entry fills and two exit fills are required")
@@ -297,16 +250,6 @@ def build_trade_friction(
         exit_fees_usdt=exit_fees,
         entry_slippage_usdt=entry_slippage,
         exit_slippage_usdt=exit_slippage,
-        funding_cash_flow_usdt=funding_cash_flow_usdt,
-        transfer_fees_usdt=transfer_fees_usdt,
-        capital_opportunity_cost_usdt=capital_opportunity_cost_usdt,
-        execution_delay_cost_usdt=execution_delay_cost_usdt,
-        capital_lockup_cost_usdt=capital_lockup_cost_usdt,
-        cancel_replace_costs_usdt=cancel_replace_costs_usdt,
-        legging_risk_reserve_usdt=legging_risk_reserve_usdt,
-        emergency_exit_reserve_usdt=emergency_exit_reserve_usdt,
-        model_uncertainty_reserve_usdt=model_uncertainty_reserve_usdt,
-        other_costs_usdt=other_costs_usdt,
     )
 
 
@@ -316,32 +259,31 @@ def evaluate_profitability(
     frictions: TradeFriction,
     minimum_net_profit_usdt: Decimal,
 ) -> ProfitabilityDecision:
-    """Fail closed unless probability-weighted forecast profit clears every cost.
+    """Apply the hurdle after deterministic fee and current-book slippage costs.
 
-    expected_gross_pnl_usdt must be the model's probability-weighted,
-    mark-to-mid gross PnL for the selected holding horizon—not the full spread
-    closing target or an unweighted best-case convergence scenario.
+    The gross forecast is probability-weighted and mark-to-mid. Only costs
+    directly calculated from published fee rates and modeled current-book
+    fills are deducted; uncertain future cash flows and risk reserves are not.
     """
     if not expected_gross_pnl_usdt.is_finite():
         raise ValueError("expected_gross_pnl_usdt must be finite")
     if not minimum_net_profit_usdt.is_finite() or minimum_net_profit_usdt < ZERO:
         raise ValueError("minimum_net_profit_usdt must be finite and non-negative")
 
-    net_frictions = frictions.net_frictions_usdt
-    expected_net = expected_gross_pnl_usdt - net_frictions
+    deterministic_costs = frictions.deterministic_costs_usdt
+    expected_net = expected_gross_pnl_usdt - deterministic_costs
     approved = expected_net > minimum_net_profit_usdt
     if approved:
-        reason = "expected net profit clears all modeled frictions and the minimum hurdle"
-    elif expected_gross_pnl_usdt <= net_frictions:
-        reason = "blocked: forecast gross profit does not cover cumulative net frictions"
+        reason = "expected net profit clears deterministic fees/slippage and the minimum hurdle"
+    elif expected_gross_pnl_usdt <= deterministic_costs:
+        reason = "blocked: forecast gross profit does not cover deterministic fees and slippage"
     else:
         reason = "blocked: expected net profit does not clear the minimum profit hurdle"
     return ProfitabilityDecision(
         approved=approved,
         expected_gross_pnl_usdt=expected_gross_pnl_usdt,
-        costs_before_funding_usdt=frictions.costs_before_funding_usdt,
-        funding_cash_flow_usdt=frictions.funding_cash_flow_usdt,
-        net_frictions_usdt=net_frictions,
+        deterministic_costs_usdt=deterministic_costs,
+        net_frictions_usdt=deterministic_costs,
         expected_net_pnl_usdt=expected_net,
         minimum_net_profit_usdt=minimum_net_profit_usdt,
         reason=reason,
@@ -458,16 +400,6 @@ def authorize_pair_entry(
     mexc_book: OrderBook,
     entry_fills: Sequence[FillCostInput],
     exit_fills: Sequence[FillCostInput],
-    funding_cash_flow_usdt: Decimal,
-    transfer_fees_usdt: Decimal,
-    capital_opportunity_cost_usdt: Decimal,
-    execution_delay_cost_usdt: Decimal,
-    capital_lockup_cost_usdt: Decimal,
-    cancel_replace_costs_usdt: Decimal,
-    legging_risk_reserve_usdt: Decimal,
-    emergency_exit_reserve_usdt: Decimal,
-    model_uncertainty_reserve_usdt: Decimal,
-    other_costs_usdt: Decimal,
     now_ms: int,
     bitget_clock_offset_ms: int,
     mexc_clock_offset_ms: int,
@@ -510,16 +442,6 @@ def authorize_pair_entry(
     frictions = build_trade_friction(
         entry_fills=entry_fills,
         exit_fills=exit_fills,
-        funding_cash_flow_usdt=funding_cash_flow_usdt,
-        transfer_fees_usdt=transfer_fees_usdt,
-        capital_opportunity_cost_usdt=capital_opportunity_cost_usdt,
-        execution_delay_cost_usdt=execution_delay_cost_usdt,
-        capital_lockup_cost_usdt=capital_lockup_cost_usdt,
-        cancel_replace_costs_usdt=cancel_replace_costs_usdt,
-        legging_risk_reserve_usdt=legging_risk_reserve_usdt,
-        emergency_exit_reserve_usdt=emergency_exit_reserve_usdt,
-        model_uncertainty_reserve_usdt=model_uncertainty_reserve_usdt,
-        other_costs_usdt=other_costs_usdt,
     )
     decision = require_profitable_pair_trade(
         bitget_book=bitget_book,
