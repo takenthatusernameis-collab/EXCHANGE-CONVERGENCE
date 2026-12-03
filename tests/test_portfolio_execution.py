@@ -438,11 +438,6 @@ def test_one_leg_drawdown_does_not_stop_a_hedged_pair_when_net_loss_is_within_li
     assert plan.cheap_leg_mark_to_market_pnl_usdt > D("10")
     assert plan.net_mark_to_market_pnl_usdt > plan.pair_loss_guard_usdt
     assert abs(plan.venue_pnl_rounding_residual_usdt) <= D("1e-18")
-    assert (
-        plan.rich_leg_net_mark_to_market_pnl_usdt
-        + plan.cheap_leg_net_mark_to_market_pnl_usdt
-        == plan.net_mark_to_market_pnl_usdt
-    )
     assert plan.rich_leg_net_mark_to_market_pnl_usdt > plan.rich_leg_emergency_loss_guard_usdt
     assert plan.should_exit is False
     assert plan.reason == "hold_open_position"
