@@ -1,6 +1,6 @@
 # Exchange Convergence
 
-A unified, public-data-only Bitget–MEXC cross-venue convergence **paper simulation**. The system compares the same USDT-margined perpetual contract on both venues, sells the relatively rich venue and buys the relatively cheap venue, and only simulates a paired position when the forecast, execution, funding, risk and accounting gates all pass.
+A unified, public-data-only Bitget–MEXC cross-venue convergence **paper simulation**. The system compares the same USDT-margined perpetual contract on both venues, sells the relatively rich venue and buys the relatively cheap venue, and only simulates a paired position when the independent forecast, executable-book, deterministic fee/slippage, portfolio and accounting checks pass.
 
 **No real orders, private API endpoints, testnet orders, deposits or withdrawals are used.**
 
@@ -10,7 +10,7 @@ There is one recurring foreground operating cycle: the **🚦 LIVE PAPER SIMULAT
 
 Source-code pushes run CI but do not start a long capture cycle. Auxiliary research and diagnostic workflows are manual-only and do not create a second recurring strategy runner. The foreground cycle owns observation, research, decision, execution simulation, risk management and accounting.
 
-A `NO_TRADE` result is a valid operating outcome. The system must not weaken a gate, substitute an unmeasured cost with zero, or create a position merely to demonstrate activity.
+A `NO_TRADE` result is a valid operating outcome. The system must not weaken a gate, replace missing fee/depth evidence with zero, or create a position merely to demonstrate activity.
 
 ## Strategy contract
 
@@ -20,7 +20,7 @@ A `NO_TRADE` result is a valid operating outcome. The system must not weaken a g
 - Portfolio: one best paired opportunity at a time; equal-notional legs; no averaging, pyramiding or overlapping positions.
 - Paper sizing: 100 USDT total simulated capital, split 50 USDT per venue; 2× leverage per leg; target 100 USDT notional per leg (up to 200 USDT combined gross notional), subject to contract minimums, precision, executable depth and available paper balance. The legacy 10 USDT no-trade account is migrated by recording a one-time 90 USDT virtual capital contribution; it is not trading P&L.
 - Leverage assumption: 2× per leg. This is a simulation parameter, not a request to change any exchange account.
-- Switching: a new candidate must clear the remaining value of the current position plus complete switching costs and the configured hurdle.
+- Switching: a new candidate must clear the remaining value of the current position plus observable exit/entry fees and book-walk execution impact, and the configured hurdle.
 - Exits: tested convergence, economic remaining-value, holding-horizon and risk rules. A failed or partial leg is handled through the paired-execution and emergency-unwind state machine.
 
 ## Unified cycle
@@ -34,7 +34,7 @@ flowchart TD
     C --> F[Fresh executable-book cost model]
     E --> G[Candidate net-value and risk gates]
     F --> G
-    H[Funding history and current rates] --> G
+    H[Funding history and current rates] --> K
     G --> I[ENTER / HOLD / EXIT / SWITCH / NO_TRADE]
     I --> J[Paired paper fills and failure recovery]
     J --> K[Persistent ledger, equity and drawdown]
@@ -56,7 +56,17 @@ A candidate forecast is not authorized merely because its spread is large or its
 
 ### Execution and accounting
 
-The execution model walks current venue-specific depth, applies the effective taker-fee schedule, accounts for funding, estimates slippage/impact and legging risk, and checks venue-specific margin exposure. It simulates sequential and partial fills, failure handling, emergency hedging/unwind, exits and switching. Paper-ledger writes are idempotent and persisted across workflow runs. Every completed cycle also appends a timestamped mark-to-market point to `paper-state/equity_curve.jsonl` and regenerates `equity_curve.csv` plus `equity_curve.svg`. The curve includes realized and unrealized P&L, peak equity, drawdown and mark-quality status; unavailable marks remain explicit gaps rather than being forward-filled. Legacy flat history is reconstructed only where the historical ledgers prove that no positions were opened or closed.
+
+### Deterministic profitability cost budget
+
+The entry profitability gate deducts only four candidate-specific amounts:
+
+- Entry taker fees and exit taker fees, calculated from each venue's published contract fee metadata and the modeled fill notionals.
+- Entry slippage and immediate round-trip exit slippage, calculated by walking the captured order books and comparing each fill VWAP with that venue's midpoint. This is deterministic for the captured snapshot, not a guarantee of the future exit book.
+
+Future funding estimates, capital-lockup APR, execution-delay and legging-risk percentiles, emergency-unwind scenario losses, funding uncertainty and model-uncertainty reserves do **not** reduce forecast expected P&L. They are uncertain assumptions or stress scenarios, not deterministic expenses. Actual funding settlements remain included in realized paper P&L. Sequential-entry and emergency-unwind simulations remain operational pass/fail safeguards, but their hypothetical losses are not charged as expected costs.
+
+The execution model walks current venue-specific depth, applies the effective taker-fee schedule, calculates entry/exit slippage from modeled fill VWAPs versus venue midpoints, and checks venue-specific margin exposure. Sequential-entry and emergency-unwind replays remain hard execution-safety checks; their scenario losses are not added as expected expenses. Settled funding is reconciled into realized paper P&L when a position exits. The model simulates partial fills, failure handling, exits and switching. Paper-ledger writes are idempotent and persisted across workflow runs. Every completed cycle also appends a timestamped mark-to-market point to `paper-state/equity_curve.jsonl` and regenerates `equity_curve.csv` plus `equity_curve.svg`. The curve includes realized and unrealized P&L, peak equity, drawdown and mark-quality status; unavailable marks remain explicit gaps rather than being forward-filled. Legacy flat history is reconstructed only where the historical ledgers prove that no positions were opened or closed.
 
 
 The latest generated curve is also published to the repository's default `main` branch after the durable paper-state commit, so it is visible directly from the repository overview rather than requiring users to switch branches. The `paper-state` branch remains the canonical append-only ledger; the root-level SVG and CSV are presentation mirrors.
