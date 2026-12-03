@@ -38,6 +38,8 @@ def make_friction(**overrides: D) -> TradeFriction:
         "exit_fees_usdt": D("1"),
         "entry_slippage_usdt": D("1"),
         "exit_slippage_usdt": D("1"),
+        "execution_delay_cost_usdt": D("0"),
+        "funding_cash_flow_usdt": D("0"),
     }
     values.update(overrides)
     return TradeFriction(**values)
@@ -81,12 +83,16 @@ def test_friction_builder_counts_two_legs_at_entry_and_exit() -> None:
     friction = build_trade_friction(
         entry_fills=entry,
         exit_fills=exit_fills,
+        execution_delay_cost_usdt=D("0.1"),
+        funding_cash_flow_usdt=D("-0.5"),
     )
     assert friction.entry_fees_usdt == D("0.200")
     assert friction.exit_fees_usdt == D("0.200")
     assert friction.entry_slippage_usdt == D("2")
     assert friction.exit_slippage_usdt == D("2")
-    assert friction.net_frictions_usdt == D("4.4")
+    assert friction.deterministic_costs_usdt == D("4.5")
+    assert friction.funding_cash_flow_usdt == D("-0.5")
+    assert friction.net_frictions_usdt == D("5.0")
 
 
 def test_profitability_gate_approves_only_after_all_costs_are_covered() -> None:
@@ -108,7 +114,7 @@ def test_profitability_gate_rejects_gross_profit_below_cumulative_costs() -> Non
         minimum_net_profit_usdt=D("0"),
     )
     assert decision.approved is False
-    assert "does not cover deterministic fees and slippage" in decision.reason
+    assert "does not cover net fees, slippage, delay and funding" in decision.reason
 
 
 def test_profitability_gate_accepts_only_positive_net_after_hurdle() -> None:
@@ -121,26 +127,24 @@ def test_profitability_gate_accepts_only_positive_net_after_hurdle() -> None:
     assert decision.expected_net_pnl_usdt == D("1.01")
 
 
-def test_only_deterministic_fees_and_slippage_enter_profitability() -> None:
-    friction = make_friction()
-    decision = evaluate_profitability(
-        expected_gross_pnl_usdt=D("6"),
-        frictions=friction,
-        minimum_net_profit_usdt=D("1"),
+def test_positive_funding_receipt_reduces_net_costs_and_negative_rate_adds_costs() -> None:
+    positive = make_friction(
+        execution_delay_cost_usdt=D("0.25"),
+        funding_cash_flow_usdt=D("0.50"),
     )
-    assert friction.deterministic_costs_usdt == D("4")
-    assert friction.net_frictions_usdt == D("4")
-    assert decision.expected_net_pnl_usdt == D("2")
-    assert decision.approved is True
-    for excluded in (
-        "funding_cash_flow_usdt",
-        "execution_delay_cost_usdt",
-        "capital_lockup_cost_usdt",
-        "legging_risk_reserve_usdt",
-        "emergency_exit_reserve_usdt",
-        "model_uncertainty_reserve_usdt",
-    ):
-        assert not hasattr(friction, excluded)
+    negative = make_friction(
+        execution_delay_cost_usdt=D("0.25"),
+        funding_cash_flow_usdt=D("-0.50"),
+    )
+    assert positive.deterministic_costs_usdt == D("4.25")
+    assert positive.net_frictions_usdt == D("3.75")
+    assert negative.deterministic_costs_usdt == D("4.25")
+    assert negative.net_frictions_usdt == D("4.75")
+    assert positive.net_frictions_usdt < negative.net_frictions_usdt
+    assert not hasattr(positive, "capital_lockup_cost_usdt")
+    assert not hasattr(positive, "legging_risk_reserve_usdt")
+    assert not hasattr(positive, "emergency_exit_reserve_usdt")
+    assert not hasattr(positive, "model_uncertainty_reserve_usdt")
 
 
 def test_require_profitable_trade_fails_closed() -> None:
@@ -157,6 +161,8 @@ def test_friction_builder_requires_both_legs_on_both_sides() -> None:
         build_trade_friction(
             entry_fills=(),
             exit_fills=(),
+            execution_delay_cost_usdt=D("0"),
+            funding_cash_flow_usdt=D("0"),
         )
 
 
@@ -267,6 +273,8 @@ def test_friction_builder_rejects_exit_quantity_mismatch() -> None:
         build_trade_friction(
             entry_fills=entry,
             exit_fills=mismatched_exit,
+            execution_delay_cost_usdt=D("0"),
+            funding_cash_flow_usdt=D("0"),
         )
 
 
@@ -323,6 +331,8 @@ def test_authorized_pair_entry_requires_and_returns_net_profit_approval() -> Non
         mexc_book=mexc,
         entry_fills=entry_costs,
         exit_fills=exit_costs,
+        execution_delay_cost_usdt=D("0"),
+        funding_cash_flow_usdt=D("0"),
         now_ms=100_000,
         bitget_clock_offset_ms=0,
         mexc_clock_offset_ms=0,
@@ -370,6 +380,8 @@ def test_authorized_pair_entry_rejects_insufficient_expected_profit() -> None:
             mexc_book=mexc,
             entry_fills=entry_costs,
             exit_fills=exit_costs,
+            execution_delay_cost_usdt=D("0"),
+            funding_cash_flow_usdt=D("0"),
             now_ms=100_000,
             bitget_clock_offset_ms=0,
             mexc_clock_offset_ms=0,
@@ -395,6 +407,8 @@ def test_friction_builder_rejects_exit_side_that_does_not_close_position() -> No
         build_trade_friction(
             entry_fills=entry,
             exit_fills=wrong_side_exit,
+            execution_delay_cost_usdt=D("0"),
+            funding_cash_flow_usdt=D("0"),
         )
 
 
