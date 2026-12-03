@@ -983,7 +983,7 @@ class ExitPlan:
     cheap_leg_mark_to_market_pnl_usdt: Decimal
     rich_leg_net_mark_to_market_pnl_usdt: Decimal
     cheap_leg_net_mark_to_market_pnl_usdt: Decimal
-    venue_pnl_rounding_adjustment_usdt: Decimal
+    venue_pnl_rounding_residual_usdt: Decimal
     rich_leg_margin_used_usdt: Decimal
     cheap_leg_margin_used_usdt: Decimal
     combined_margin_used_usdt: Decimal
@@ -1277,19 +1277,16 @@ def build_exit_plan(
     )
     net_mark_to_market = mark_to_market - cumulative_net_costs
     venue_sum = rich_net_pnl + cheap_net_pnl
-    venue_pnl_rounding_adjustment = net_mark_to_market - venue_sum
-    if abs(venue_pnl_rounding_adjustment) > PNL_RECONCILIATION_TOLERANCE_USDT:
+    venue_pnl_rounding_residual = net_mark_to_market - venue_sum
+    if abs(venue_pnl_rounding_residual) > PNL_RECONCILIATION_TOLERANCE_USDT:
         raise ValueError(
             "per_venue_net_mark_to_market_does_not_reconcile: "
-            f"delta={venue_pnl_rounding_adjustment} exceeds "
+            f"delta={venue_pnl_rounding_residual} exceeds "
             f"{PNL_RECONCILIATION_TOLERANCE_USDT} USDT tolerance"
         )
-    # Decimal context rounding can leave an immaterial sub-atto-USDT
-    # remainder when pair-level and venue-level costs are aggregated in a
-    # different order. Allocate only that bounded residual to the cheap leg.
-    cheap_net_pnl += venue_pnl_rounding_adjustment
-    if rich_net_pnl + cheap_net_pnl != net_mark_to_market:
-        raise ValueError("per_venue_net_mark_to_market_does_not_reconcile_after_rounding_adjustment")
+    # Keep independently computed venue values intact. Pair net P&L is
+    # authoritative for the stop; this bounded residual is reported separately
+    # rather than changing either leg's Decimal mark to force an exact sum.
 
     combined_margin_used = rich_margin_used + cheap_margin_used
     pair_loss_guard = -(
@@ -1339,7 +1336,7 @@ def build_exit_plan(
         cheap_leg_mark_to_market_pnl_usdt=cheap_leg_mark_to_market,
         rich_leg_net_mark_to_market_pnl_usdt=rich_net_pnl,
         cheap_leg_net_mark_to_market_pnl_usdt=cheap_net_pnl,
-        venue_pnl_rounding_adjustment_usdt=venue_pnl_rounding_adjustment,
+        venue_pnl_rounding_residual_usdt=venue_pnl_rounding_residual,
         rich_leg_margin_used_usdt=rich_margin_used,
         cheap_leg_margin_used_usdt=cheap_margin_used,
         combined_margin_used_usdt=combined_margin_used,
