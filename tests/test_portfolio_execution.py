@@ -9,7 +9,6 @@ from exchange_convergence.execution import BookFill
 from exchange_convergence.models import OrderSide
 from exchange_convergence.paper import PaperPosition
 from exchange_convergence.portfolio_execution import (
-    _funding_forecast,
     _read_clock_calibrations,
     build_candidate_authorization,
     build_exit_plan,
@@ -95,39 +94,6 @@ def _write_funding(path, rows):
     path.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
 
 
-def test_funding_forecast_respects_next_rate_update_vs_next_settlement():
-    now = 1_700_000_000_000
-    rows = []
-    for venue, symbol, historical_rate, current_rate, reference_kind, reference_ms in (
-        ("bitget", "BTCUSDT", "0.00005", "0.0001", "next_rate_update", now + 30 * 60_000),
-        ("mexc", "BTC_USDT", "0.00001", "0.00002", "next_settlement", now + 60 * 60_000),
-    ):
-        for index in range(8):
-            rows.append({
-                "base_asset": "BTC", "venue": venue, "symbol": symbol,
-                "source": "public_historical_funding_endpoint",
-                "settlement_timestamp_ms": now - (31 - index * 4) * 3_600_000,
-                "funding_rate": historical_rate,
-            })
-        rows.append({
-            "base_asset": "BTC", "venue": venue, "symbol": symbol,
-            "record_type": "current_estimate", "captured_at_ms": now,
-            "funding_interval_hours": "4", "funding_rate": current_rate,
-            "funding_time_reference_kind": reference_kind,
-            "funding_time_reference_ms": reference_ms,
-        })
-    cash, uncertainty, detail = _funding_forecast(
-        rows, asset="BTC", bitget_symbol="BTCUSDT", mexc_symbol="BTC_USDT",
-        rich_venue="bitget", horizon_hours=24, notional_usdt=D("10"), now_ms=now,
-    )
-    assert detail["bitget"]["settlements"] == 6
-    assert detail["mexc"]["settlements"] == 6
-    assert detail["bitget"]["current_rate_applied"] is False
-    assert detail["mexc"]["current_rate_applied"] is True
-    assert cash == D("0.0023")
-    assert uncertainty == 0
-
-
 @pytest.mark.parametrize(
     ("bitget_qty_step", "mexc_qty_step", "minimum_paired_notional"),
     [
@@ -145,25 +111,6 @@ def test_candidate_authorization_joins_forecast_books_funding_and_all_costs(
     depth = _write_common_inputs(
         tmp_path, now, bitget_qty_step=bitget_qty_step, mexc_qty_step=mexc_qty_step
     )
-    funding_path = tmp_path / "funding.jsonl"
-    funding_rows = []
-    for venue, symbol, rate in (
-        ("bitget", "BTCUSDT", "0.00001"),
-        ("mexc", "BTC_USDT", "0.00001"),
-    ):
-        for index in range(8):
-            funding_rows.append({
-                "base_asset": "BTC", "venue": venue, "symbol": symbol,
-                "source": "public_historical_funding_endpoint",
-                "settlement_timestamp_ms": now - (index + 1) * 4 * 3_600_000,
-                "funding_rate": rate,
-            })
-        funding_rows.append({
-            "base_asset": "BTC", "venue": venue, "symbol": symbol,
-            "source": "public_current_funding_endpoint", "record_type": "current_estimate",
-            "captured_at_ms": now, "funding_interval_hours": "4", "funding_rate": rate,
-        })
-    _write_funding(funding_path, funding_rows)
     research_path = tmp_path / "research.jsonl"
     current_spread = 100 * math.log(102.01 / 100.01)
     research_rows = [
@@ -209,14 +156,23 @@ def test_candidate_authorization_joins_forecast_books_funding_and_all_costs(
     report["validated_at_ms"] = now - 100
     authorization, diagnostic = build_candidate_authorization(
         asset="BTC", candidate_forecast=candidate, forecast_report=report,
-        depth_dir=depth, funding_observations_path=funding_path,
+        depth_dir=depth,
         research_observations_path=research_path, now_ms=now,
     )
     assert authorization.decision.approved
     assert authorization.frictions.entry_fees_usdt > 0
     assert authorization.frictions.exit_fees_usdt > 0
-    assert authorization.frictions.capital_lockup_cost_usdt > 0
-    assert authorization.frictions.legging_risk_reserve_usdt > 0
+    assert authorization.frictions.deterministic_costs_usdt == (
+        authorization.frictions.entry_fees_usdt
+        + authorization.frictions.exit_fees_usdt
+        + authorization.frictions.entry_slippage_usdt
+        + authorization.frictions.exit_slippage_usdt
+    )
+    assert diagnostic["deterministic_costs_usdt"]["total"] == str(
+        authorization.frictions.deterministic_costs_usdt
+    )
+    assert any("future funding estimates" in item
+               for item in diagnostic["excluded_from_expected_profitability_costs"])
     assert diagnostic["sequential_execution_stress"]["entry_replay_complete"] is True
     assert diagnostic["requested_target_notional_per_leg_usdt"] == "100"
     assert D(diagnostic["target_notional_per_leg_usdt"]) <= D("99.99")
@@ -283,7 +239,8 @@ def test_exit_plan_reconciles_funding_and_detects_convergence_target(tmp_path):
     assert plan.should_exit
     assert "50_percent_basis_convergence_target" in plan.reason
     assert plan.funding_cash_flow_usdt > 0
-    assert plan.additional_costs_usdt > 0
+    assert plan.additional_costs_usdt == 0
+    assert sum(plan.additional_costs_by_venue_usdt.values(), D("0")) == 0
     assert plan.mark_to_market_pnl_usdt is not None
 
 
