@@ -7,7 +7,7 @@ from decimal import Decimal as D
 
 from exchange_convergence.execution import BookFill
 from exchange_convergence.models import OrderSide
-from exchange_convergence.paper import PaperPosition
+from exchange_convergence.paper import PaperLedger, PaperPosition
 from exchange_convergence.portfolio_execution import (
     _funding_forecast,
     _read_clock_calibrations,
@@ -228,6 +228,49 @@ def test_candidate_authorization_joins_forecast_books_funding_and_all_costs(
     assert paired_notional >= minimum_paired_notional
     assert notional_gap <= paired_notional * D("0.01")
     assert diagnostic["venue_balances_usdt"] == {"bitget": "50", "mexc": "50"}
+
+    # An exploratory trial proceeds without a model forecast or positive
+    # expected-net-profit decision while preserving execution and accounting checks.
+    observation = {
+        "base_asset": "BTC",
+        "quality_pass": True,
+        "observed_at_ms": research_rows[-1]["observed_at_ms"],
+        "signed_spread_100_ln": str(current_spread),
+        "rich_venue": "bitget",
+    }
+    exploratory, exploratory_diagnostic = build_candidate_authorization(
+        asset="BTC",
+        candidate_forecast=None,
+        forecast_report=None,
+        candidate_observation=observation,
+        depth_dir=depth,
+        funding_observations_path=funding_path,
+        research_observations_path=research_path,
+        execution_risk_observations_path=research_path,
+        now_ms=now,
+    )
+    assert exploratory.authorization_mode == "exploratory_paper_only"
+    assert exploratory.forecast is None
+    assert exploratory.decision is None
+    assert exploratory_diagnostic["forecast_available"] is False
+    assert exploratory_diagnostic["profitability_gate_applied"] is False
+    assert exploratory_diagnostic["net_frictions_usdt"] is not None
+
+    ledger_path = tmp_path / "exploratory-paper-ledger.jsonl"
+    ledger = PaperLedger(ledger_path)
+    ledger.book_entry(
+        position_id="exploratory-cycle:BTC",
+        symbol="BTC",
+        entry_timestamp_ms=now,
+        authorization=exploratory,
+    )
+    event = json.loads(ledger_path.read_text(encoding="utf-8").splitlines()[0])
+    assert event["authorization_mode"] == "exploratory_paper_only"
+    assert event["forecast"] is None
+    assert event["profitability"] is None
+    restored = PaperLedger(ledger_path)
+    assert len(restored.open_positions) == 1
+    assert restored.open_positions[0].symbol == "BTC"
 
 
 def test_exit_plan_reconciles_funding_and_detects_convergence_target(tmp_path):
