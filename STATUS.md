@@ -1,5 +1,12 @@
 # Project status
 
+## Exploratory paper-entry policy — 2026-12-03
+
+- The foreground runner now selects entry candidates from the shadow observer's latest quality-passed spread observations. Candidate-specific out-of-sample forecast eligibility and positive expected-net-profit authorization are removed from the exploratory paper-entry path.
+- Missing forecasts are recorded as unavailable, not replaced with invented probabilities or expected returns. Profitability is not used as an entry veto; realized P&L and full modeled fees, slippage, funding, lockup, legging and emergency-unwind costs remain recorded for post-trade analysis.
+- Mandatory execution controls remain: common USDT-perpetual contract identity, research-quality observations, current fresh synchronized paired depth, explicit clock calibration, complete current/historical funding records, fee and contract metadata, exchange minimum quantities/notional, quantity-step rounding, maximum 1% pair-notional imbalance, prefunded per-venue margin, sequential/partial-fill replay and emergency-unwind stress, and empirical legging-risk evidence.
+- This remains strictly local paper accounting. No private exchange endpoints, authenticated orders, testnet orders, transfers or withdrawals were enabled. An entry can lose money; the objective is to collect realized execution and convergence evidence, not claim forecast-backed profitability.
+
 ## Run #225 release-permission fallback and #226 status — 2026-12-03
 
 - Run [#225](https://github.com/takenthatusernameis-collab/EXCHANGE-CONVERGENCE/actions/runs/46997103240) completed the full market-data, research, portfolio-decision, paper-ledger persistence, equity-curve publication and 30-day artifact-upload pipeline. The final daily GitHub Release creation alone failed with HTTP 403 `Resource not accessible by integration`; no earlier workflow step failed.
@@ -24,7 +31,7 @@
 
 - The paper strategy evaluator and paper-entry authorization path are enabled on every completed cycle. `strategy_entries_enabled` means the evaluator is running; `paper_entry_authorized` reports whether a candidate passed this cycle's complete gates.
 - Multi-day capture, persistence and incremental-protocol canary metrics are reported as operational reliability warnings. They are not a global kill switch for exploratory paper entries in current `paper_cycle.py`; that behavior is covered by regression tests.
-- Candidate-specific controls remain mandatory: independent holdout forecast, fresh synchronized executable books, clock calibration, complete historical/current funding evidence, contract precision and minimums, balanced sequential fills, legging/emergency-unwind stress, complete costs, positive net expected value and venue margin. Missing evidence still produces `NO_TRADE`.
+- Candidate-specific execution controls remain mandatory: fresh synchronized executable books, clock calibration, complete historical/current funding evidence, contract precision and minimums, balanced sequential fills, legging/emergency-unwind stress, measured costs and venue margin. Forecast validation and positive expected net value are research diagnostics, not paper-entry gates.
 - The owner-only GitHub recovery command is `/activate-live-paper-simulation` as a new comment on an open repository issue. Its bridge cancels only foreground runs older than two hours, preserves recent queued/running runs, and dispatches a fresh cycle only when the foreground runner is idle. No exchange orders or private endpoints are introduced.
 
 ## Current operating state — paper evaluator enabled, entries fail closed individually
@@ -47,7 +54,7 @@
 - 180-day matched daily basis history with durable state and explicit source-quality checks.
 - Historical/current funding capture for the common universe, plus candidate-specific settlement-horizon forecasting and uncertainty reserves.
 - Chronological, non-overlapping 24-hour convergence model with independent holdout blocks, calibrated scenario probabilities, Brier baseline comparison and report-hash verification.
-- Candidate-specific execution authorization using exchange contract metadata, fee schedules, depth walking, precision/minimum-order constraints, sequential/partial-fill stress, emergency-unwind reserve, funding, capital lockup and empirical legging-risk observations.
+- Exploratory candidate execution authorization using exchange contract metadata, fee schedules, depth walking, precision/minimum-order constraints, sequential/partial-fill stress, emergency-unwind reserve, funding, capital lockup and empirical legging-risk observations; no forecast or profitability veto.
 - Append-only paper ledger with separate venue cash, reserved margin, matched entry/exit fills, per-venue realized P&L, funding/cost reconciliation and restart reconstruction.
 - Unified portfolio state machine with ENTER, HOLD, EXIT, SWITCH and NO_TRADE decisions; switching requires a horizon-matched remaining-value forecast and complete switching-cost hurdle. Multi-day capture/persistence/canary reliability is reported as operational telemetry; candidate-specific authorization remains the entry gate. Existing positions remain eligible for safe exit management.
 - Durable `paper-state` and `research-state` branches, audit reports, compact artifacts and daily full-evidence Release publishing.
@@ -60,7 +67,7 @@
 3. **Multi-day operational reliability is still accumulating.** The rolling capture and incremental-depth canary thresholds require genuine repeated cycles across multiple UTC days. These metrics qualify infrastructure reliability but do not globally suppress exploratory paper-entry evaluation in current main.
 4. **Historical basis is a daily-close proxy.** It does not reconstruct historical bid/ask spreads, depth, fees, funding or fills. Execution and risk costs are therefore evaluated against current refreshed books and observed execution-risk data.
 5. **Venue capital is pre-funded in the paper model.** No real transfer or rebalancing occurs. Cross-venue transfer delays/costs are not part of this strategy policy because each venue is funded independently; this assumption must remain explicit.
-6. **No profitability claim is established.** A validated forecast is necessary but insufficient; net expected value must remain positive after all measured and reserved frictions.
+6. **No profitability claim is established.** Exploratory paper entries may have negative projected or realized economics because forecasts and positive expected-net-profit are no longer authorization requirements.
 
 ## Latest verified inventory audit
 - Bitget USDT-FUTURES inventory: **902**, all 902 qualified as USDT-linear perpetuals.
