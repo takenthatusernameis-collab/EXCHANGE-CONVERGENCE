@@ -133,7 +133,6 @@ def test_candidate_authorization_joins_forecast_books_funding_and_all_costs(
         })
     _write_funding(funding_path, funding_rows)
     research_path = tmp_path / "research.jsonl"
-    research_path = tmp_path / "research.jsonl"
     current_spread = 100 * math.log(102.01 / 100.01)
     research_rows = [
         {
