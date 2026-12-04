@@ -15,7 +15,7 @@
 | Net trading P&L | -0.23 USDT |
 | Return on funded capital | -0.23% |
 | Maximum recorded drawdown | 0.23% |
-| Completed cycle points | 47 |
+| Completed cycle points | 48 |
 | Valid equity marks | 46 |
 | Open positions at latest valid mark | 0 |
 | Latest decision | **NO_TRADE** |
