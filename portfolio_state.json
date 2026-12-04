@@ -2,8 +2,8 @@
   "accounting_status": "append_only_venue_reconciled_paper_ledger; real_orders_disabled",
   "activation_blockers": [],
   "available_margin_by_venue_usdt": {
-    "bitget": "0.11212228852000000000000000",
-    "mexc": "3.72000848000000"
+    "bitget": "51.67197445522000000000000002",
+    "mexc": "47.37390137510000000000000001"
   },
   "capital_contribution_by_venue_this_cycle_usdt": {
     "bitget": 0.0,
@@ -14,43 +14,36 @@
   "equity_curve": {
     "csv_path": "paper-state/equity_curve.csv",
     "jsonl_path": "paper-state/equity_curve.jsonl",
-    "latest_equity_usdt": 99.76887008652,
-    "latest_mark_status": "new_position_opened_marking_deferred_until_next_fresh_cycle",
+    "latest_equity_usdt": 99.04587583032,
+    "latest_mark_status": "realized_only_no_open_positions",
     "markdown_path": "paper-state/equity_curve.md",
-    "point_count": 48,
+    "point_count": 49,
     "svg_path": "paper-state/equity_curve.svg",
-    "valid_mark_count": 46
+    "valid_mark_count": 47
   },
-  "equity_status": "new_position_opened_marking_deferred_until_next_fresh_cycle",
-  "equity_usdt": null,
+  "equity_status": "realized_only_no_open_positions",
+  "equity_usdt": 99.04587583032,
   "initial_capital_usdt": 100.0,
-  "last_cycle_id": "47297466855:1",
-  "last_decision": "ENTER",
-  "max_drawdown_pct": 0.23112991348000375,
-  "open_positions": [
-    {
-      "entry_timestamp_ms": 1796374151648,
-      "position_id": "47297466855:1:STABLE",
-      "rich_venue": "bitget",
-      "symbol": "STABLE"
-    }
-  ],
-  "open_positions_count": 1,
+  "last_cycle_id": "47385706482:1",
+  "last_decision": "EXIT",
+  "max_drawdown_pct": 0.95412416968,
+  "open_positions": [],
+  "open_positions_count": 0,
   "operational_reliability": {
     "blockers": [
-      "incremental protocol canary success rate: 26/30 below 95%"
+      "incremental protocol canary success rate: 27/31 below 95%"
     ],
     "canary_days": 4,
     "canary_history_path": "paper-state/incremental_depth_canary_history.jsonl",
-    "canary_runs": 30,
-    "canary_success_rate": 0.8666666666666667,
-    "canary_successes": 26,
-    "capture_cycles": 42,
-    "capture_days": 3,
-    "latest_persisted_cycle_id": "47131179287:1",
-    "max_capture_gap_hours": 10.6286,
-    "observed_mexc_gap_recovery_events": 21,
-    "portfolio_state_cycle_id": "47131179287:1",
+    "canary_runs": 31,
+    "canary_success_rate": 0.8709677419354839,
+    "canary_successes": 27,
+    "capture_cycles": 43,
+    "capture_days": 4,
+    "latest_persisted_cycle_id": "47297466855:1",
+    "max_capture_gap_hours": 17.129006666666665,
+    "observed_mexc_gap_recovery_events": 22,
+    "portfolio_state_cycle_id": "47297466855:1",
     "ready": false,
     "scope": "hourly full-universe capture, durable paper-state branch continuity, repeated single-symbol public incremental-protocol canary, and deterministic synthetic gap-recovery self-test; not a full-universe continuous-stream certification",
     "state_persistence_confirmed": true,
@@ -58,24 +51,24 @@
     "window_days": 7
   },
   "operational_warnings": [
-    "incremental protocol canary success rate: 26/30 below 95%"
+    "incremental protocol canary success rate: 27/31 below 95%"
   ],
   "original_initial_capital_usdt": 10.0,
-  "paper_entry_authorized": true,
+  "paper_entry_authorized": false,
   "peak_equity_usdt": 100.0,
-  "realized_equity_usdt": 99.76887008652,
-  "realized_pnl_usdt": -0.23112991348,
+  "realized_equity_usdt": 99.04587583032,
+  "realized_pnl_usdt": -0.95412416968,
   "reserved_margin_by_venue_usdt": {
-    "bitget": "47.899665",
-    "mexc": "47.90295"
+    "bitget": "0",
+    "mexc": "0"
   },
   "schema_version": 2,
   "strategy_entries_enabled": true,
   "strategy_entry_mode": "evidence_gated_paper_only",
-  "unrealized_pnl_usdt": null,
-  "updated_at_utc": "2026-12-04T08:49:11.648686+00:00",
+  "unrealized_pnl_usdt": 0.0,
+  "updated_at_utc": "2026-12-04T17:42:06.882778+00:00",
   "venue_cash_balances_usdt": {
-    "bitget": "48.01178728852000000000000000",
-    "mexc": "51.62295848000000"
+    "bitget": "51.67197445522000000000000002",
+    "mexc": "47.37390137510000000000000001"
   }
 }
