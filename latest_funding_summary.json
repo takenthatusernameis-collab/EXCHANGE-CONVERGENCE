@@ -1,18 +1,24 @@
 {
-  "captured_at_utc": "2026-12-09T01:06:03.220688+00:00",
-  "common_universe_count": 512,
-  "complete_for_all_pairs": true,
+  "captured_at_utc": "2026-12-09T12:21:23.752982+00:00",
+  "common_universe_count": 513,
+  "complete_for_all_pairs": false,
   "counts": {
-    "bitget_current_records": 512,
-    "bitget_historical_records": 50760,
-    "mexc_current_records": 512,
-    "mexc_historical_records": 50784,
-    "pairs_attempted": 512,
-    "pairs_completed": 512
+    "bitget_current_records": 513,
+    "bitget_historical_records": 50769,
+    "mexc_current_records": 513,
+    "mexc_historical_records": 50791,
+    "pairs_attempted": 513,
+    "pairs_completed": 513
   },
   "current_funding_records_included": true,
-  "errors_count": 0,
-  "errors_sample": [],
+  "errors_count": 1,
+  "errors_sample": [
+    {
+      "error": "empty_funding_history",
+      "symbol": "ANUU_USDT",
+      "venue": "mexc"
+    }
+  ],
   "funding_observations_path": "funding_observations.jsonl",
   "limitations": [
     "Funding records are historical observations, not certainty about future rates.",
@@ -22,7 +28,7 @@
   ],
   "paper_entry_authorized": false,
   "schema_version": 2,
-  "status": "complete",
+  "status": "partial",
   "worker_count": 4,
   "zero_funding_assumed": false
 }
