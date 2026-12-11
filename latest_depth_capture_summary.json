@@ -1,13 +1,13 @@
 {
-  "started_at_utc_ms": 1796929684983,
-  "completed_at_utc_ms": 1796930004177,
-  "elapsed_seconds": 319.194,
+  "started_at_utc_ms": 1796981579852,
+  "completed_at_utc_ms": 1796981899382,
+  "elapsed_seconds": 319.53,
   "data_scope": "full returned USDT-linear perpetual inventory on each venue; depth subscriptions only for the common intersection",
   "selection_mode": "all_shared_qualifying_contracts",
   "bitget_exchange_contract_inventory_count": 926,
-  "mexc_exchange_contract_inventory_count": 1185,
-  "mexc_country_contract_overlay_count": 699,
-  "mexc_global_catalog_symbols_not_returned_by_country_overlay_count": 486,
+  "mexc_exchange_contract_inventory_count": 1174,
+  "mexc_country_contract_overlay_count": 692,
+  "mexc_global_catalog_symbols_not_returned_by_country_overlay_count": 482,
   "mexc_country_overlay_symbols_not_in_global_catalog_count": 0,
   "bitget_qualifying_usdt_linear_perpetual_count": 926,
   "mexc_qualifying_usdt_linear_perpetual_count": 1113,
@@ -541,33 +541,33 @@
   "screening_max_source_timestamp_skew_ms": 60000,
   "screening_observation_interval_ms": 60000,
   "stats": {
-    "bitget_subscription_requests": 513,
     "mexc_subscription_requests": 513,
+    "bitget_subscription_requests": 513,
     "bitget_subscribe": 513,
-    "bitget_depth": 406619,
-    "bitget_depth_snapshots": 406619,
+    "bitget_depth": 430812,
+    "bitget_depth_snapshots": 430812,
     "mexc_rs.sub.depth.full": 513,
-    "mexc_depth": 97929,
-    "mexc_depth_snapshots": 97929,
+    "mexc_depth": 106204,
+    "mexc_depth_snapshots": 106204,
     "mexc_pong": 120,
     "bitget_pong": 156,
-    "paired_depth_observations": 2051,
-    "paired_depth_quality_pass": 2046,
-    "paired_depth_quality_fail": 5
+    "paired_depth_observations": 2037,
+    "paired_depth_quality_pass": 2022,
+    "paired_depth_quality_fail": 15
   },
-  "median_bitget_book_age_ms": 1020,
-  "median_mexc_book_age_ms": 1727,
-  "median_source_timestamp_skew_ms": 1506,
+  "median_bitget_book_age_ms": 1026,
+  "median_mexc_book_age_ms": 1589,
+  "median_source_timestamp_skew_ms": 1432,
   "clock_calibrations": {
     "bitget": {
-      "offset_ms": 1,
-      "rtt_ms": 197,
-      "uncertainty_ms": 99
+      "offset_ms": -20,
+      "rtt_ms": 204,
+      "uncertainty_ms": 102
     },
     "mexc": {
-      "offset_ms": -3,
-      "rtt_ms": 205,
-      "uncertainty_ms": 103
+      "offset_ms": -32,
+      "rtt_ms": 223,
+      "uncertainty_ms": 112
     }
   },
   "selected_pair_count": 513,
@@ -1216,7 +1216,6 @@
     "CP",
     "CRO",
     "CRV",
-    "CSTOCK",
     "CT",
     "CTR",
     "CTSI",
@@ -1226,7 +1225,6 @@
     "CYBER",
     "CYS",
     "DAMD",
-    "DASHSTOCK",
     "DATA",
     "DEEP",
     "DEXE",
@@ -1543,7 +1541,6 @@
     "TRUST",
     "TRX",
     "TSLL",
-    "TSTOCK",
     "TURBO",
     "TUT",
     "TZA",
@@ -1731,7 +1728,6 @@
     "CP",
     "CRO",
     "CRV",
-    "CSTOCK",
     "CT",
     "CTR",
     "CTSI",
@@ -1741,7 +1737,6 @@
     "CYBER",
     "CYS",
     "DAMD",
-    "DASHSTOCK",
     "DATA",
     "DEEP",
     "DEXE",
@@ -2058,7 +2053,6 @@
     "TRUST",
     "TRX",
     "TSLL",
-    "TSTOCK",
     "TURBO",
     "TUT",
     "TZA",
@@ -2123,2061 +2117,2069 @@
     "ZRO",
     "ZRX"
   ],
-  "bitget_no_depth_snapshot_symbols": [],
+  "bitget_no_depth_snapshot_symbols": [
+    "CSTOCK",
+    "DASHSTOCK",
+    "TSTOCK"
+  ],
   "mexc_no_depth_snapshot_symbols": [],
-  "no_paired_depth_snapshot_symbols": [],
+  "no_paired_depth_snapshot_symbols": [
+    "CSTOCK",
+    "DASHSTOCK",
+    "TSTOCK"
+  ],
   "per_symbol_depth_snapshot_counts": {
-    "FIGHT": {
-      "bitget_depth_snapshots": 1859,
-      "mexc_depth_snapshots": 243
-    },
-    "CGPT": {
-      "bitget_depth_snapshots": 147,
-      "mexc_depth_snapshots": 152
-    },
-    "BASED": {
-      "bitget_depth_snapshots": 260,
-      "mexc_depth_snapshots": 167
-    },
-    "BIO": {
-      "bitget_depth_snapshots": 198,
-      "mexc_depth_snapshots": 138
-    },
-    "KMNO": {
-      "bitget_depth_snapshots": 199,
-      "mexc_depth_snapshots": 151
-    },
-    "IMX": {
-      "bitget_depth_snapshots": 235,
-      "mexc_depth_snapshots": 155
-    },
-    "ETHFI": {
-      "bitget_depth_snapshots": 1009,
-      "mexc_depth_snapshots": 187
-    },
-    "ALGO": {
-      "bitget_depth_snapshots": 2576,
-      "mexc_depth_snapshots": 351
-    },
-    "ETH": {
-      "bitget_depth_snapshots": 2964,
-      "mexc_depth_snapshots": 446
-    },
-    "GALA": {
-      "bitget_depth_snapshots": 949,
-      "mexc_depth_snapshots": 139
-    },
-    "LIT": {
-      "bitget_depth_snapshots": 1243,
-      "mexc_depth_snapshots": 200
-    },
-    "EVAA": {
-      "bitget_depth_snapshots": 3202,
-      "mexc_depth_snapshots": 824
-    },
-    "AKE": {
-      "bitget_depth_snapshots": 1960,
-      "mexc_depth_snapshots": 522
-    },
-    "AUCTION": {
-      "bitget_depth_snapshots": 310,
-      "mexc_depth_snapshots": 162
-    },
-    "JTO": {
-      "bitget_depth_snapshots": 1825,
-      "mexc_depth_snapshots": 238
-    },
-    "NVDL": {
-      "bitget_depth_snapshots": 2412,
-      "mexc_depth_snapshots": 218
-    },
     "ARB": {
-      "bitget_depth_snapshots": 2342,
-      "mexc_depth_snapshots": 246
-    },
-    "BWET": {
-      "bitget_depth_snapshots": 234,
-      "mexc_depth_snapshots": 109
+      "bitget_depth_snapshots": 1666,
+      "mexc_depth_snapshots": 219
     },
     "ARKM": {
-      "bitget_depth_snapshots": 3386,
-      "mexc_depth_snapshots": 162
+      "bitget_depth_snapshots": 3307,
+      "mexc_depth_snapshots": 159
     },
-    "KNC": {
-      "bitget_depth_snapshots": 1435,
-      "mexc_depth_snapshots": 144
+    "APT": {
+      "bitget_depth_snapshots": 1397,
+      "mexc_depth_snapshots": 171
     },
     "APE": {
-      "bitget_depth_snapshots": 3370,
-      "mexc_depth_snapshots": 164
-    },
-    "MEGA": {
-      "bitget_depth_snapshots": 565,
+      "bitget_depth_snapshots": 3293,
       "mexc_depth_snapshots": 148
     },
-    "BIGTIME": {
-      "bitget_depth_snapshots": 1146,
-      "mexc_depth_snapshots": 143
+    "LUMIA": {
+      "bitget_depth_snapshots": 2504,
+      "mexc_depth_snapshots": 245
     },
-    "KORU": {
-      "bitget_depth_snapshots": 3375,
-      "mexc_depth_snapshots": 817
-    },
-    "IOTX": {
-      "bitget_depth_snapshots": 2523,
-      "mexc_depth_snapshots": 444
-    },
-    "MSTU": {
-      "bitget_depth_snapshots": 3135,
-      "mexc_depth_snapshots": 505
-    },
-    "CELO": {
-      "bitget_depth_snapshots": 286,
-      "mexc_depth_snapshots": 143
-    },
-    "IBIT": {
-      "bitget_depth_snapshots": 1417,
-      "mexc_depth_snapshots": 118
-    },
-    "UMA": {
-      "bitget_depth_snapshots": 2824,
-      "mexc_depth_snapshots": 342
-    },
-    "QNT": {
-      "bitget_depth_snapshots": 1331,
-      "mexc_depth_snapshots": 192
-    },
-    "RIVER": {
-      "bitget_depth_snapshots": 1948,
-      "mexc_depth_snapshots": 309
-    },
-    "NOKSTOCK": {
-      "bitget_depth_snapshots": 321,
-      "mexc_depth_snapshots": 106
-    },
-    "BLESS": {
-      "bitget_depth_snapshots": 848,
-      "mexc_depth_snapshots": 273
-    },
-    "AVNT": {
-      "bitget_depth_snapshots": 1357,
-      "mexc_depth_snapshots": 168
-    },
-    "INJ": {
-      "bitget_depth_snapshots": 1136,
-      "mexc_depth_snapshots": 186
-    },
-    "BTC": {
-      "bitget_depth_snapshots": 3098,
-      "mexc_depth_snapshots": 627
-    },
-    "XRP": {
-      "bitget_depth_snapshots": 2788,
-      "mexc_depth_snapshots": 281
-    },
-    "TQQQ": {
-      "bitget_depth_snapshots": 3305,
-      "mexc_depth_snapshots": 564
-    },
-    "ENA": {
-      "bitget_depth_snapshots": 2995,
-      "mexc_depth_snapshots": 280
-    },
-    "XAU": {
-      "bitget_depth_snapshots": 2762,
-      "mexc_depth_snapshots": 426
-    },
-    "RAM": {
-      "bitget_depth_snapshots": 3224,
-      "mexc_depth_snapshots": 424
-    },
-    "ZEC": {
-      "bitget_depth_snapshots": 2905,
-      "mexc_depth_snapshots": 793
-    },
-    "BLUR": {
-      "bitget_depth_snapshots": 3422,
-      "mexc_depth_snapshots": 154
-    },
-    "HYPE": {
-      "bitget_depth_snapshots": 2648,
-      "mexc_depth_snapshots": 414
-    },
-    "XPL": {
-      "bitget_depth_snapshots": 2664,
-      "mexc_depth_snapshots": 382
-    },
-    "DOGE": {
-      "bitget_depth_snapshots": 2595,
-      "mexc_depth_snapshots": 211
-    },
-    "XAUT": {
-      "bitget_depth_snapshots": 2872,
-      "mexc_depth_snapshots": 367
-    },
-    "POL": {
-      "bitget_depth_snapshots": 1545,
-      "mexc_depth_snapshots": 181
-    },
-    "POWER": {
-      "bitget_depth_snapshots": 3347,
-      "mexc_depth_snapshots": 894
-    },
-    "COTI": {
-      "bitget_depth_snapshots": 3428,
-      "mexc_depth_snapshots": 161
-    },
-    "XPD": {
-      "bitget_depth_snapshots": 1296,
-      "mexc_depth_snapshots": 621
-    },
-    "SKL": {
-      "bitget_depth_snapshots": 3019,
-      "mexc_depth_snapshots": 265
-    },
-    "UNI": {
-      "bitget_depth_snapshots": 2526,
-      "mexc_depth_snapshots": 176
-    },
-    "SHELL": {
-      "bitget_depth_snapshots": 3139,
-      "mexc_depth_snapshots": 575
-    },
-    "DRAM": {
-      "bitget_depth_snapshots": 3074,
-      "mexc_depth_snapshots": 312
-    },
-    "DASHSTOCK": {
-      "bitget_depth_snapshots": 129,
-      "mexc_depth_snapshots": 123
+    "XVG": {
+      "bitget_depth_snapshots": 189,
+      "mexc_depth_snapshots": 158
     },
     "DYDX": {
       "bitget_depth_snapshots": 1756,
-      "mexc_depth_snapshots": 156
-    },
-    "CKB": {
-      "bitget_depth_snapshots": 2126,
-      "mexc_depth_snapshots": 241
-    },
-    "CAT": {
-      "bitget_depth_snapshots": 413,
-      "mexc_depth_snapshots": 146
-    },
-    "CHILLGUY": {
-      "bitget_depth_snapshots": 2702,
-      "mexc_depth_snapshots": 159
-    },
-    "BNB": {
-      "bitget_depth_snapshots": 2494,
-      "mexc_depth_snapshots": 304
-    },
-    "AAVE": {
-      "bitget_depth_snapshots": 2082,
-      "mexc_depth_snapshots": 198
-    },
-    "AVAX": {
-      "bitget_depth_snapshots": 2619,
-      "mexc_depth_snapshots": 160
-    },
-    "AVA": {
-      "bitget_depth_snapshots": 129,
-      "mexc_depth_snapshots": 139
-    },
-    "BARD": {
-      "bitget_depth_snapshots": 3407,
-      "mexc_depth_snapshots": 144
-    },
-    "BABY": {
-      "bitget_depth_snapshots": 3421,
-      "mexc_depth_snapshots": 161
-    },
-    "AT": {
-      "bitget_depth_snapshots": 3420,
-      "mexc_depth_snapshots": 143
-    },
-    "BCH": {
-      "bitget_depth_snapshots": 1923,
-      "mexc_depth_snapshots": 222
-    },
-    "ANDD": {
-      "bitget_depth_snapshots": 1682,
-      "mexc_depth_snapshots": 272
-    },
-    "EWY": {
-      "bitget_depth_snapshots": 3227,
-      "mexc_depth_snapshots": 369
-    },
-    "GRAM": {
-      "bitget_depth_snapshots": 1193,
-      "mexc_depth_snapshots": 147
-    },
-    "GRASS": {
-      "bitget_depth_snapshots": 2413,
-      "mexc_depth_snapshots": 338
-    },
-    "EWT": {
-      "bitget_depth_snapshots": 1064,
-      "mexc_depth_snapshots": 122
-    },
-    "FLUX": {
-      "bitget_depth_snapshots": 149,
-      "mexc_depth_snapshots": 145
-    },
-    "GGLL": {
-      "bitget_depth_snapshots": 1217,
-      "mexc_depth_snapshots": 189
-    },
-    "ETC": {
-      "bitget_depth_snapshots": 948,
-      "mexc_depth_snapshots": 160
-    },
-    "FARTCOIN": {
-      "bitget_depth_snapshots": 1583,
-      "mexc_depth_snapshots": 162
-    },
-    "CELR": {
-      "bitget_depth_snapshots": 130,
-      "mexc_depth_snapshots": 139
-    },
-    "ZRO": {
-      "bitget_depth_snapshots": 1324,
-      "mexc_depth_snapshots": 165
-    },
-    "SAFE": {
-      "bitget_depth_snapshots": 1607,
-      "mexc_depth_snapshots": 147
-    },
-    "MASK": {
-      "bitget_depth_snapshots": 137,
-      "mexc_depth_snapshots": 153
-    },
-    "LINK": {
-      "bitget_depth_snapshots": 3130,
-      "mexc_depth_snapshots": 215
-    },
-    "LINEA": {
-      "bitget_depth_snapshots": 149,
-      "mexc_depth_snapshots": 150
-    },
-    "LAB": {
-      "bitget_depth_snapshots": 1023,
-      "mexc_depth_snapshots": 197
-    },
-    "KITE": {
-      "bitget_depth_snapshots": 1932,
-      "mexc_depth_snapshots": 213
-    },
-    "LTC": {
-      "bitget_depth_snapshots": 1444,
-      "mexc_depth_snapshots": 178
-    },
-    "1000000MOG": {
-      "bitget_depth_snapshots": 1580,
-      "mexc_depth_snapshots": 148
-    },
-    "NEAR": {
-      "bitget_depth_snapshots": 2788,
-      "mexc_depth_snapshots": 194
-    },
-    "MVLL": {
-      "bitget_depth_snapshots": 2600,
-      "mexc_depth_snapshots": 492
-    },
-    "MUU": {
-      "bitget_depth_snapshots": 3052,
-      "mexc_depth_snapshots": 410
-    },
-    "NEWT": {
-      "bitget_depth_snapshots": 698,
-      "mexc_depth_snapshots": 143
-    },
-    "MAV": {
-      "bitget_depth_snapshots": 1595,
-      "mexc_depth_snapshots": 154
-    },
-    "ONDO": {
-      "bitget_depth_snapshots": 2067,
-      "mexc_depth_snapshots": 172
-    },
-    "DOLO": {
-      "bitget_depth_snapshots": 80,
-      "mexc_depth_snapshots": 147
-    },
-    "GUN": {
-      "bitget_depth_snapshots": 2539,
-      "mexc_depth_snapshots": 158
-    },
-    "INTW": {
-      "bitget_depth_snapshots": 2235,
-      "mexc_depth_snapshots": 718
-    },
-    "H": {
-      "bitget_depth_snapshots": 3074,
-      "mexc_depth_snapshots": 184
-    },
-    "INIT": {
-      "bitget_depth_snapshots": 2151,
-      "mexc_depth_snapshots": 235
-    },
-    "HUMA": {
-      "bitget_depth_snapshots": 1767,
-      "mexc_depth_snapshots": 150
-    },
-    "MARSCOIN": {
-      "bitget_depth_snapshots": 644,
-      "mexc_depth_snapshots": 187
-    },
-    "SOXX": {
-      "bitget_depth_snapshots": 3236,
-      "mexc_depth_snapshots": 212
-    },
-    "SOXS": {
-      "bitget_depth_snapshots": 3220,
-      "mexc_depth_snapshots": 545
-    },
-    "THETA": {
-      "bitget_depth_snapshots": 166,
-      "mexc_depth_snapshots": 146
-    },
-    "SOXL": {
-      "bitget_depth_snapshots": 3164,
-      "mexc_depth_snapshots": 874
-    },
-    "KSTR": {
-      "bitget_depth_snapshots": 634,
-      "mexc_depth_snapshots": 100
-    },
-    "LGELECTRONICS": {
-      "bitget_depth_snapshots": 100,
-      "mexc_depth_snapshots": 103
-    },
-    "DRIFT": {
-      "bitget_depth_snapshots": 796,
-      "mexc_depth_snapshots": 157
-    },
-    "IBB": {
-      "bitget_depth_snapshots": 174,
-      "mexc_depth_snapshots": 142
-    },
-    "UVXY": {
-      "bitget_depth_snapshots": 3057,
-      "mexc_depth_snapshots": 714
-    },
-    "USELESS": {
-      "bitget_depth_snapshots": 1652,
-      "mexc_depth_snapshots": 210
-    },
-    "TZA": {
-      "bitget_depth_snapshots": 788,
-      "mexc_depth_snapshots": 115
-    },
-    "USUAL": {
-      "bitget_depth_snapshots": 286,
-      "mexc_depth_snapshots": 159
-    },
-    "TRUST": {
-      "bitget_depth_snapshots": 983,
-      "mexc_depth_snapshots": 189
-    },
-    "VVV": {
-      "bitget_depth_snapshots": 1681,
-      "mexc_depth_snapshots": 218
-    },
-    "AXL": {
-      "bitget_depth_snapshots": 222,
-      "mexc_depth_snapshots": 154
-    },
-    "ESP": {
-      "bitget_depth_snapshots": 2127,
-      "mexc_depth_snapshots": 249
-    },
-    "SKUU": {
-      "bitget_depth_snapshots": 3050,
-      "mexc_depth_snapshots": 313
-    },
-    "SKDD": {
-      "bitget_depth_snapshots": 3404,
-      "mexc_depth_snapshots": 341
-    },
-    "SNXX": {
-      "bitget_depth_snapshots": 2975,
-      "mexc_depth_snapshots": 551
-    },
-    "RUNE": {
-      "bitget_depth_snapshots": 458,
-      "mexc_depth_snapshots": 154
-    },
-    "SOL": {
-      "bitget_depth_snapshots": 2991,
-      "mexc_depth_snapshots": 335
-    },
-    "SMH": {
-      "bitget_depth_snapshots": 2103,
-      "mexc_depth_snapshots": 167
-    },
-    "PIEVERSE": {
-      "bitget_depth_snapshots": 3004,
-      "mexc_depth_snapshots": 214
-    },
-    "PAXG": {
-      "bitget_depth_snapshots": 2687,
-      "mexc_depth_snapshots": 248
-    },
-    "PEPE": {
-      "bitget_depth_snapshots": 2075,
-      "mexc_depth_snapshots": 241
-    },
-    "PRL": {
-      "bitget_depth_snapshots": 1575,
-      "mexc_depth_snapshots": 141
-    },
-    "PENGU": {
-      "bitget_depth_snapshots": 1332,
-      "mexc_depth_snapshots": 165
-    },
-    "PONS": {
-      "bitget_depth_snapshots": 2295,
-      "mexc_depth_snapshots": 225
-    },
-    "PUNDIX": {
-      "bitget_depth_snapshots": 65,
-      "mexc_depth_snapshots": 143
-    },
-    "ONE": {
-      "bitget_depth_snapshots": 807,
-      "mexc_depth_snapshots": 199
-    },
-    "BTW": {
-      "bitget_depth_snapshots": 1406,
-      "mexc_depth_snapshots": 222
-    },
-    "EGLD": {
-      "bitget_depth_snapshots": 283,
-      "mexc_depth_snapshots": 149
-    },
-    "RVN": {
-      "bitget_depth_snapshots": 1606,
-      "mexc_depth_snapshots": 159
-    },
-    "WIF": {
-      "bitget_depth_snapshots": 1107,
-      "mexc_depth_snapshots": 152
-    },
-    "ADA": {
-      "bitget_depth_snapshots": 1540,
-      "mexc_depth_snapshots": 516
-    },
-    "WLD": {
-      "bitget_depth_snapshots": 1299,
-      "mexc_depth_snapshots": 153
-    },
-    "FF": {
-      "bitget_depth_snapshots": 826,
-      "mexc_depth_snapshots": 210
-    },
-    "ZKC": {
-      "bitget_depth_snapshots": 154,
-      "mexc_depth_snapshots": 155
-    },
-    "XLM": {
-      "bitget_depth_snapshots": 2002,
-      "mexc_depth_snapshots": 183
-    },
-    "WAL": {
-      "bitget_depth_snapshots": 550,
-      "mexc_depth_snapshots": 154
-    },
-    "API3": {
-      "bitget_depth_snapshots": 649,
-      "mexc_depth_snapshots": 169
-    },
-    "BAT": {
-      "bitget_depth_snapshots": 573,
-      "mexc_depth_snapshots": 150
-    },
-    "TREE": {
-      "bitget_depth_snapshots": 82,
-      "mexc_depth_snapshots": 144
-    },
-    "CC": {
-      "bitget_depth_snapshots": 417,
-      "mexc_depth_snapshots": 157
-    },
-    "XPT": {
-      "bitget_depth_snapshots": 1631,
-      "mexc_depth_snapshots": 593
-    },
-    "ZORA": {
-      "bitget_depth_snapshots": 170,
-      "mexc_depth_snapshots": 161
-    },
-    "DOT": {
-      "bitget_depth_snapshots": 2066,
-      "mexc_depth_snapshots": 155
-    },
-    "GRT": {
-      "bitget_depth_snapshots": 251,
-      "mexc_depth_snapshots": 158
-    },
-    "ZRX": {
-      "bitget_depth_snapshots": 40,
-      "mexc_depth_snapshots": 158
-    },
-    "SNX": {
-      "bitget_depth_snapshots": 166,
-      "mexc_depth_snapshots": 151
-    },
-    "AMDL": {
-      "bitget_depth_snapshots": 2333,
-      "mexc_depth_snapshots": 213
-    },
-    "ALLO": {
-      "bitget_depth_snapshots": 2142,
-      "mexc_depth_snapshots": 618
-    },
-    "ATH": {
-      "bitget_depth_snapshots": 245,
-      "mexc_depth_snapshots": 152
-    },
-    "OPENAI": {
-      "bitget_depth_snapshots": 1018,
-      "mexc_depth_snapshots": 303
-    },
-    "INX": {
-      "bitget_depth_snapshots": 182,
-      "mexc_depth_snapshots": 127
-    },
-    "ZIL": {
-      "bitget_depth_snapshots": 1522,
-      "mexc_depth_snapshots": 143
-    },
-    "LUMIA": {
-      "bitget_depth_snapshots": 276,
-      "mexc_depth_snapshots": 143
-    },
-    "BAN": {
-      "bitget_depth_snapshots": 315,
-      "mexc_depth_snapshots": 136
-    },
-    "BB": {
-      "bitget_depth_snapshots": 555,
-      "mexc_depth_snapshots": 199
-    },
-    "ANIME": {
-      "bitget_depth_snapshots": 230,
-      "mexc_depth_snapshots": 150
-    },
-    "FLOCK": {
-      "bitget_depth_snapshots": 204,
-      "mexc_depth_snapshots": 143
-    },
-    "SQQQ": {
-      "bitget_depth_snapshots": 3421,
-      "mexc_depth_snapshots": 599
-    },
-    "TAO": {
-      "bitget_depth_snapshots": 1816,
-      "mexc_depth_snapshots": 258
-    },
-    "TNSR": {
-      "bitget_depth_snapshots": 2872,
-      "mexc_depth_snapshots": 148
-    },
-    "SUI": {
-      "bitget_depth_snapshots": 2639,
-      "mexc_depth_snapshots": 237
-    },
-    "TBT": {
-      "bitget_depth_snapshots": 195,
-      "mexc_depth_snapshots": 128
-    },
-    "SPY": {
-      "bitget_depth_snapshots": 3036,
-      "mexc_depth_snapshots": 257
-    },
-    "STXSTOCK": {
-      "bitget_depth_snapshots": 1987,
-      "mexc_depth_snapshots": 971
-    },
-    "TAG": {
-      "bitget_depth_snapshots": 326,
-      "mexc_depth_snapshots": 174
-    },
-    "STRK": {
-      "bitget_depth_snapshots": 2869,
-      "mexc_depth_snapshots": 445
-    },
-    "SPACE": {
-      "bitget_depth_snapshots": 256,
-      "mexc_depth_snapshots": 184
-    },
-    "WOO": {
-      "bitget_depth_snapshots": 1860,
-      "mexc_depth_snapshots": 308
-    },
-    "SPX": {
-      "bitget_depth_snapshots": 891,
-      "mexc_depth_snapshots": 174
-    },
-    "SYRUP": {
-      "bitget_depth_snapshots": 1681,
-      "mexc_depth_snapshots": 188
-    },
-    "IO": {
-      "bitget_depth_snapshots": 285,
-      "mexc_depth_snapshots": 155
-    },
-    "DAMD": {
-      "bitget_depth_snapshots": 533,
-      "mexc_depth_snapshots": 153
-    },
-    "MINA": {
-      "bitget_depth_snapshots": 592,
-      "mexc_depth_snapshots": 146
-    },
-    "VTHO": {
-      "bitget_depth_snapshots": 311,
-      "mexc_depth_snapshots": 150
-    },
-    "CHIP": {
-      "bitget_depth_snapshots": 794,
-      "mexc_depth_snapshots": 177
-    },
-    "PI": {
-      "bitget_depth_snapshots": 299,
-      "mexc_depth_snapshots": 156
-    },
-    "S": {
-      "bitget_depth_snapshots": 369,
-      "mexc_depth_snapshots": 160
-    },
-    "ORDI": {
-      "bitget_depth_snapshots": 442,
-      "mexc_depth_snapshots": 154
-    },
-    "JP225": {
-      "bitget_depth_snapshots": 391,
-      "mexc_depth_snapshots": 251
-    },
-    "COPPER": {
-      "bitget_depth_snapshots": 663,
-      "mexc_depth_snapshots": 167
-    },
-    "TRB": {
-      "bitget_depth_snapshots": 774,
-      "mexc_depth_snapshots": 185
-    },
-    "STONK": {
-      "bitget_depth_snapshots": 507,
-      "mexc_depth_snapshots": 170
-    },
-    "ACT": {
-      "bitget_depth_snapshots": 506,
-      "mexc_depth_snapshots": 159
-    },
-    "ZETA": {
-      "bitget_depth_snapshots": 2078,
-      "mexc_depth_snapshots": 380
-    },
-    "CFG": {
-      "bitget_depth_snapshots": 452,
-      "mexc_depth_snapshots": 163
-    },
-    "OP": {
-      "bitget_depth_snapshots": 755,
-      "mexc_depth_snapshots": 208
-    },
-    "MEW": {
-      "bitget_depth_snapshots": 215,
-      "mexc_depth_snapshots": 145
-    },
-    "POPCAT": {
-      "bitget_depth_snapshots": 503,
-      "mexc_depth_snapshots": 220
-    },
-    "RTXSTOCK": {
-      "bitget_depth_snapshots": 169,
-      "mexc_depth_snapshots": 144
-    },
-    "SEI": {
-      "bitget_depth_snapshots": 1214,
-      "mexc_depth_snapshots": 150
-    },
-    "PNUT": {
-      "bitget_depth_snapshots": 762,
-      "mexc_depth_snapshots": 259
-    },
-    "SPELL": {
-      "bitget_depth_snapshots": 144,
-      "mexc_depth_snapshots": 175
-    },
-    "Q": {
-      "bitget_depth_snapshots": 164,
-      "mexc_depth_snapshots": 152
-    },
-    "NVD": {
-      "bitget_depth_snapshots": 914,
-      "mexc_depth_snapshots": 165
-    },
-    "APT": {
-      "bitget_depth_snapshots": 1463,
-      "mexc_depth_snapshots": 155
-    },
-    "BEAT": {
-      "bitget_depth_snapshots": 543,
-      "mexc_depth_snapshots": 188
-    },
-    "INDA": {
-      "bitget_depth_snapshots": 251,
-      "mexc_depth_snapshots": 231
-    },
-    "EIGEN": {
-      "bitget_depth_snapshots": 760,
-      "mexc_depth_snapshots": 175
-    },
-    "NIL": {
-      "bitget_depth_snapshots": 473,
-      "mexc_depth_snapshots": 160
-    },
-    "MUBARAK": {
-      "bitget_depth_snapshots": 664,
-      "mexc_depth_snapshots": 158
-    },
-    "AERO": {
-      "bitget_depth_snapshots": 982,
-      "mexc_depth_snapshots": 175
-    },
-    "BSB": {
-      "bitget_depth_snapshots": 268,
-      "mexc_depth_snapshots": 153
-    },
-    "CAP": {
-      "bitget_depth_snapshots": 1199,
-      "mexc_depth_snapshots": 229
-    },
-    "IWM": {
-      "bitget_depth_snapshots": 485,
-      "mexc_depth_snapshots": 111
-    },
-    "JUP": {
-      "bitget_depth_snapshots": 528,
-      "mexc_depth_snapshots": 147
-    },
-    "HBAR": {
-      "bitget_depth_snapshots": 1149,
-      "mexc_depth_snapshots": 160
-    },
-    "CTSI": {
-      "bitget_depth_snapshots": 86,
-      "mexc_depth_snapshots": 160
-    },
-    "CATI": {
-      "bitget_depth_snapshots": 183,
-      "mexc_depth_snapshots": 161
-    },
-    "SHIB": {
-      "bitget_depth_snapshots": 687,
-      "mexc_depth_snapshots": 176
-    },
-    "KAS": {
-      "bitget_depth_snapshots": 368,
-      "mexc_depth_snapshots": 139
-    },
-    "XBI": {
-      "bitget_depth_snapshots": 399,
-      "mexc_depth_snapshots": 109
-    },
-    "LQTY": {
-      "bitget_depth_snapshots": 146,
-      "mexc_depth_snapshots": 165
-    },
-    "SQD": {
-      "bitget_depth_snapshots": 381,
-      "mexc_depth_snapshots": 183
-    },
-    "UAI": {
-      "bitget_depth_snapshots": 459,
-      "mexc_depth_snapshots": 155
-    },
-    "BOME": {
-      "bitget_depth_snapshots": 445,
       "mexc_depth_snapshots": 173
     },
-    "XLV": {
-      "bitget_depth_snapshots": 214,
-      "mexc_depth_snapshots": 112
+    "DRAM": {
+      "bitget_depth_snapshots": 3035,
+      "mexc_depth_snapshots": 236
     },
-    "BITO": {
-      "bitget_depth_snapshots": 429,
-      "mexc_depth_snapshots": 121
+    "RECALL": {
+      "bitget_depth_snapshots": 250,
+      "mexc_depth_snapshots": 173
     },
-    "RAVE": {
-      "bitget_depth_snapshots": 497,
-      "mexc_depth_snapshots": 151
+    "SKDD": {
+      "bitget_depth_snapshots": 2742,
+      "mexc_depth_snapshots": 354
     },
-    "MERL": {
-      "bitget_depth_snapshots": 59,
-      "mexc_depth_snapshots": 144
-    },
-    "ENSO": {
-      "bitget_depth_snapshots": 229,
-      "mexc_depth_snapshots": 151
-    },
-    "EDGE": {
-      "bitget_depth_snapshots": 232,
-      "mexc_depth_snapshots": 152
-    },
-    "JASMY": {
-      "bitget_depth_snapshots": 199,
-      "mexc_depth_snapshots": 155
-    },
-    "PEOPLE": {
-      "bitget_depth_snapshots": 212,
-      "mexc_depth_snapshots": 139
-    },
-    "W": {
-      "bitget_depth_snapshots": 451,
-      "mexc_depth_snapshots": 172
-    },
-    "TAIKO": {
-      "bitget_depth_snapshots": 591,
-      "mexc_depth_snapshots": 166
-    },
-    "SLX": {
-      "bitget_depth_snapshots": 244,
-      "mexc_depth_snapshots": 162
-    },
-    "A": {
-      "bitget_depth_snapshots": 170,
-      "mexc_depth_snapshots": 161
-    },
-    "XTZ": {
-      "bitget_depth_snapshots": 145,
-      "mexc_depth_snapshots": 163
-    },
-    "GDX": {
-      "bitget_depth_snapshots": 456,
-      "mexc_depth_snapshots": 163
-    },
-    "EWZ": {
-      "bitget_depth_snapshots": 585,
-      "mexc_depth_snapshots": 93
-    },
-    "WET": {
-      "bitget_depth_snapshots": 168,
-      "mexc_depth_snapshots": 144
-    },
-    "RAY": {
-      "bitget_depth_snapshots": 631,
-      "mexc_depth_snapshots": 180
-    },
-    "UNITREE": {
-      "bitget_depth_snapshots": 490,
-      "mexc_depth_snapshots": 116
-    },
-    "IDOL": {
-      "bitget_depth_snapshots": 1054,
-      "mexc_depth_snapshots": 165
-    },
-    "CYS": {
-      "bitget_depth_snapshots": 295,
-      "mexc_depth_snapshots": 168
-    },
-    "PENDLE": {
-      "bitget_depth_snapshots": 942,
-      "mexc_depth_snapshots": 158
-    },
-    "ASTER": {
-      "bitget_depth_snapshots": 707,
-      "mexc_depth_snapshots": 152
-    },
-    "APR": {
-      "bitget_depth_snapshots": 726,
-      "mexc_depth_snapshots": 171
-    },
-    "ANUU": {
-      "bitget_depth_snapshots": 984,
-      "mexc_depth_snapshots": 209
-    },
-    "WLFI": {
-      "bitget_depth_snapshots": 820,
-      "mexc_depth_snapshots": 138
-    },
-    "TRX": {
-      "bitget_depth_snapshots": 1107,
-      "mexc_depth_snapshots": 94
-    },
-    "1000BONK": {
-      "bitget_depth_snapshots": 341,
-      "mexc_depth_snapshots": 150
-    },
-    "NEO": {
-      "bitget_depth_snapshots": 117,
-      "mexc_depth_snapshots": 154
-    },
-    "AXS": {
-      "bitget_depth_snapshots": 234,
-      "mexc_depth_snapshots": 150
-    },
-    "PYTH": {
-      "bitget_depth_snapshots": 1292,
+    "LTC": {
+      "bitget_depth_snapshots": 1807,
       "mexc_depth_snapshots": 183
-    },
-    "POWR": {
-      "bitget_depth_snapshots": 70,
-      "mexc_depth_snapshots": 146
-    },
-    "SAND": {
-      "bitget_depth_snapshots": 693,
-      "mexc_depth_snapshots": 165
-    },
-    "SONIC": {
-      "bitget_depth_snapshots": 403,
-      "mexc_depth_snapshots": 141
-    },
-    "DOOD": {
-      "bitget_depth_snapshots": 116,
-      "mexc_depth_snapshots": 148
-    },
-    "C98": {
-      "bitget_depth_snapshots": 134,
-      "mexc_depth_snapshots": 155
-    },
-    "MOCA": {
-      "bitget_depth_snapshots": 295,
-      "mexc_depth_snapshots": 157
-    },
-    "ATOM": {
-      "bitget_depth_snapshots": 501,
-      "mexc_depth_snapshots": 136
-    },
-    "SKYAI": {
-      "bitget_depth_snapshots": 1227,
-      "mexc_depth_snapshots": 217
-    },
-    "GIGGLE": {
-      "bitget_depth_snapshots": 196,
-      "mexc_depth_snapshots": 165
-    },
-    "USDC": {
-      "bitget_depth_snapshots": 25,
-      "mexc_depth_snapshots": 124
-    },
-    "VIRTUAL": {
-      "bitget_depth_snapshots": 696,
-      "mexc_depth_snapshots": 169
-    },
-    "BERA": {
-      "bitget_depth_snapshots": 405,
-      "mexc_depth_snapshots": 147
-    },
-    "PIXEL": {
-      "bitget_depth_snapshots": 255,
-      "mexc_depth_snapshots": 180
-    },
-    "LPT": {
-      "bitget_depth_snapshots": 279,
-      "mexc_depth_snapshots": 137
-    },
-    "SIREN": {
-      "bitget_depth_snapshots": 192,
-      "mexc_depth_snapshots": 149
-    },
-    "BSV": {
-      "bitget_depth_snapshots": 56,
-      "mexc_depth_snapshots": 150
-    },
-    "TURBO": {
-      "bitget_depth_snapshots": 257,
-      "mexc_depth_snapshots": 159
-    },
-    "AGLD": {
-      "bitget_depth_snapshots": 240,
-      "mexc_depth_snapshots": 148
-    },
-    "AKT": {
-      "bitget_depth_snapshots": 346,
-      "mexc_depth_snapshots": 171
-    },
-    "LAYER": {
-      "bitget_depth_snapshots": 190,
-      "mexc_depth_snapshots": 143
-    },
-    "SSPC": {
-      "bitget_depth_snapshots": 1151,
-      "mexc_depth_snapshots": 241
-    },
-    "ARIA": {
-      "bitget_depth_snapshots": 562,
-      "mexc_depth_snapshots": 274
-    },
-    "CRV": {
-      "bitget_depth_snapshots": 682,
-      "mexc_depth_snapshots": 102
-    },
-    "TSLL": {
-      "bitget_depth_snapshots": 1834,
-      "mexc_depth_snapshots": 179
-    },
-    "CAKE": {
-      "bitget_depth_snapshots": 585,
-      "mexc_depth_snapshots": 150
-    },
-    "EUL": {
-      "bitget_depth_snapshots": 418,
-      "mexc_depth_snapshots": 177
-    },
-    "BBSTOCK": {
-      "bitget_depth_snapshots": 386,
-      "mexc_depth_snapshots": 127
-    },
-    "SOMI": {
-      "bitget_depth_snapshots": 489,
-      "mexc_depth_snapshots": 202
-    },
-    "ACU": {
-      "bitget_depth_snapshots": 141,
-      "mexc_depth_snapshots": 151
-    },
-    "ASR": {
-      "bitget_depth_snapshots": 228,
-      "mexc_depth_snapshots": 139
-    },
-    "SFP": {
-      "bitget_depth_snapshots": 208,
-      "mexc_depth_snapshots": 136
-    },
-    "CSTOCK": {
-      "bitget_depth_snapshots": 268,
-      "mexc_depth_snapshots": 200
-    },
-    "SUPER": {
-      "bitget_depth_snapshots": 712,
-      "mexc_depth_snapshots": 152
-    },
-    "MOVR": {
-      "bitget_depth_snapshots": 341,
-      "mexc_depth_snapshots": 234
-    },
-    "PIPPIN": {
-      "bitget_depth_snapshots": 616,
-      "mexc_depth_snapshots": 147
-    },
-    "KAVA": {
-      "bitget_depth_snapshots": 362,
-      "mexc_depth_snapshots": 169
-    },
-    "XLK": {
-      "bitget_depth_snapshots": 149,
-      "mexc_depth_snapshots": 110
-    },
-    "NAORIS": {
-      "bitget_depth_snapshots": 171,
-      "mexc_depth_snapshots": 184
-    },
-    "STX": {
-      "bitget_depth_snapshots": 602,
-      "mexc_depth_snapshots": 167
-    },
-    "AR": {
-      "bitget_depth_snapshots": 323,
-      "mexc_depth_snapshots": 163
-    },
-    "ENJ": {
-      "bitget_depth_snapshots": 137,
-      "mexc_depth_snapshots": 164
-    },
-    "FRAX": {
-      "bitget_depth_snapshots": 124,
-      "mexc_depth_snapshots": 157
-    },
-    "XAN": {
-      "bitget_depth_snapshots": 305,
-      "mexc_depth_snapshots": 166
-    },
-    "IOST": {
-      "bitget_depth_snapshots": 312,
-      "mexc_depth_snapshots": 145
-    },
-    "YGG": {
-      "bitget_depth_snapshots": 190,
-      "mexc_depth_snapshots": 178
-    },
-    "AZTEC": {
-      "bitget_depth_snapshots": 562,
-      "mexc_depth_snapshots": 147
-    },
-    "XLE": {
-      "bitget_depth_snapshots": 323,
-      "mexc_depth_snapshots": 152
-    },
-    "XLF": {
-      "bitget_depth_snapshots": 451,
-      "mexc_depth_snapshots": 111
-    },
-    "BRETT": {
-      "bitget_depth_snapshots": 170,
-      "mexc_depth_snapshots": 151
-    },
-    "MAGIC": {
-      "bitget_depth_snapshots": 207,
-      "mexc_depth_snapshots": 159
-    },
-    "KERNEL": {
-      "bitget_depth_snapshots": 166,
-      "mexc_depth_snapshots": 145
-    },
-    "NMR": {
-      "bitget_depth_snapshots": 496,
-      "mexc_depth_snapshots": 184
-    },
-    "0G": {
-      "bitget_depth_snapshots": 251,
-      "mexc_depth_snapshots": 151
-    },
-    "MET": {
-      "bitget_depth_snapshots": 265,
-      "mexc_depth_snapshots": 125
-    },
-    "TLT": {
-      "bitget_depth_snapshots": 183,
-      "mexc_depth_snapshots": 129
-    },
-    "1000RATS": {
-      "bitget_depth_snapshots": 102,
-      "mexc_depth_snapshots": 150
-    },
-    "ELSA": {
-      "bitget_depth_snapshots": 771,
-      "mexc_depth_snapshots": 174
-    },
-    "KGEN": {
-      "bitget_depth_snapshots": 197,
-      "mexc_depth_snapshots": 153
-    },
-    "CHR": {
-      "bitget_depth_snapshots": 93,
-      "mexc_depth_snapshots": 133
-    },
-    "FET": {
-      "bitget_depth_snapshots": 725,
-      "mexc_depth_snapshots": 150
-    },
-    "REZ": {
-      "bitget_depth_snapshots": 177,
-      "mexc_depth_snapshots": 146
-    },
-    "MAGMA": {
-      "bitget_depth_snapshots": 272,
-      "mexc_depth_snapshots": 157
-    },
-    "MMT": {
-      "bitget_depth_snapshots": 117,
-      "mexc_depth_snapshots": 150
-    },
-    "F": {
-      "bitget_depth_snapshots": 148,
-      "mexc_depth_snapshots": 164
-    },
-    "CFX": {
-      "bitget_depth_snapshots": 172,
-      "mexc_depth_snapshots": 164
-    },
-    "EWZS": {
-      "bitget_depth_snapshots": 351,
-      "mexc_depth_snapshots": 133
-    },
-    "JOE": {
-      "bitget_depth_snapshots": 218,
-      "mexc_depth_snapshots": 145
-    },
-    "GRIFFAIN": {
-      "bitget_depth_snapshots": 147,
-      "mexc_depth_snapshots": 150
-    },
-    "PROVE": {
-      "bitget_depth_snapshots": 145,
-      "mexc_depth_snapshots": 152
-    },
-    "LYTE": {
-      "bitget_depth_snapshots": 445,
-      "mexc_depth_snapshots": 126
-    },
-    "CTR": {
-      "bitget_depth_snapshots": 329,
-      "mexc_depth_snapshots": 147
-    },
-    "GMX": {
-      "bitget_depth_snapshots": 240,
-      "mexc_depth_snapshots": 160
-    },
-    "T": {
-      "bitget_depth_snapshots": 149,
-      "mexc_depth_snapshots": 153
-    },
-    "SIGN": {
-      "bitget_depth_snapshots": 139,
-      "mexc_depth_snapshots": 136
-    },
-    "BROCCOLI": {
-      "bitget_depth_snapshots": 146,
-      "mexc_depth_snapshots": 154
-    },
-    "SKY": {
-      "bitget_depth_snapshots": 555,
-      "mexc_depth_snapshots": 183
-    },
-    "ZKP": {
-      "bitget_depth_snapshots": 102,
-      "mexc_depth_snapshots": 160
-    },
-    "ZEST": {
-      "bitget_depth_snapshots": 140,
-      "mexc_depth_snapshots": 148
-    },
-    "HOLO": {
-      "bitget_depth_snapshots": 418,
-      "mexc_depth_snapshots": 166
-    },
-    "ICP": {
-      "bitget_depth_snapshots": 664,
-      "mexc_depth_snapshots": 155
-    },
-    "COOKIE": {
-      "bitget_depth_snapshots": 216,
-      "mexc_depth_snapshots": 175
-    },
-    "RE": {
-      "bitget_depth_snapshots": 165,
-      "mexc_depth_snapshots": 154
-    },
-    "M": {
-      "bitget_depth_snapshots": 182,
-      "mexc_depth_snapshots": 220
     },
     "O": {
-      "bitget_depth_snapshots": 1015,
-      "mexc_depth_snapshots": 196
+      "bitget_depth_snapshots": 1677,
+      "mexc_depth_snapshots": 372
     },
-    "FOGO": {
-      "bitget_depth_snapshots": 212,
-      "mexc_depth_snapshots": 157
+    "MAV": {
+      "bitget_depth_snapshots": 1717,
+      "mexc_depth_snapshots": 183
     },
-    "FOLKS": {
-      "bitget_depth_snapshots": 124,
-      "mexc_depth_snapshots": 157
+    "SNXX": {
+      "bitget_depth_snapshots": 2761,
+      "mexc_depth_snapshots": 389
     },
-    "SENT": {
-      "bitget_depth_snapshots": 251,
-      "mexc_depth_snapshots": 141
+    "ETHFI": {
+      "bitget_depth_snapshots": 924,
+      "mexc_depth_snapshots": 155
     },
-    "ILV": {
-      "bitget_depth_snapshots": 63,
-      "mexc_depth_snapshots": 147
+    "1000000MOG": {
+      "bitget_depth_snapshots": 903,
+      "mexc_depth_snapshots": 151
+    },
+    "PI": {
+      "bitget_depth_snapshots": 2285,
+      "mexc_depth_snapshots": 170
+    },
+    "ERA": {
+      "bitget_depth_snapshots": 890,
+      "mexc_depth_snapshots": 262
     },
     "SAPIEN": {
-      "bitget_depth_snapshots": 730,
-      "mexc_depth_snapshots": 162
-    },
-    "ACNSTOCK": {
-      "bitget_depth_snapshots": 316,
-      "mexc_depth_snapshots": 170
-    },
-    "VANA": {
-      "bitget_depth_snapshots": 304,
-      "mexc_depth_snapshots": 137
-    },
-    "AIO": {
-      "bitget_depth_snapshots": 434,
-      "mexc_depth_snapshots": 273
-    },
-    "RED": {
-      "bitget_depth_snapshots": 118,
-      "mexc_depth_snapshots": 153
-    },
-    "LA": {
-      "bitget_depth_snapshots": 716,
-      "mexc_depth_snapshots": 163
-    },
-    "MANTA": {
-      "bitget_depth_snapshots": 176,
-      "mexc_depth_snapshots": 152
-    },
-    "VELVET": {
-      "bitget_depth_snapshots": 235,
-      "mexc_depth_snapshots": 152
-    },
-    "ICNT": {
-      "bitget_depth_snapshots": 490,
-      "mexc_depth_snapshots": 180
-    },
-    "ANKR": {
-      "bitget_depth_snapshots": 144,
-      "mexc_depth_snapshots": 152
-    },
-    "SPK": {
-      "bitget_depth_snapshots": 168,
-      "mexc_depth_snapshots": 163
-    },
-    "BNT": {
-      "bitget_depth_snapshots": 55,
-      "mexc_depth_snapshots": 159
-    },
-    "BANK": {
-      "bitget_depth_snapshots": 244,
-      "mexc_depth_snapshots": 136
-    },
-    "SAHARA": {
-      "bitget_depth_snapshots": 201,
-      "mexc_depth_snapshots": 156
-    },
-    "MOVE": {
-      "bitget_depth_snapshots": 589,
-      "mexc_depth_snapshots": 152
-    },
-    "HOME": {
-      "bitget_depth_snapshots": 536,
-      "mexc_depth_snapshots": 161
-    },
-    "TLM": {
-      "bitget_depth_snapshots": 133,
-      "mexc_depth_snapshots": 157
-    },
-    "BREV": {
-      "bitget_depth_snapshots": 303,
-      "mexc_depth_snapshots": 152
-    },
-    "ZAMA": {
-      "bitget_depth_snapshots": 505,
-      "mexc_depth_snapshots": 161
-    },
-    "1INCH": {
-      "bitget_depth_snapshots": 213,
-      "mexc_depth_snapshots": 149
-    },
-    "KAITO": {
-      "bitget_depth_snapshots": 486,
-      "mexc_depth_snapshots": 163
-    },
-    "QNTSTOCK": {
-      "bitget_depth_snapshots": 864,
-      "mexc_depth_snapshots": 170
-    },
-    "METIS": {
-      "bitget_depth_snapshots": 127,
+      "bitget_depth_snapshots": 444,
       "mexc_depth_snapshots": 145
     },
-    "ZEN": {
-      "bitget_depth_snapshots": 504,
-      "mexc_depth_snapshots": 144
+    "FLOCK": {
+      "bitget_depth_snapshots": 199,
+      "mexc_depth_snapshots": 139
     },
-    "TSTOCK": {
-      "bitget_depth_snapshots": 51,
-      "mexc_depth_snapshots": 107
+    "SUI": {
+      "bitget_depth_snapshots": 2856,
+      "mexc_depth_snapshots": 208
     },
-    "ETHW": {
-      "bitget_depth_snapshots": 166,
+    "EWY": {
+      "bitget_depth_snapshots": 2826,
+      "mexc_depth_snapshots": 387
+    },
+    "JST": {
+      "bitget_depth_snapshots": 402,
+      "mexc_depth_snapshots": 158
+    },
+    "GALA": {
+      "bitget_depth_snapshots": 3037,
+      "mexc_depth_snapshots": 151
+    },
+    "KITE": {
+      "bitget_depth_snapshots": 1174,
+      "mexc_depth_snapshots": 186
+    },
+    "ZKP": {
+      "bitget_depth_snapshots": 348,
+      "mexc_depth_snapshots": 232
+    },
+    "VVV": {
+      "bitget_depth_snapshots": 2067,
+      "mexc_depth_snapshots": 231
+    },
+    "AKT": {
+      "bitget_depth_snapshots": 217,
       "mexc_depth_snapshots": 147
     },
-    "MEME": {
-      "bitget_depth_snapshots": 468,
-      "mexc_depth_snapshots": 167
+    "EWZ": {
+      "bitget_depth_snapshots": 1308,
+      "mexc_depth_snapshots": 148
     },
-    "GRVT": {
-      "bitget_depth_snapshots": 181,
-      "mexc_depth_snapshots": 181
+    "ROBO": {
+      "bitget_depth_snapshots": 320,
+      "mexc_depth_snapshots": 190
     },
-    "RENDER": {
-      "bitget_depth_snapshots": 663,
-      "mexc_depth_snapshots": 144
+    "LINK": {
+      "bitget_depth_snapshots": 2455,
+      "mexc_depth_snapshots": 208
     },
-    "RPL": {
-      "bitget_depth_snapshots": 56,
-      "mexc_depth_snapshots": 164
+    "USELESS": {
+      "bitget_depth_snapshots": 1263,
+      "mexc_depth_snapshots": 211
     },
-    "MYX": {
-      "bitget_depth_snapshots": 829,
-      "mexc_depth_snapshots": 175
-    },
-    "ALCH": {
-      "bitget_depth_snapshots": 290,
-      "mexc_depth_snapshots": 121
-    },
-    "SKR": {
-      "bitget_depth_snapshots": 211,
-      "mexc_depth_snapshots": 160
-    },
-    "QTUM": {
-      "bitget_depth_snapshots": 245,
-      "mexc_depth_snapshots": 153
-    },
-    "MTL": {
-      "bitget_depth_snapshots": 125,
-      "mexc_depth_snapshots": 170
-    },
-    "MORPHO": {
-      "bitget_depth_snapshots": 625,
-      "mexc_depth_snapshots": 168
-    },
-    "TIA": {
-      "bitget_depth_snapshots": 885,
-      "mexc_depth_snapshots": 152
-    },
-    "CRO": {
-      "bitget_depth_snapshots": 187,
-      "mexc_depth_snapshots": 140
-    },
-    "NIGHT": {
-      "bitget_depth_snapshots": 508,
-      "mexc_depth_snapshots": 166
-    },
-    "LUNC": {
-      "bitget_depth_snapshots": 238,
-      "mexc_depth_snapshots": 185
-    },
-    "LDO": {
-      "bitget_depth_snapshots": 409,
-      "mexc_depth_snapshots": 135
-    },
-    "MANA": {
-      "bitget_depth_snapshots": 393,
-      "mexc_depth_snapshots": 107
-    },
-    "URNM": {
-      "bitget_depth_snapshots": 124,
-      "mexc_depth_snapshots": 138
-    },
-    "IRYS": {
-      "bitget_depth_snapshots": 94,
-      "mexc_depth_snapshots": 149
-    },
-    "SOPH": {
-      "bitget_depth_snapshots": 696,
-      "mexc_depth_snapshots": 156
-    },
-    "NEIROCTO": {
-      "bitget_depth_snapshots": 132,
-      "mexc_depth_snapshots": 169
-    },
-    "DGAI": {
-      "bitget_depth_snapshots": 1515,
-      "mexc_depth_snapshots": 175
-    },
-    "EWJ": {
-      "bitget_depth_snapshots": 448,
+    "ASTER": {
+      "bitget_depth_snapshots": 554,
       "mexc_depth_snapshots": 146
     },
-    "BILL": {
-      "bitget_depth_snapshots": 249,
-      "mexc_depth_snapshots": 151
-    },
-    "CVC": {
-      "bitget_depth_snapshots": 109,
-      "mexc_depth_snapshots": 93
-    },
-    "AWE": {
-      "bitget_depth_snapshots": 161,
-      "mexc_depth_snapshots": 130
-    },
-    "BANANAS31": {
-      "bitget_depth_snapshots": 107,
-      "mexc_depth_snapshots": 155
-    },
-    "MOODENG": {
-      "bitget_depth_snapshots": 213,
-      "mexc_depth_snapshots": 148
-    },
-    "KSM": {
-      "bitget_depth_snapshots": 62,
-      "mexc_depth_snapshots": 141
-    },
-    "IGV": {
-      "bitget_depth_snapshots": 273,
-      "mexc_depth_snapshots": 127
-    },
-    "PARTI": {
-      "bitget_depth_snapshots": 166,
-      "mexc_depth_snapshots": 144
-    },
-    "THE": {
-      "bitget_depth_snapshots": 351,
-      "mexc_depth_snapshots": 160
-    },
-    "MANTRA": {
-      "bitget_depth_snapshots": 323,
-      "mexc_depth_snapshots": 185
-    },
-    "MELANIA": {
-      "bitget_depth_snapshots": 207,
-      "mexc_depth_snapshots": 151
-    },
-    "ARPA": {
-      "bitget_depth_snapshots": 3371,
-      "mexc_depth_snapshots": 161
-    },
-    "STO": {
-      "bitget_depth_snapshots": 41,
-      "mexc_depth_snapshots": 148
-    },
-    "GMT": {
-      "bitget_depth_snapshots": 166,
-      "mexc_depth_snapshots": 153
-    },
-    "JCT": {
-      "bitget_depth_snapshots": 267,
-      "mexc_depth_snapshots": 153
-    },
-    "HAEDAL": {
-      "bitget_depth_snapshots": 175,
-      "mexc_depth_snapshots": 169
-    },
-    "CYBER": {
-      "bitget_depth_snapshots": 223,
+    "ZEST": {
+      "bitget_depth_snapshots": 226,
       "mexc_depth_snapshots": 171
     },
-    "TOWNS": {
-      "bitget_depth_snapshots": 187,
-      "mexc_depth_snapshots": 131
+    "SOXS": {
+      "bitget_depth_snapshots": 3141,
+      "mexc_depth_snapshots": 474
     },
-    "US": {
-      "bitget_depth_snapshots": 278,
-      "mexc_depth_snapshots": 199
+    "XAUT": {
+      "bitget_depth_snapshots": 2768,
+      "mexc_depth_snapshots": 290
     },
-    "2Z": {
-      "bitget_depth_snapshots": 170,
-      "mexc_depth_snapshots": 153
+    "TAG": {
+      "bitget_depth_snapshots": 3124,
+      "mexc_depth_snapshots": 528
     },
-    "ACE": {
-      "bitget_depth_snapshots": 400,
-      "mexc_depth_snapshots": 167
+    "TAO": {
+      "bitget_depth_snapshots": 1532,
+      "mexc_depth_snapshots": 266
     },
-    "UB": {
-      "bitget_depth_snapshots": 136,
-      "mexc_depth_snapshots": 155
+    "XRP": {
+      "bitget_depth_snapshots": 2828,
+      "mexc_depth_snapshots": 268
     },
-    "SSV": {
-      "bitget_depth_snapshots": 233,
-      "mexc_depth_snapshots": 162
+    "SOXL": {
+      "bitget_depth_snapshots": 3171,
+      "mexc_depth_snapshots": 723
     },
-    "NOT": {
-      "bitget_depth_snapshots": 245,
+    "AVAX": {
+      "bitget_depth_snapshots": 2109,
+      "mexc_depth_snapshots": 171
+    },
+    "ARX": {
+      "bitget_depth_snapshots": 320,
       "mexc_depth_snapshots": 184
     },
-    "CLANKER": {
-      "bitget_depth_snapshots": 161,
-      "mexc_depth_snapshots": 156
+    "AT": {
+      "bitget_depth_snapshots": 3083,
+      "mexc_depth_snapshots": 954
     },
-    "ZBT": {
-      "bitget_depth_snapshots": 110,
-      "mexc_depth_snapshots": 154
+    "GUN": {
+      "bitget_depth_snapshots": 2079,
+      "mexc_depth_snapshots": 181
     },
-    "DIA": {
-      "bitget_depth_snapshots": 236,
-      "mexc_depth_snapshots": 179
+    "SOPH": {
+      "bitget_depth_snapshots": 3427,
+      "mexc_depth_snapshots": 353
     },
-    "ME": {
-      "bitget_depth_snapshots": 297,
-      "mexc_depth_snapshots": 138
+    "PAXG": {
+      "bitget_depth_snapshots": 2171,
+      "mexc_depth_snapshots": 193
     },
-    "DOGS": {
-      "bitget_depth_snapshots": 145,
-      "mexc_depth_snapshots": 177
+    "EVAA": {
+      "bitget_depth_snapshots": 3101,
+      "mexc_depth_snapshots": 1163
     },
-    "FLUID": {
-      "bitget_depth_snapshots": 105,
-      "mexc_depth_snapshots": 143
+    "BTC": {
+      "bitget_depth_snapshots": 3129,
+      "mexc_depth_snapshots": 541
     },
-    "HIVE": {
-      "bitget_depth_snapshots": 153,
-      "mexc_depth_snapshots": 161
+    "BTW": {
+      "bitget_depth_snapshots": 3247,
+      "mexc_depth_snapshots": 914
     },
-    "TMF": {
-      "bitget_depth_snapshots": 214,
-      "mexc_depth_snapshots": 144
+    "XAU": {
+      "bitget_depth_snapshots": 2926,
+      "mexc_depth_snapshots": 472
     },
-    "STEEM": {
-      "bitget_depth_snapshots": 44,
-      "mexc_depth_snapshots": 124
+    "WOO": {
+      "bitget_depth_snapshots": 3432,
+      "mexc_depth_snapshots": 849
     },
-    "AXIS": {
-      "bitget_depth_snapshots": 282,
-      "mexc_depth_snapshots": 156
+    "KORU": {
+      "bitget_depth_snapshots": 3022,
+      "mexc_depth_snapshots": 628
     },
-    "CVXSTOCK": {
-      "bitget_depth_snapshots": 171,
+    "PIEVERSE": {
+      "bitget_depth_snapshots": 3215,
+      "mexc_depth_snapshots": 343
+    },
+    "BLUR": {
+      "bitget_depth_snapshots": 3481,
+      "mexc_depth_snapshots": 217
+    },
+    "TQQQ": {
+      "bitget_depth_snapshots": 3496,
+      "mexc_depth_snapshots": 382
+    },
+    "BBSTOCK": {
+      "bitget_depth_snapshots": 529,
+      "mexc_depth_snapshots": 120
+    },
+    "ASR": {
+      "bitget_depth_snapshots": 104,
+      "mexc_depth_snapshots": 140
+    },
+    "ARPA": {
+      "bitget_depth_snapshots": 3332,
+      "mexc_depth_snapshots": 158
+    },
+    "HYPE": {
+      "bitget_depth_snapshots": 2744,
+      "mexc_depth_snapshots": 352
+    },
+    "PEPE": {
+      "bitget_depth_snapshots": 2308,
+      "mexc_depth_snapshots": 231
+    },
+    "TRUST": {
+      "bitget_depth_snapshots": 2959,
+      "mexc_depth_snapshots": 389
+    },
+    "BABY": {
+      "bitget_depth_snapshots": 3071,
+      "mexc_depth_snapshots": 707
+    },
+    "BSB": {
+      "bitget_depth_snapshots": 1004,
+      "mexc_depth_snapshots": 276
+    },
+    "WAL": {
+      "bitget_depth_snapshots": 545,
       "mexc_depth_snapshots": 145
     },
-    "JEPQ": {
-      "bitget_depth_snapshots": 274,
-      "mexc_depth_snapshots": 142
+    "COTI": {
+      "bitget_depth_snapshots": 3478,
+      "mexc_depth_snapshots": 189
     },
-    "ASTR": {
-      "bitget_depth_snapshots": 234,
-      "mexc_depth_snapshots": 149
+    "BREV": {
+      "bitget_depth_snapshots": 3240,
+      "mexc_depth_snapshots": 759
     },
-    "DIASTOCK": {
-      "bitget_depth_snapshots": 83,
-      "mexc_depth_snapshots": 153
+    "BNB": {
+      "bitget_depth_snapshots": 2479,
+      "mexc_depth_snapshots": 266
     },
-    "DATA": {
-      "bitget_depth_snapshots": 100,
-      "mexc_depth_snapshots": 153
+    "HAEDAL": {
+      "bitget_depth_snapshots": 400,
+      "mexc_depth_snapshots": 193
     },
-    "COAI": {
-      "bitget_depth_snapshots": 248,
+    "CKB": {
+      "bitget_depth_snapshots": 1798,
       "mexc_depth_snapshots": 178
     },
-    "MIRA": {
-      "bitget_depth_snapshots": 153,
-      "mexc_depth_snapshots": 141
+    "H": {
+      "bitget_depth_snapshots": 3266,
+      "mexc_depth_snapshots": 306
     },
-    "BICO": {
-      "bitget_depth_snapshots": 326,
-      "mexc_depth_snapshots": 149
+    "ACT": {
+      "bitget_depth_snapshots": 1856,
+      "mexc_depth_snapshots": 513
     },
-    "RESOLV": {
-      "bitget_depth_snapshots": 185,
-      "mexc_depth_snapshots": 153
+    "ADA": {
+      "bitget_depth_snapshots": 2679,
+      "mexc_depth_snapshots": 540
     },
-    "BANANA": {
-      "bitget_depth_snapshots": 159,
+    "ARIA": {
+      "bitget_depth_snapshots": 1841,
+      "mexc_depth_snapshots": 644
+    },
+    "ALLO": {
+      "bitget_depth_snapshots": 1721,
+      "mexc_depth_snapshots": 591
+    },
+    "ALGO": {
+      "bitget_depth_snapshots": 2507,
+      "mexc_depth_snapshots": 291
+    },
+    "MAGMA": {
+      "bitget_depth_snapshots": 659,
+      "mexc_depth_snapshots": 199
+    },
+    "BROCCOLI": {
+      "bitget_depth_snapshots": 117,
       "mexc_depth_snapshots": 147
     },
-    "XLU": {
-      "bitget_depth_snapshots": 60,
-      "mexc_depth_snapshots": 129
+    "DOGE": {
+      "bitget_depth_snapshots": 2267,
+      "mexc_depth_snapshots": 201
     },
-    "COMP": {
-      "bitget_depth_snapshots": 169,
+    "ENA": {
+      "bitget_depth_snapshots": 2866,
+      "mexc_depth_snapshots": 248
+    },
+    "DOT": {
+      "bitget_depth_snapshots": 2140,
+      "mexc_depth_snapshots": 160
+    },
+    "ZRO": {
+      "bitget_depth_snapshots": 1798,
+      "mexc_depth_snapshots": 212
+    },
+    "ZEC": {
+      "bitget_depth_snapshots": 2962,
+      "mexc_depth_snapshots": 633
+    },
+    "XPD": {
+      "bitget_depth_snapshots": 1617,
+      "mexc_depth_snapshots": 650
+    },
+    "ZETA": {
+      "bitget_depth_snapshots": 1568,
+      "mexc_depth_snapshots": 264
+    },
+    "XLM": {
+      "bitget_depth_snapshots": 2207,
+      "mexc_depth_snapshots": 176
+    },
+    "XPT": {
+      "bitget_depth_snapshots": 1573,
+      "mexc_depth_snapshots": 538
+    },
+    "XPL": {
+      "bitget_depth_snapshots": 1722,
+      "mexc_depth_snapshots": 188
+    },
+    "ZAMA": {
+      "bitget_depth_snapshots": 498,
+      "mexc_depth_snapshots": 179
+    },
+    "ETH": {
+      "bitget_depth_snapshots": 3020,
+      "mexc_depth_snapshots": 441
+    },
+    "FIGHT": {
+      "bitget_depth_snapshots": 3097,
+      "mexc_depth_snapshots": 877
+    },
+    "ETC": {
+      "bitget_depth_snapshots": 962,
+      "mexc_depth_snapshots": 164
+    },
+    "GRAM": {
+      "bitget_depth_snapshots": 1039,
+      "mexc_depth_snapshots": 133
+    },
+    "GRASS": {
+      "bitget_depth_snapshots": 1538,
+      "mexc_depth_snapshots": 248
+    },
+    "LYN": {
+      "bitget_depth_snapshots": 258,
       "mexc_depth_snapshots": 159
     },
     "LISTA": {
-      "bitget_depth_snapshots": 625,
-      "mexc_depth_snapshots": 180
+      "bitget_depth_snapshots": 438,
+      "mexc_depth_snapshots": 168
     },
-    "TUT": {
-      "bitget_depth_snapshots": 132,
-      "mexc_depth_snapshots": 136
+    "LAB": {
+      "bitget_depth_snapshots": 1004,
+      "mexc_depth_snapshots": 226
     },
-    "ONG": {
-      "bitget_depth_snapshots": 325,
-      "mexc_depth_snapshots": 182
-    },
-    "BR": {
-      "bitget_depth_snapshots": 464,
-      "mexc_depth_snapshots": 135
-    },
-    "SUN": {
-      "bitget_depth_snapshots": 106,
-      "mexc_depth_snapshots": 151
-    },
-    "XPIN": {
-      "bitget_depth_snapshots": 376,
-      "mexc_depth_snapshots": 164
-    },
-    "PHA": {
-      "bitget_depth_snapshots": 280,
-      "mexc_depth_snapshots": 159
-    },
-    "OGN": {
-      "bitget_depth_snapshots": 386,
-      "mexc_depth_snapshots": 158
-    },
-    "SUSHI": {
-      "bitget_depth_snapshots": 356,
-      "mexc_depth_snapshots": 198
-    },
-    "OG": {
-      "bitget_depth_snapshots": 86,
-      "mexc_depth_snapshots": 164
-    },
-    "WCT": {
-      "bitget_depth_snapshots": 213,
-      "mexc_depth_snapshots": 155
-    },
-    "FORM": {
-      "bitget_depth_snapshots": 66,
-      "mexc_depth_snapshots": 110
-    },
-    "RSR": {
-      "bitget_depth_snapshots": 91,
-      "mexc_depth_snapshots": 146
-    },
-    "CHZ": {
-      "bitget_depth_snapshots": 257,
-      "mexc_depth_snapshots": 148
-    },
-    "SLP": {
-      "bitget_depth_snapshots": 62,
-      "mexc_depth_snapshots": 135
-    },
-    "VET": {
-      "bitget_depth_snapshots": 737,
-      "mexc_depth_snapshots": 136
-    },
-    "ORDER": {
-      "bitget_depth_snapshots": 159,
-      "mexc_depth_snapshots": 152
-    },
-    "LYN": {
-      "bitget_depth_snapshots": 201,
-      "mexc_depth_snapshots": 150
-    },
-    "TRIA": {
-      "bitget_depth_snapshots": 74,
-      "mexc_depth_snapshots": 171
-    },
-    "ORCA": {
-      "bitget_depth_snapshots": 203,
-      "mexc_depth_snapshots": 114
-    },
-    "DYM": {
-      "bitget_depth_snapshots": 137,
-      "mexc_depth_snapshots": 157
-    },
-    "PROM": {
-      "bitget_depth_snapshots": 382,
-      "mexc_depth_snapshots": 172
-    },
-    "B": {
-      "bitget_depth_snapshots": 67,
-      "mexc_depth_snapshots": 131
-    },
-    "SXT": {
-      "bitget_depth_snapshots": 211,
-      "mexc_depth_snapshots": 160
-    },
-    "CETUS": {
-      "bitget_depth_snapshots": 114,
-      "mexc_depth_snapshots": 146
-    },
-    "STABLE": {
-      "bitget_depth_snapshots": 153,
-      "mexc_depth_snapshots": 155
-    },
-    "TOSHI": {
-      "bitget_depth_snapshots": 31,
-      "mexc_depth_snapshots": 143
-    },
-    "WAXP": {
-      "bitget_depth_snapshots": 133,
-      "mexc_depth_snapshots": 160
-    },
-    "XAI": {
-      "bitget_depth_snapshots": 154,
-      "mexc_depth_snapshots": 163
-    },
-    "USTC": {
-      "bitget_depth_snapshots": 86,
-      "mexc_depth_snapshots": 120
-    },
-    "XVS": {
-      "bitget_depth_snapshots": 149,
-      "mexc_depth_snapshots": 154
-    },
-    "DEEP": {
-      "bitget_depth_snapshots": 144,
-      "mexc_depth_snapshots": 156
-    },
-    "G": {
-      "bitget_depth_snapshots": 248,
-      "mexc_depth_snapshots": 140
-    },
-    "EIDO": {
-      "bitget_depth_snapshots": 101,
-      "mexc_depth_snapshots": 102
-    },
-    "HOT": {
-      "bitget_depth_snapshots": 76,
+    "INIT": {
+      "bitget_depth_snapshots": 1511,
       "mexc_depth_snapshots": 162
     },
-    "ACH": {
-      "bitget_depth_snapshots": 249,
-      "mexc_depth_snapshots": 145
+    "FET": {
+      "bitget_depth_snapshots": 740,
+      "mexc_depth_snapshots": 141
     },
-    "AEVO": {
-      "bitget_depth_snapshots": 166,
-      "mexc_depth_snapshots": 154
+    "SOL": {
+      "bitget_depth_snapshots": 2933,
+      "mexc_depth_snapshots": 324
     },
-    "ALICE": {
-      "bitget_depth_snapshots": 139,
-      "mexc_depth_snapshots": 149
+    "SKUU": {
+      "bitget_depth_snapshots": 2827,
+      "mexc_depth_snapshots": 253
     },
-    "AIXBT": {
-      "bitget_depth_snapshots": 85,
-      "mexc_depth_snapshots": 149
+    "RIVER": {
+      "bitget_depth_snapshots": 3120,
+      "mexc_depth_snapshots": 594
     },
-    "ALT": {
-      "bitget_depth_snapshots": 247,
-      "mexc_depth_snapshots": 166
+    "RVN": {
+      "bitget_depth_snapshots": 1653,
+      "mexc_depth_snapshots": 173
     },
-    "ARK": {
-      "bitget_depth_snapshots": 51,
-      "mexc_depth_snapshots": 164
+    "SHELL": {
+      "bitget_depth_snapshots": 2679,
+      "mexc_depth_snapshots": 455
     },
-    "B2": {
-      "bitget_depth_snapshots": 175,
-      "mexc_depth_snapshots": 161
+    "RUNE": {
+      "bitget_depth_snapshots": 959,
+      "mexc_depth_snapshots": 189
     },
-    "ARX": {
-      "bitget_depth_snapshots": 132,
-      "mexc_depth_snapshots": 156
-    },
-    "BAND": {
-      "bitget_depth_snapshots": 89,
-      "mexc_depth_snapshots": 152
-    },
-    "BIRB": {
-      "bitget_depth_snapshots": 156,
-      "mexc_depth_snapshots": 148
-    },
-    "C": {
-      "bitget_depth_snapshots": 101,
-      "mexc_depth_snapshots": 145
-    },
-    "ONT": {
-      "bitget_depth_snapshots": 144,
-      "mexc_depth_snapshots": 121
-    },
-    "OPN": {
-      "bitget_depth_snapshots": 100,
-      "mexc_depth_snapshots": 148
-    },
-    "OPG": {
-      "bitget_depth_snapshots": 171,
-      "mexc_depth_snapshots": 151
-    },
-    "NXPC": {
-      "bitget_depth_snapshots": 92,
-      "mexc_depth_snapshots": 150
-    },
-    "PLUME": {
-      "bitget_depth_snapshots": 221,
-      "mexc_depth_snapshots": 145
-    },
-    "RARE": {
-      "bitget_depth_snapshots": 184,
+    "SMH": {
+      "bitget_depth_snapshots": 1865,
       "mexc_depth_snapshots": 157
     },
-    "RECALL": {
-      "bitget_depth_snapshots": 338,
-      "mexc_depth_snapshots": 180
+    "MERL": {
+      "bitget_depth_snapshots": 168,
+      "mexc_depth_snapshots": 163
     },
-    "POLYX": {
-      "bitget_depth_snapshots": 64,
-      "mexc_depth_snapshots": 160
-    },
-    "ROBO": {
-      "bitget_depth_snapshots": 119,
-      "mexc_depth_snapshots": 170
-    },
-    "ID": {
-      "bitget_depth_snapshots": 96,
-      "mexc_depth_snapshots": 143
-    },
-    "GWEI": {
-      "bitget_depth_snapshots": 1392,
-      "mexc_depth_snapshots": 144
-    },
-    "KAT": {
-      "bitget_depth_snapshots": 241,
-      "mexc_depth_snapshots": 140
-    },
-    "HYPER": {
-      "bitget_depth_snapshots": 83,
-      "mexc_depth_snapshots": 140
-    },
-    "KAIA": {
-      "bitget_depth_snapshots": 146,
-      "mexc_depth_snapshots": 147
-    },
-    "IOTA": {
-      "bitget_depth_snapshots": 219,
-      "mexc_depth_snapshots": 158
-    },
-    "JST": {
-      "bitget_depth_snapshots": 224,
-      "mexc_depth_snapshots": 148
-    },
-    "IN": {
-      "bitget_depth_snapshots": 52,
-      "mexc_depth_snapshots": 148
-    },
-    "COW": {
-      "bitget_depth_snapshots": 56,
-      "mexc_depth_snapshots": 146
-    },
-    "CP": {
-      "bitget_depth_snapshots": 112,
-      "mexc_depth_snapshots": 156
-    },
-    "CT": {
-      "bitget_depth_snapshots": 356,
-      "mexc_depth_snapshots": 184
-    },
-    "DOS": {
-      "bitget_depth_snapshots": 99,
+    "MELANIA": {
+      "bitget_depth_snapshots": 297,
       "mexc_depth_snapshots": 150
     },
-    "DEXE": {
-      "bitget_depth_snapshots": 49,
-      "mexc_depth_snapshots": 156
+    "NEWT": {
+      "bitget_depth_snapshots": 396,
+      "mexc_depth_snapshots": 182
     },
-    "CVX": {
-      "bitget_depth_snapshots": 186,
-      "mexc_depth_snapshots": 153
+    "MORPHO": {
+      "bitget_depth_snapshots": 573,
+      "mexc_depth_snapshots": 157
     },
-    "ERA": {
-      "bitget_depth_snapshots": 334,
-      "mexc_depth_snapshots": 181
+    "NEAR": {
+      "bitget_depth_snapshots": 2666,
+      "mexc_depth_snapshots": 203
     },
-    "FIDA": {
-      "bitget_depth_snapshots": 165,
+    "NVD": {
+      "bitget_depth_snapshots": 1237,
+      "mexc_depth_snapshots": 220
+    },
+    "MYX": {
+      "bitget_depth_snapshots": 720,
+      "mexc_depth_snapshots": 192
+    },
+    "NVDL": {
+      "bitget_depth_snapshots": 2275,
+      "mexc_depth_snapshots": 268
+    },
+    "MUBARAK": {
+      "bitget_depth_snapshots": 997,
+      "mexc_depth_snapshots": 169
+    },
+    "MSTU": {
+      "bitget_depth_snapshots": 2645,
+      "mexc_depth_snapshots": 308
+    },
+    "RAM": {
+      "bitget_depth_snapshots": 2946,
+      "mexc_depth_snapshots": 366
+    },
+    "QNTSTOCK": {
+      "bitget_depth_snapshots": 808,
+      "mexc_depth_snapshots": 150
+    },
+    "OPENAI": {
+      "bitget_depth_snapshots": 2856,
+      "mexc_depth_snapshots": 901
+    },
+    "POWER": {
+      "bitget_depth_snapshots": 3242,
+      "mexc_depth_snapshots": 1104
+    },
+    "PONS": {
+      "bitget_depth_snapshots": 2156,
+      "mexc_depth_snapshots": 261
+    },
+    "PRL": {
+      "bitget_depth_snapshots": 2608,
+      "mexc_depth_snapshots": 299
+    },
+    "JTO": {
+      "bitget_depth_snapshots": 1740,
+      "mexc_depth_snapshots": 176
+    },
+    "SKR": {
+      "bitget_depth_snapshots": 305,
+      "mexc_depth_snapshots": 180
+    },
+    "LQTY": {
+      "bitget_depth_snapshots": 124,
+      "mexc_depth_snapshots": 148
+    },
+    "SQQQ": {
+      "bitget_depth_snapshots": 3161,
+      "mexc_depth_snapshots": 197
+    },
+    "SOXX": {
+      "bitget_depth_snapshots": 2897,
+      "mexc_depth_snapshots": 177
+    },
+    "STRK": {
+      "bitget_depth_snapshots": 2550,
+      "mexc_depth_snapshots": 287
+    },
+    "SPY": {
+      "bitget_depth_snapshots": 2686,
+      "mexc_depth_snapshots": 229
+    },
+    "SPACE": {
+      "bitget_depth_snapshots": 362,
+      "mexc_depth_snapshots": 170
+    },
+    "TAIKO": {
+      "bitget_depth_snapshots": 532,
+      "mexc_depth_snapshots": 151
+    },
+    "THE": {
+      "bitget_depth_snapshots": 326,
+      "mexc_depth_snapshots": 191
+    },
+    "STABLE": {
+      "bitget_depth_snapshots": 834,
+      "mexc_depth_snapshots": 165
+    },
+    "TNSR": {
+      "bitget_depth_snapshots": 2821,
+      "mexc_depth_snapshots": 129
+    },
+    "CYS": {
+      "bitget_depth_snapshots": 577,
+      "mexc_depth_snapshots": 214
+    },
+    "AAVE": {
+      "bitget_depth_snapshots": 1863,
+      "mexc_depth_snapshots": 164
+    },
+    "GRT": {
+      "bitget_depth_snapshots": 522,
       "mexc_depth_snapshots": 145
     },
-    "GAS": {
-      "bitget_depth_snapshots": 42,
-      "mexc_depth_snapshots": 155
+    "VIRTUAL": {
+      "bitget_depth_snapshots": 735,
+      "mexc_depth_snapshots": 151
     },
-    "CARV": {
-      "bitget_depth_snapshots": 66,
-      "mexc_depth_snapshots": 153
+    "UNI": {
+      "bitget_depth_snapshots": 2332,
+      "mexc_depth_snapshots": 163
     },
-    "FLOKI": {
-      "bitget_depth_snapshots": 172,
-      "mexc_depth_snapshots": 153
+    "UAI": {
+      "bitget_depth_snapshots": 668,
+      "mexc_depth_snapshots": 199
     },
-    "LSK": {
-      "bitget_depth_snapshots": 265,
-      "mexc_depth_snapshots": 205
+    "US": {
+      "bitget_depth_snapshots": 1232,
+      "mexc_depth_snapshots": 332
     },
-    "ENS": {
-      "bitget_depth_snapshots": 468,
-      "mexc_depth_snapshots": 153
-    },
-    "GENIUS": {
-      "bitget_depth_snapshots": 57,
-      "mexc_depth_snapshots": 160
-    },
-    "ROSE": {
-      "bitget_depth_snapshots": 206,
+    "UMA": {
+      "bitget_depth_snapshots": 1325,
       "mexc_depth_snapshots": 183
     },
-    "YB": {
-      "bitget_depth_snapshots": 422,
-      "mexc_depth_snapshots": 156
+    "HOME": {
+      "bitget_depth_snapshots": 468,
+      "mexc_depth_snapshots": 148
     },
-    "GLM": {
-      "bitget_depth_snapshots": 107,
-      "mexc_depth_snapshots": 156
+    "MVLL": {
+      "bitget_depth_snapshots": 3172,
+      "mexc_depth_snapshots": 465
     },
-    "XVG": {
-      "bitget_depth_snapshots": 174,
+    "BLESS": {
+      "bitget_depth_snapshots": 1228,
+      "mexc_depth_snapshots": 280
+    },
+    "AXS": {
+      "bitget_depth_snapshots": 261,
+      "mexc_depth_snapshots": 150
+    },
+    "BARD": {
+      "bitget_depth_snapshots": 3314,
+      "mexc_depth_snapshots": 944
+    },
+    "BEAT": {
+      "bitget_depth_snapshots": 832,
+      "mexc_depth_snapshots": 266
+    },
+    "AXIS": {
+      "bitget_depth_snapshots": 2613,
+      "mexc_depth_snapshots": 183
+    },
+    "BAN": {
+      "bitget_depth_snapshots": 537,
       "mexc_depth_snapshots": 153
     },
-    "GPS": {
-      "bitget_depth_snapshots": 140,
+    "IWM": {
+      "bitget_depth_snapshots": 473,
+      "mexc_depth_snapshots": 125
+    },
+    "HUMA": {
+      "bitget_depth_snapshots": 1686,
+      "mexc_depth_snapshots": 135
+    },
+    "CARV": {
+      "bitget_depth_snapshots": 252,
+      "mexc_depth_snapshots": 183
+    },
+    "BERA": {
+      "bitget_depth_snapshots": 1110,
+      "mexc_depth_snapshots": 247
+    },
+    "DIA": {
+      "bitget_depth_snapshots": 329,
+      "mexc_depth_snapshots": 173
+    },
+    "TZA": {
+      "bitget_depth_snapshots": 598,
+      "mexc_depth_snapshots": 131
+    },
+    "SAFE": {
+      "bitget_depth_snapshots": 1692,
+      "mexc_depth_snapshots": 124
+    },
+    "FF": {
+      "bitget_depth_snapshots": 1794,
+      "mexc_depth_snapshots": 433
+    },
+    "UVXY": {
+      "bitget_depth_snapshots": 2437,
+      "mexc_depth_snapshots": 426
+    },
+    "C": {
+      "bitget_depth_snapshots": 158,
+      "mexc_depth_snapshots": 144
+    },
+    "CTR": {
+      "bitget_depth_snapshots": 327,
+      "mexc_depth_snapshots": 149
+    },
+    "1000BONK": {
+      "bitget_depth_snapshots": 549,
+      "mexc_depth_snapshots": 151
+    },
+    "WLFI": {
+      "bitget_depth_snapshots": 1114,
+      "mexc_depth_snapshots": 166
+    },
+    "HBAR": {
+      "bitget_depth_snapshots": 959,
+      "mexc_depth_snapshots": 161
+    },
+    "ONDO": {
+      "bitget_depth_snapshots": 1742,
+      "mexc_depth_snapshots": 159
+    },
+    "MMT": {
+      "bitget_depth_snapshots": 1213,
+      "mexc_depth_snapshots": 200
+    },
+    "ME": {
+      "bitget_depth_snapshots": 540,
+      "mexc_depth_snapshots": 168
+    },
+    "AMDL": {
+      "bitget_depth_snapshots": 1783,
+      "mexc_depth_snapshots": 260
+    },
+    "ANDD": {
+      "bitget_depth_snapshots": 870,
+      "mexc_depth_snapshots": 259
+    },
+    "SUPER": {
+      "bitget_depth_snapshots": 184,
+      "mexc_depth_snapshots": 129
+    },
+    "OPG": {
+      "bitget_depth_snapshots": 179,
+      "mexc_depth_snapshots": 165
+    },
+    "SKYAI": {
+      "bitget_depth_snapshots": 3079,
+      "mexc_depth_snapshots": 908
+    },
+    "AERO": {
+      "bitget_depth_snapshots": 1106,
+      "mexc_depth_snapshots": 170
+    },
+    "CRV": {
+      "bitget_depth_snapshots": 475,
+      "mexc_depth_snapshots": 147
+    },
+    "CHIP": {
+      "bitget_depth_snapshots": 979,
+      "mexc_depth_snapshots": 255
+    },
+    "EWT": {
+      "bitget_depth_snapshots": 645,
+      "mexc_depth_snapshots": 115
+    },
+    "TBT": {
+      "bitget_depth_snapshots": 225,
+      "mexc_depth_snapshots": 139
+    },
+    "VANA": {
+      "bitget_depth_snapshots": 448,
+      "mexc_depth_snapshots": 147
+    },
+    "LINEA": {
+      "bitget_depth_snapshots": 253,
+      "mexc_depth_snapshots": 165
+    },
+    "XLE": {
+      "bitget_depth_snapshots": 282,
+      "mexc_depth_snapshots": 142
+    },
+    "INTW": {
+      "bitget_depth_snapshots": 2235,
+      "mexc_depth_snapshots": 415
+    },
+    "DEXE": {
+      "bitget_depth_snapshots": 117,
+      "mexc_depth_snapshots": 149
+    },
+    "FLUX": {
+      "bitget_depth_snapshots": 115,
+      "mexc_depth_snapshots": 143
+    },
+    "SPK": {
+      "bitget_depth_snapshots": 260,
+      "mexc_depth_snapshots": 141
+    },
+    "UNITREE": {
+      "bitget_depth_snapshots": 886,
+      "mexc_depth_snapshots": 143
+    },
+    "EIDO": {
+      "bitget_depth_snapshots": 13,
+      "mexc_depth_snapshots": 127
+    },
+    "STONK": {
+      "bitget_depth_snapshots": 221,
+      "mexc_depth_snapshots": 144
+    },
+    "T": {
+      "bitget_depth_snapshots": 514,
+      "mexc_depth_snapshots": 167
+    },
+    "CHILLGUY": {
+      "bitget_depth_snapshots": 2379,
+      "mexc_depth_snapshots": 139
+    },
+    "SPX": {
+      "bitget_depth_snapshots": 976,
+      "mexc_depth_snapshots": 220
+    },
+    "BOME": {
+      "bitget_depth_snapshots": 484,
+      "mexc_depth_snapshots": 162
+    },
+    "ZEN": {
+      "bitget_depth_snapshots": 363,
+      "mexc_depth_snapshots": 163
+    },
+    "SSPC": {
+      "bitget_depth_snapshots": 517,
+      "mexc_depth_snapshots": 189
+    },
+    "LIT": {
+      "bitget_depth_snapshots": 1161,
+      "mexc_depth_snapshots": 181
+    },
+    "UB": {
+      "bitget_depth_snapshots": 248,
+      "mexc_depth_snapshots": 166
+    },
+    "LYTE": {
+      "bitget_depth_snapshots": 293,
+      "mexc_depth_snapshots": 124
+    },
+    "MANA": {
+      "bitget_depth_snapshots": 267,
+      "mexc_depth_snapshots": 144
+    },
+    "SONIC": {
+      "bitget_depth_snapshots": 154,
+      "mexc_depth_snapshots": 145
+    },
+    "FLUID": {
+      "bitget_depth_snapshots": 171,
+      "mexc_depth_snapshots": 143
+    },
+    "ESP": {
+      "bitget_depth_snapshots": 1238,
+      "mexc_depth_snapshots": 183
+    },
+    "KAS": {
+      "bitget_depth_snapshots": 444,
+      "mexc_depth_snapshots": 123
+    },
+    "ENSO": {
+      "bitget_depth_snapshots": 470,
+      "mexc_depth_snapshots": 215
+    },
+    "FARTCOIN": {
+      "bitget_depth_snapshots": 1935,
+      "mexc_depth_snapshots": 175
+    },
+    "BIRB": {
+      "bitget_depth_snapshots": 1104,
+      "mexc_depth_snapshots": 209
+    },
+    "MOVE": {
+      "bitget_depth_snapshots": 937,
+      "mexc_depth_snapshots": 214
+    },
+    "IO": {
+      "bitget_depth_snapshots": 245,
+      "mexc_depth_snapshots": 142
+    },
+    "INJ": {
+      "bitget_depth_snapshots": 1087,
+      "mexc_depth_snapshots": 179
+    },
+    "LSK": {
+      "bitget_depth_snapshots": 467,
+      "mexc_depth_snapshots": 250
+    },
+    "SAND": {
+      "bitget_depth_snapshots": 521,
+      "mexc_depth_snapshots": 172
+    },
+    "SAHARA": {
+      "bitget_depth_snapshots": 2110,
+      "mexc_depth_snapshots": 365
+    },
+    "DOGS": {
+      "bitget_depth_snapshots": 241,
+      "mexc_depth_snapshots": 159
+    },
+    "W": {
+      "bitget_depth_snapshots": 263,
+      "mexc_depth_snapshots": 161
+    },
+    "TURBO": {
+      "bitget_depth_snapshots": 558,
+      "mexc_depth_snapshots": 175
+    },
+    "BCH": {
+      "bitget_depth_snapshots": 1550,
+      "mexc_depth_snapshots": 210
+    },
+    "NMR": {
+      "bitget_depth_snapshots": 998,
+      "mexc_depth_snapshots": 313
+    },
+    "MUU": {
+      "bitget_depth_snapshots": 2694,
+      "mexc_depth_snapshots": 328
+    },
+    "EDGE": {
+      "bitget_depth_snapshots": 273,
+      "mexc_depth_snapshots": 157
+    },
+    "SIREN": {
+      "bitget_depth_snapshots": 368,
+      "mexc_depth_snapshots": 176
+    },
+    "RAVE": {
+      "bitget_depth_snapshots": 629,
+      "mexc_depth_snapshots": 151
+    },
+    "BILL": {
+      "bitget_depth_snapshots": 356,
+      "mexc_depth_snapshots": 183
+    },
+    "KGEN": {
+      "bitget_depth_snapshots": 1626,
+      "mexc_depth_snapshots": 431
+    },
+    "WLD": {
+      "bitget_depth_snapshots": 1968,
+      "mexc_depth_snapshots": 155
+    },
+    "TRX": {
+      "bitget_depth_snapshots": 718,
+      "mexc_depth_snapshots": 149
+    },
+    "GDX": {
+      "bitget_depth_snapshots": 414,
+      "mexc_depth_snapshots": 160
+    },
+    "WET": {
+      "bitget_depth_snapshots": 421,
+      "mexc_depth_snapshots": 150
+    },
+    "PARTI": {
+      "bitget_depth_snapshots": 158,
+      "mexc_depth_snapshots": 157
+    },
+    "AKE": {
+      "bitget_depth_snapshots": 1295,
+      "mexc_depth_snapshots": 327
+    },
+    "DATA": {
+      "bitget_depth_snapshots": 229,
+      "mexc_depth_snapshots": 165
+    },
+    "WAXP": {
+      "bitget_depth_snapshots": 212,
+      "mexc_depth_snapshots": 142
+    },
+    "AEVO": {
+      "bitget_depth_snapshots": 109,
       "mexc_depth_snapshots": 154
+    },
+    "CATI": {
+      "bitget_depth_snapshots": 92,
+      "mexc_depth_snapshots": 168
+    },
+    "CAP": {
+      "bitget_depth_snapshots": 1109,
+      "mexc_depth_snapshots": 217
+    },
+    "PENGU": {
+      "bitget_depth_snapshots": 1342,
+      "mexc_depth_snapshots": 169
+    },
+    "TRB": {
+      "bitget_depth_snapshots": 803,
+      "mexc_depth_snapshots": 202
+    },
+    "ATOM": {
+      "bitget_depth_snapshots": 431,
+      "mexc_depth_snapshots": 151
+    },
+    "SFP": {
+      "bitget_depth_snapshots": 119,
+      "mexc_depth_snapshots": 136
+    },
+    "IOTX": {
+      "bitget_depth_snapshots": 2883,
+      "mexc_depth_snapshots": 673
+    },
+    "NIL": {
+      "bitget_depth_snapshots": 694,
+      "mexc_depth_snapshots": 185
+    },
+    "KERNEL": {
+      "bitget_depth_snapshots": 355,
+      "mexc_depth_snapshots": 194
+    },
+    "XLF": {
+      "bitget_depth_snapshots": 303,
+      "mexc_depth_snapshots": 109
+    },
+    "RAY": {
+      "bitget_depth_snapshots": 636,
+      "mexc_depth_snapshots": 161
+    },
+    "DOLO": {
+      "bitget_depth_snapshots": 206,
+      "mexc_depth_snapshots": 155
+    },
+    "IDOL": {
+      "bitget_depth_snapshots": 1384,
+      "mexc_depth_snapshots": 198
+    },
+    "VELVET": {
+      "bitget_depth_snapshots": 548,
+      "mexc_depth_snapshots": 186
+    },
+    "GPS": {
+      "bitget_depth_snapshots": 1284,
+      "mexc_depth_snapshots": 321
+    },
+    "WIF": {
+      "bitget_depth_snapshots": 530,
+      "mexc_depth_snapshots": 138
+    },
+    "TSLL": {
+      "bitget_depth_snapshots": 1777,
+      "mexc_depth_snapshots": 157
+    },
+    "MANTRA": {
+      "bitget_depth_snapshots": 593,
+      "mexc_depth_snapshots": 235
+    },
+    "QNT": {
+      "bitget_depth_snapshots": 1933,
+      "mexc_depth_snapshots": 170
+    },
+    "POL": {
+      "bitget_depth_snapshots": 1105,
+      "mexc_depth_snapshots": 150
+    },
+    "APR": {
+      "bitget_depth_snapshots": 756,
+      "mexc_depth_snapshots": 190
+    },
+    "0G": {
+      "bitget_depth_snapshots": 311,
+      "mexc_depth_snapshots": 140
+    },
+    "MET": {
+      "bitget_depth_snapshots": 370,
+      "mexc_depth_snapshots": 147
+    },
+    "IBIT": {
+      "bitget_depth_snapshots": 1039,
+      "mexc_depth_snapshots": 109
+    },
+    "SEI": {
+      "bitget_depth_snapshots": 746,
+      "mexc_depth_snapshots": 151
+    },
+    "OP": {
+      "bitget_depth_snapshots": 979,
+      "mexc_depth_snapshots": 192
+    },
+    "MOVR": {
+      "bitget_depth_snapshots": 552,
+      "mexc_depth_snapshots": 268
+    },
+    "MEME": {
+      "bitget_depth_snapshots": 457,
+      "mexc_depth_snapshots": 155
+    },
+    "JP225": {
+      "bitget_depth_snapshots": 432,
+      "mexc_depth_snapshots": 194
+    },
+    "TMF": {
+      "bitget_depth_snapshots": 255,
+      "mexc_depth_snapshots": 121
+    },
+    "DOS": {
+      "bitget_depth_snapshots": 535,
+      "mexc_depth_snapshots": 183
+    },
+    "COOKIE": {
+      "bitget_depth_snapshots": 299,
+      "mexc_depth_snapshots": 171
+    },
+    "CETUS": {
+      "bitget_depth_snapshots": 82,
+      "mexc_depth_snapshots": 137
+    },
+    "INX": {
+      "bitget_depth_snapshots": 307,
+      "mexc_depth_snapshots": 179
+    },
+    "IOST": {
+      "bitget_depth_snapshots": 382,
+      "mexc_depth_snapshots": 158
+    },
+    "SKY": {
+      "bitget_depth_snapshots": 337,
+      "mexc_depth_snapshots": 138
+    },
+    "ELSA": {
+      "bitget_depth_snapshots": 1935,
+      "mexc_depth_snapshots": 457
+    },
+    "MARSCOIN": {
+      "bitget_depth_snapshots": 1091,
+      "mexc_depth_snapshots": 231
+    },
+    "ONE": {
+      "bitget_depth_snapshots": 629,
+      "mexc_depth_snapshots": 210
+    },
+    "B2": {
+      "bitget_depth_snapshots": 506,
+      "mexc_depth_snapshots": 161
+    },
+    "MEW": {
+      "bitget_depth_snapshots": 294,
+      "mexc_depth_snapshots": 138
+    },
+    "MINA": {
+      "bitget_depth_snapshots": 385,
+      "mexc_depth_snapshots": 147
+    },
+    "NIGHT": {
+      "bitget_depth_snapshots": 535,
+      "mexc_depth_snapshots": 178
+    },
+    "BICO": {
+      "bitget_depth_snapshots": 497,
+      "mexc_depth_snapshots": 179
+    },
+    "IN": {
+      "bitget_depth_snapshots": 571,
+      "mexc_depth_snapshots": 304
+    },
+    "SLP": {
+      "bitget_depth_snapshots": 509,
+      "mexc_depth_snapshots": 148
+    },
+    "GGLL": {
+      "bitget_depth_snapshots": 1403,
+      "mexc_depth_snapshots": 181
+    },
+    "DEEP": {
+      "bitget_depth_snapshots": 200,
+      "mexc_depth_snapshots": 151
+    },
+    "DRIFT": {
+      "bitget_depth_snapshots": 409,
+      "mexc_depth_snapshots": 157
+    },
+    "BB": {
+      "bitget_depth_snapshots": 495,
+      "mexc_depth_snapshots": 201
+    },
+    "KSTR": {
+      "bitget_depth_snapshots": 522,
+      "mexc_depth_snapshots": 124
+    },
+    "URNM": {
+      "bitget_depth_snapshots": 196,
+      "mexc_depth_snapshots": 107
+    },
+    "ONG": {
+      "bitget_depth_snapshots": 573,
+      "mexc_depth_snapshots": 230
+    },
+    "BR": {
+      "bitget_depth_snapshots": 374,
+      "mexc_depth_snapshots": 161
+    },
+    "RED": {
+      "bitget_depth_snapshots": 159,
+      "mexc_depth_snapshots": 151
+    },
+    "INDA": {
+      "bitget_depth_snapshots": 53,
+      "mexc_depth_snapshots": 127
+    },
+    "BANK": {
+      "bitget_depth_snapshots": 157,
+      "mexc_depth_snapshots": 166
+    },
+    "WCT": {
+      "bitget_depth_snapshots": 200,
+      "mexc_depth_snapshots": 152
+    },
+    "DAMD": {
+      "bitget_depth_snapshots": 692,
+      "mexc_depth_snapshots": 198
+    },
+    "ZORA": {
+      "bitget_depth_snapshots": 119,
+      "mexc_depth_snapshots": 148
+    },
+    "ZKC": {
+      "bitget_depth_snapshots": 835,
+      "mexc_depth_snapshots": 285
+    },
+    "CFX": {
+      "bitget_depth_snapshots": 196,
+      "mexc_depth_snapshots": 155
+    },
+    "CLANKER": {
+      "bitget_depth_snapshots": 382,
+      "mexc_depth_snapshots": 159
+    },
+    "LAYER": {
+      "bitget_depth_snapshots": 134,
+      "mexc_depth_snapshots": 161
+    },
+    "USDC": {
+      "bitget_depth_snapshots": 1,
+      "mexc_depth_snapshots": 150
+    },
+    "CTSI": {
+      "bitget_depth_snapshots": 206,
+      "mexc_depth_snapshots": 186
+    },
+    "XBI": {
+      "bitget_depth_snapshots": 157,
+      "mexc_depth_snapshots": 160
+    },
+    "ANKR": {
+      "bitget_depth_snapshots": 241,
+      "mexc_depth_snapshots": 151
+    },
+    "ZBT": {
+      "bitget_depth_snapshots": 371,
+      "mexc_depth_snapshots": 222
+    },
+    "JUP": {
+      "bitget_depth_snapshots": 474,
+      "mexc_depth_snapshots": 158
+    },
+    "YGG": {
+      "bitget_depth_snapshots": 163,
+      "mexc_depth_snapshots": 174
+    },
+    "ASTR": {
+      "bitget_depth_snapshots": 203,
+      "mexc_depth_snapshots": 150
+    },
+    "NAORIS": {
+      "bitget_depth_snapshots": 162,
+      "mexc_depth_snapshots": 162
+    },
+    "RSR": {
+      "bitget_depth_snapshots": 40,
+      "mexc_depth_snapshots": 134
+    },
+    "MEGA": {
+      "bitget_depth_snapshots": 257,
+      "mexc_depth_snapshots": 150
+    },
+    "PYTH": {
+      "bitget_depth_snapshots": 935,
+      "mexc_depth_snapshots": 157
+    },
+    "COMP": {
+      "bitget_depth_snapshots": 328,
+      "mexc_depth_snapshots": 162
+    },
+    "JCT": {
+      "bitget_depth_snapshots": 913,
+      "mexc_depth_snapshots": 151
+    },
+    "GWEI": {
+      "bitget_depth_snapshots": 151,
+      "mexc_depth_snapshots": 145
+    },
+    "POPCAT": {
+      "bitget_depth_snapshots": 223,
+      "mexc_depth_snapshots": 164
+    },
+    "XTZ": {
+      "bitget_depth_snapshots": 153,
+      "mexc_depth_snapshots": 139
+    },
+    "KAITO": {
+      "bitget_depth_snapshots": 456,
+      "mexc_depth_snapshots": 152
+    },
+    "LA": {
+      "bitget_depth_snapshots": 733,
+      "mexc_depth_snapshots": 169
+    },
+    "2Z": {
+      "bitget_depth_snapshots": 164,
+      "mexc_depth_snapshots": 159
+    },
+    "DOOD": {
+      "bitget_depth_snapshots": 115,
+      "mexc_depth_snapshots": 146
+    },
+    "XAI": {
+      "bitget_depth_snapshots": 112,
+      "mexc_depth_snapshots": 152
+    },
+    "SUN": {
+      "bitget_depth_snapshots": 83,
+      "mexc_depth_snapshots": 145
+    },
+    "COPPER": {
+      "bitget_depth_snapshots": 647,
+      "mexc_depth_snapshots": 178
+    },
+    "LDO": {
+      "bitget_depth_snapshots": 401,
+      "mexc_depth_snapshots": 144
+    },
+    "NOKSTOCK": {
+      "bitget_depth_snapshots": 133,
+      "mexc_depth_snapshots": 105
+    },
+    "CYBER": {
+      "bitget_depth_snapshots": 424,
+      "mexc_depth_snapshots": 177
+    },
+    "AVNT": {
+      "bitget_depth_snapshots": 824,
+      "mexc_depth_snapshots": 262
+    },
+    "PENDLE": {
+      "bitget_depth_snapshots": 605,
+      "mexc_depth_snapshots": 157
+    },
+    "POLYX": {
+      "bitget_depth_snapshots": 130,
+      "mexc_depth_snapshots": 180
+    },
+    "STEEM": {
+      "bitget_depth_snapshots": 130,
+      "mexc_depth_snapshots": 127
+    },
+    "LUNC": {
+      "bitget_depth_snapshots": 277,
+      "mexc_depth_snapshots": 186
+    },
+    "PIXEL": {
+      "bitget_depth_snapshots": 249,
+      "mexc_depth_snapshots": 185
+    },
+    "ANUU": {
+      "bitget_depth_snapshots": 710,
+      "mexc_depth_snapshots": 191
+    },
+    "AIO": {
+      "bitget_depth_snapshots": 415,
+      "mexc_depth_snapshots": 203
+    },
+    "REZ": {
+      "bitget_depth_snapshots": 195,
+      "mexc_depth_snapshots": 137
+    },
+    "RTXSTOCK": {
+      "bitget_depth_snapshots": 44,
+      "mexc_depth_snapshots": 137
+    },
+    "RARE": {
+      "bitget_depth_snapshots": 101,
+      "mexc_depth_snapshots": 154
+    },
+    "AUCTION": {
+      "bitget_depth_snapshots": 242,
+      "mexc_depth_snapshots": 165
+    },
+    "VET": {
+      "bitget_depth_snapshots": 479,
+      "mexc_depth_snapshots": 148
+    },
+    "CFG": {
+      "bitget_depth_snapshots": 557,
+      "mexc_depth_snapshots": 155
+    },
+    "COAI": {
+      "bitget_depth_snapshots": 300,
+      "mexc_depth_snapshots": 175
+    },
+    "XLU": {
+      "bitget_depth_snapshots": 24,
+      "mexc_depth_snapshots": 131
+    },
+    "XPIN": {
+      "bitget_depth_snapshots": 454,
+      "mexc_depth_snapshots": 203
+    },
+    "XAN": {
+      "bitget_depth_snapshots": 286,
+      "mexc_depth_snapshots": 160
+    },
+    "OPN": {
+      "bitget_depth_snapshots": 1209,
+      "mexc_depth_snapshots": 383
+    },
+    "STXSTOCK": {
+      "bitget_depth_snapshots": 406,
+      "mexc_depth_snapshots": 175
+    },
+    "F": {
+      "bitget_depth_snapshots": 222,
+      "mexc_depth_snapshots": 135
+    },
+    "HYPER": {
+      "bitget_depth_snapshots": 162,
+      "mexc_depth_snapshots": 158
+    },
+    "SENT": {
+      "bitget_depth_snapshots": 819,
+      "mexc_depth_snapshots": 197
+    },
+    "EUL": {
+      "bitget_depth_snapshots": 413,
+      "mexc_depth_snapshots": 171
+    },
+    "MTL": {
+      "bitget_depth_snapshots": 174,
+      "mexc_depth_snapshots": 159
+    },
+    "FOLKS": {
+      "bitget_depth_snapshots": 79,
+      "mexc_depth_snapshots": 140
+    },
+    "1000RATS": {
+      "bitget_depth_snapshots": 301,
+      "mexc_depth_snapshots": 162
+    },
+    "GLM": {
+      "bitget_depth_snapshots": 184,
+      "mexc_depth_snapshots": 174
+    },
+    "VTHO": {
+      "bitget_depth_snapshots": 180,
+      "mexc_depth_snapshots": 167
+    },
+    "ORCA": {
+      "bitget_depth_snapshots": 226,
+      "mexc_depth_snapshots": 156
+    },
+    "BITO": {
+      "bitget_depth_snapshots": 383,
+      "mexc_depth_snapshots": 118
+    },
+    "KAVA": {
+      "bitget_depth_snapshots": 291,
+      "mexc_depth_snapshots": 182
+    },
+    "EWZS": {
+      "bitget_depth_snapshots": 137,
+      "mexc_depth_snapshots": 176
+    },
+    "CAT": {
+      "bitget_depth_snapshots": 264,
+      "mexc_depth_snapshots": 136
+    },
+    "ALICE": {
+      "bitget_depth_snapshots": 79,
+      "mexc_depth_snapshots": 148
+    },
+    "ATH": {
+      "bitget_depth_snapshots": 361,
+      "mexc_depth_snapshots": 176
+    },
+    "DYM": {
+      "bitget_depth_snapshots": 172,
+      "mexc_depth_snapshots": 169
+    },
+    "AR": {
+      "bitget_depth_snapshots": 331,
+      "mexc_depth_snapshots": 143
+    },
+    "ZRX": {
+      "bitget_depth_snapshots": 88,
+      "mexc_depth_snapshots": 146
+    },
+    "GRVT": {
+      "bitget_depth_snapshots": 358,
+      "mexc_depth_snapshots": 156
+    },
+    "STX": {
+      "bitget_depth_snapshots": 521,
+      "mexc_depth_snapshots": 147
+    },
+    "NOT": {
+      "bitget_depth_snapshots": 139,
+      "mexc_depth_snapshots": 177
+    },
+    "BWET": {
+      "bitget_depth_snapshots": 209,
+      "mexc_depth_snapshots": 174
+    },
+    "CT": {
+      "bitget_depth_snapshots": 434,
+      "mexc_depth_snapshots": 194
+    },
+    "IMX": {
+      "bitget_depth_snapshots": 267,
+      "mexc_depth_snapshots": 136
+    },
+    "AWE": {
+      "bitget_depth_snapshots": 289,
+      "mexc_depth_snapshots": 158
+    },
+    "JOE": {
+      "bitget_depth_snapshots": 464,
+      "mexc_depth_snapshots": 186
+    },
+    "TRIA": {
+      "bitget_depth_snapshots": 384,
+      "mexc_depth_snapshots": 189
+    },
+    "BASED": {
+      "bitget_depth_snapshots": 222,
+      "mexc_depth_snapshots": 171
+    },
+    "ZIL": {
+      "bitget_depth_snapshots": 231,
+      "mexc_depth_snapshots": 151
+    },
+    "ICNT": {
+      "bitget_depth_snapshots": 1015,
+      "mexc_depth_snapshots": 249
+    },
+    "ALCH": {
+      "bitget_depth_snapshots": 86,
+      "mexc_depth_snapshots": 160
+    },
+    "AXL": {
+      "bitget_depth_snapshots": 125,
+      "mexc_depth_snapshots": 155
+    },
+    "KAT": {
+      "bitget_depth_snapshots": 283,
+      "mexc_depth_snapshots": 153
+    },
+    "YB": {
+      "bitget_depth_snapshots": 494,
+      "mexc_depth_snapshots": 146
+    },
+    "XVS": {
+      "bitget_depth_snapshots": 35,
+      "mexc_depth_snapshots": 96
+    },
+    "CHR": {
+      "bitget_depth_snapshots": 42,
+      "mexc_depth_snapshots": 144
+    },
+    "BIGTIME": {
+      "bitget_depth_snapshots": 652,
+      "mexc_depth_snapshots": 153
+    },
+    "HOLO": {
+      "bitget_depth_snapshots": 214,
+      "mexc_depth_snapshots": 150
+    },
+    "C98": {
+      "bitget_depth_snapshots": 159,
+      "mexc_depth_snapshots": 165
+    },
+    "SSV": {
+      "bitget_depth_snapshots": 152,
+      "mexc_depth_snapshots": 154
+    },
+    "SYRUP": {
+      "bitget_depth_snapshots": 278,
+      "mexc_depth_snapshots": 165
+    },
+    "ONT": {
+      "bitget_depth_snapshots": 170,
+      "mexc_depth_snapshots": 143
+    },
+    "POWR": {
+      "bitget_depth_snapshots": 141,
+      "mexc_depth_snapshots": 147
+    },
+    "ORDI": {
+      "bitget_depth_snapshots": 383,
+      "mexc_depth_snapshots": 153
+    },
+    "TOWNS": {
+      "bitget_depth_snapshots": 193,
+      "mexc_depth_snapshots": 162
+    },
+    "SNX": {
+      "bitget_depth_snapshots": 95,
+      "mexc_depth_snapshots": 137
+    },
+    "NXPC": {
+      "bitget_depth_snapshots": 215,
+      "mexc_depth_snapshots": 159
+    },
+    "SKL": {
+      "bitget_depth_snapshots": 343,
+      "mexc_depth_snapshots": 135
+    },
+    "SIGN": {
+      "bitget_depth_snapshots": 254,
+      "mexc_depth_snapshots": 154
+    },
+    "RE": {
+      "bitget_depth_snapshots": 229,
+      "mexc_depth_snapshots": 147
+    },
+    "SLX": {
+      "bitget_depth_snapshots": 216,
+      "mexc_depth_snapshots": 191
+    },
+    "EWJ": {
+      "bitget_depth_snapshots": 402,
+      "mexc_depth_snapshots": 165
+    },
+    "GIGGLE": {
+      "bitget_depth_snapshots": 230,
+      "mexc_depth_snapshots": 141
+    },
+    "AZTEC": {
+      "bitget_depth_snapshots": 324,
+      "mexc_depth_snapshots": 153
+    },
+    "Q": {
+      "bitget_depth_snapshots": 186,
+      "mexc_depth_snapshots": 154
+    },
+    "API3": {
+      "bitget_depth_snapshots": 316,
+      "mexc_depth_snapshots": 110
+    },
+    "EIGEN": {
+      "bitget_depth_snapshots": 693,
+      "mexc_depth_snapshots": 189
+    },
+    "TREE": {
+      "bitget_depth_snapshots": 257,
+      "mexc_depth_snapshots": 143
+    },
+    "ICP": {
+      "bitget_depth_snapshots": 436,
+      "mexc_depth_snapshots": 140
+    },
+    "IOTA": {
+      "bitget_depth_snapshots": 181,
+      "mexc_depth_snapshots": 189
+    },
+    "METIS": {
+      "bitget_depth_snapshots": 115,
+      "mexc_depth_snapshots": 148
+    },
+    "AGLD": {
+      "bitget_depth_snapshots": 173,
+      "mexc_depth_snapshots": 152
+    },
+    "BSV": {
+      "bitget_depth_snapshots": 32,
+      "mexc_depth_snapshots": 143
+    },
+    "CC": {
+      "bitget_depth_snapshots": 380,
+      "mexc_depth_snapshots": 159
+    },
+    "SOMI": {
+      "bitget_depth_snapshots": 239,
+      "mexc_depth_snapshots": 161
+    },
+    "S": {
+      "bitget_depth_snapshots": 290,
+      "mexc_depth_snapshots": 167
+    },
+    "PEOPLE": {
+      "bitget_depth_snapshots": 429,
+      "mexc_depth_snapshots": 148
+    },
+    "TLM": {
+      "bitget_depth_snapshots": 326,
+      "mexc_depth_snapshots": 149
+    },
+    "ENJ": {
+      "bitget_depth_snapshots": 149,
+      "mexc_depth_snapshots": 150
+    },
+    "GMT": {
+      "bitget_depth_snapshots": 151,
+      "mexc_depth_snapshots": 148
+    },
+    "OGN": {
+      "bitget_depth_snapshots": 274,
+      "mexc_depth_snapshots": 161
+    },
+    "CHZ": {
+      "bitget_depth_snapshots": 88,
+      "mexc_depth_snapshots": 151
+    },
+    "IRYS": {
+      "bitget_depth_snapshots": 446,
+      "mexc_depth_snapshots": 174
+    },
+    "PUNDIX": {
+      "bitget_depth_snapshots": 198,
+      "mexc_depth_snapshots": 161
+    },
+    "MOODENG": {
+      "bitget_depth_snapshots": 202,
+      "mexc_depth_snapshots": 149
+    },
+    "ILV": {
+      "bitget_depth_snapshots": 40,
+      "mexc_depth_snapshots": 148
+    },
+    "PIPPIN": {
+      "bitget_depth_snapshots": 395,
+      "mexc_depth_snapshots": 154
+    },
+    "SXT": {
+      "bitget_depth_snapshots": 397,
+      "mexc_depth_snapshots": 202
+    },
+    "SHIB": {
+      "bitget_depth_snapshots": 454,
+      "mexc_depth_snapshots": 170
+    },
+    "M": {
+      "bitget_depth_snapshots": 113,
+      "mexc_depth_snapshots": 168
+    },
+    "AVA": {
+      "bitget_depth_snapshots": 100,
+      "mexc_depth_snapshots": 140
+    },
+    "DGAI": {
+      "bitget_depth_snapshots": 102,
+      "mexc_depth_snapshots": 243
+    },
+    "LGELECTRONICS": {
+      "bitget_depth_snapshots": 68,
+      "mexc_depth_snapshots": 85
+    },
+    "COW": {
+      "bitget_depth_snapshots": 51,
+      "mexc_depth_snapshots": 150
+    },
+    "FIDA": {
+      "bitget_depth_snapshots": 197,
+      "mexc_depth_snapshots": 152
+    },
+    "RENDER": {
+      "bitget_depth_snapshots": 466,
+      "mexc_depth_snapshots": 126
+    },
+    "SPELL": {
+      "bitget_depth_snapshots": 140,
+      "mexc_depth_snapshots": 167
+    },
+    "FRAX": {
+      "bitget_depth_snapshots": 35,
+      "mexc_depth_snapshots": 163
+    },
+    "BNT": {
+      "bitget_depth_snapshots": 134,
+      "mexc_depth_snapshots": 142
+    },
+    "PLUME": {
+      "bitget_depth_snapshots": 143,
+      "mexc_depth_snapshots": 135
+    },
+    "LPT": {
+      "bitget_depth_snapshots": 162,
+      "mexc_depth_snapshots": 157
+    },
+    "QTUM": {
+      "bitget_depth_snapshots": 244,
+      "mexc_depth_snapshots": 144
+    },
+    "KMNO": {
+      "bitget_depth_snapshots": 196,
+      "mexc_depth_snapshots": 152
+    },
+    "GRIFFAIN": {
+      "bitget_depth_snapshots": 194,
+      "mexc_depth_snapshots": 145
+    },
+    "TLT": {
+      "bitget_depth_snapshots": 51,
+      "mexc_depth_snapshots": 130
+    },
+    "FOGO": {
+      "bitget_depth_snapshots": 370,
+      "mexc_depth_snapshots": 190
+    },
+    "BRETT": {
+      "bitget_depth_snapshots": 218,
+      "mexc_depth_snapshots": 154
+    },
+    "JASMY": {
+      "bitget_depth_snapshots": 255,
+      "mexc_depth_snapshots": 159
+    },
+    "KSM": {
+      "bitget_depth_snapshots": 126,
+      "mexc_depth_snapshots": 143
+    },
+    "KAIA": {
+      "bitget_depth_snapshots": 124,
+      "mexc_depth_snapshots": 164
+    },
+    "SQD": {
+      "bitget_depth_snapshots": 222,
+      "mexc_depth_snapshots": 157
+    },
+    "CVX": {
+      "bitget_depth_snapshots": 118,
+      "mexc_depth_snapshots": 154
+    },
+    "RESOLV": {
+      "bitget_depth_snapshots": 155,
+      "mexc_depth_snapshots": 165
+    },
+    "ACU": {
+      "bitget_depth_snapshots": 198,
+      "mexc_depth_snapshots": 158
+    },
+    "TIA": {
+      "bitget_depth_snapshots": 607,
+      "mexc_depth_snapshots": 165
+    },
+    "ALT": {
+      "bitget_depth_snapshots": 288,
+      "mexc_depth_snapshots": 153
+    },
+    "CP": {
+      "bitget_depth_snapshots": 132,
+      "mexc_depth_snapshots": 136
+    },
+    "MAGIC": {
+      "bitget_depth_snapshots": 210,
+      "mexc_depth_snapshots": 177
+    },
+    "SUSHI": {
+      "bitget_depth_snapshots": 124,
+      "mexc_depth_snapshots": 151
+    },
+    "ACE": {
+      "bitget_depth_snapshots": 380,
+      "mexc_depth_snapshots": 190
+    },
+    "ID": {
+      "bitget_depth_snapshots": 119,
+      "mexc_depth_snapshots": 152
+    },
+    "CGPT": {
+      "bitget_depth_snapshots": 101,
+      "mexc_depth_snapshots": 143
+    },
+    "BIO": {
+      "bitget_depth_snapshots": 404,
+      "mexc_depth_snapshots": 145
+    },
+    "ENS": {
+      "bitget_depth_snapshots": 279,
+      "mexc_depth_snapshots": 140
+    },
+    "ACNSTOCK": {
+      "bitget_depth_snapshots": 137,
+      "mexc_depth_snapshots": 137
+    },
+    "PROM": {
+      "bitget_depth_snapshots": 1029,
+      "mexc_depth_snapshots": 260
+    },
+    "AIXBT": {
+      "bitget_depth_snapshots": 91,
+      "mexc_depth_snapshots": 147
+    },
+    "CAKE": {
+      "bitget_depth_snapshots": 431,
+      "mexc_depth_snapshots": 142
+    },
+    "EGLD": {
+      "bitget_depth_snapshots": 105,
+      "mexc_depth_snapshots": 157
+    },
+    "ETHW": {
+      "bitget_depth_snapshots": 178,
+      "mexc_depth_snapshots": 138
+    },
+    "PNUT": {
+      "bitget_depth_snapshots": 863,
+      "mexc_depth_snapshots": 182
+    },
+    "A": {
+      "bitget_depth_snapshots": 125,
+      "mexc_depth_snapshots": 159
+    },
+    "ACH": {
+      "bitget_depth_snapshots": 81,
+      "mexc_depth_snapshots": 156
+    },
+    "1INCH": {
+      "bitget_depth_snapshots": 99,
+      "mexc_depth_snapshots": 142
+    },
+    "BANANA": {
+      "bitget_depth_snapshots": 175,
+      "mexc_depth_snapshots": 163
+    },
+    "ARK": {
+      "bitget_depth_snapshots": 86,
+      "mexc_depth_snapshots": 147
+    },
+    "BAT": {
+      "bitget_depth_snapshots": 282,
+      "mexc_depth_snapshots": 123
+    },
+    "ANIME": {
+      "bitget_depth_snapshots": 144,
+      "mexc_depth_snapshots": 123
+    },
+    "B": {
+      "bitget_depth_snapshots": 137,
+      "mexc_depth_snapshots": 139
+    },
+    "BANANAS31": {
+      "bitget_depth_snapshots": 124,
+      "mexc_depth_snapshots": 148
+    },
+    "BAND": {
+      "bitget_depth_snapshots": 246,
+      "mexc_depth_snapshots": 172
+    },
+    "HOT": {
+      "bitget_depth_snapshots": 275,
+      "mexc_depth_snapshots": 147
+    },
+    "HIVE": {
+      "bitget_depth_snapshots": 141,
+      "mexc_depth_snapshots": 152
+    },
+    "IBB": {
+      "bitget_depth_snapshots": 2,
+      "mexc_depth_snapshots": 148
+    },
+    "KNC": {
+      "bitget_depth_snapshots": 7,
+      "mexc_depth_snapshots": 147
+    },
+    "JEPQ": {
+      "bitget_depth_snapshots": 3,
+      "mexc_depth_snapshots": 94
+    },
+    "IGV": {
+      "bitget_depth_snapshots": 177,
+      "mexc_depth_snapshots": 145
+    },
+    "STO": {
+      "bitget_depth_snapshots": 137,
+      "mexc_depth_snapshots": 167
+    },
+    "TUT": {
+      "bitget_depth_snapshots": 231,
+      "mexc_depth_snapshots": 149
+    },
+    "TOSHI": {
+      "bitget_depth_snapshots": 18,
+      "mexc_depth_snapshots": 139
+    },
+    "USTC": {
+      "bitget_depth_snapshots": 103,
+      "mexc_depth_snapshots": 138
+    },
+    "THETA": {
+      "bitget_depth_snapshots": 114,
+      "mexc_depth_snapshots": 155
+    },
+    "MANTA": {
+      "bitget_depth_snapshots": 274,
+      "mexc_depth_snapshots": 151
+    },
+    "USUAL": {
+      "bitget_depth_snapshots": 214,
+      "mexc_depth_snapshots": 140
+    },
+    "ORDER": {
+      "bitget_depth_snapshots": 189,
+      "mexc_depth_snapshots": 157
+    },
+    "CVC": {
+      "bitget_depth_snapshots": 164,
+      "mexc_depth_snapshots": 137
+    },
+    "CELR": {
+      "bitget_depth_snapshots": 81,
+      "mexc_depth_snapshots": 150
+    },
+    "CRO": {
+      "bitget_depth_snapshots": 368,
+      "mexc_depth_snapshots": 149
+    },
+    "CVXSTOCK": {
+      "bitget_depth_snapshots": 51,
+      "mexc_depth_snapshots": 119
+    },
+    "CELO": {
+      "bitget_depth_snapshots": 249,
+      "mexc_depth_snapshots": 152
+    },
+    "DASHSTOCK": {
+      "bitget_depth_snapshots": 0,
+      "mexc_depth_snapshots": 136
+    },
+    "CSTOCK": {
+      "bitget_depth_snapshots": 0,
+      "mexc_depth_snapshots": 128
+    },
+    "DIASTOCK": {
+      "bitget_depth_snapshots": 32,
+      "mexc_depth_snapshots": 127
+    },
+    "FORM": {
+      "bitget_depth_snapshots": 82,
+      "mexc_depth_snapshots": 152
+    },
+    "GAS": {
+      "bitget_depth_snapshots": 66,
+      "mexc_depth_snapshots": 152
+    },
+    "G": {
+      "bitget_depth_snapshots": 205,
+      "mexc_depth_snapshots": 151
+    },
+    "GENIUS": {
+      "bitget_depth_snapshots": 51,
+      "mexc_depth_snapshots": 125
+    },
+    "OG": {
+      "bitget_depth_snapshots": 196,
+      "mexc_depth_snapshots": 167
+    },
+    "NEIROCTO": {
+      "bitget_depth_snapshots": 180,
+      "mexc_depth_snapshots": 166
+    },
+    "NEO": {
+      "bitget_depth_snapshots": 184,
+      "mexc_depth_snapshots": 170
+    },
+    "PROVE": {
+      "bitget_depth_snapshots": 196,
+      "mexc_depth_snapshots": 136
+    },
+    "PHA": {
+      "bitget_depth_snapshots": 319,
+      "mexc_depth_snapshots": 172
+    },
+    "RPL": {
+      "bitget_depth_snapshots": 40,
+      "mexc_depth_snapshots": 174
+    },
+    "ROSE": {
+      "bitget_depth_snapshots": 83,
+      "mexc_depth_snapshots": 151
+    },
+    "GMX": {
+      "bitget_depth_snapshots": 347,
+      "mexc_depth_snapshots": 148
+    },
+    "XLK": {
+      "bitget_depth_snapshots": 6,
+      "mexc_depth_snapshots": 128
+    },
+    "FLOKI": {
+      "bitget_depth_snapshots": 120,
+      "mexc_depth_snapshots": 124
+    },
+    "MOCA": {
+      "bitget_depth_snapshots": 444,
+      "mexc_depth_snapshots": 139
+    },
+    "MIRA": {
+      "bitget_depth_snapshots": 151,
+      "mexc_depth_snapshots": 144
+    },
+    "TSTOCK": {
+      "bitget_depth_snapshots": 0,
+      "mexc_depth_snapshots": 147
+    },
+    "MASK": {
+      "bitget_depth_snapshots": 90,
+      "mexc_depth_snapshots": 167
+    },
+    "XLV": {
+      "bitget_depth_snapshots": 3,
+      "mexc_depth_snapshots": 110
     }
   },
   "per_symbol_observations": {
@@ -4371,6 +4373,11 @@
       "quality_pass": 4,
       "quality_fail": 0
     },
+    "ARK": {
+      "observations": 4,
+      "quality_pass": 4,
+      "quality_fail": 0
+    },
     "ARKM": {
       "observations": 4,
       "quality_pass": 4,
@@ -4457,11 +4464,6 @@
       "quality_fail": 0
     },
     "AZTEC": {
-      "observations": 4,
-      "quality_pass": 4,
-      "quality_fail": 0
-    },
-    "B": {
       "observations": 4,
       "quality_pass": 4,
       "quality_fail": 0
@@ -4623,8 +4625,8 @@
     },
     "BSV": {
       "observations": 4,
-      "quality_pass": 4,
-      "quality_fail": 0
+      "quality_pass": 3,
+      "quality_fail": 1
     },
     "BTC": {
       "observations": 4,
@@ -4643,8 +4645,8 @@
     },
     "C": {
       "observations": 4,
-      "quality_pass": 4,
-      "quality_fail": 0
+      "quality_pass": 3,
+      "quality_fail": 1
     },
     "C98": {
       "observations": 4,
@@ -4768,8 +4770,8 @@
     },
     "COW": {
       "observations": 4,
-      "quality_pass": 3,
-      "quality_fail": 1
+      "quality_pass": 4,
+      "quality_fail": 0
     },
     "CP": {
       "observations": 4,
@@ -4782,11 +4784,6 @@
       "quality_fail": 0
     },
     "CRV": {
-      "observations": 4,
-      "quality_pass": 4,
-      "quality_fail": 0
-    },
-    "CSTOCK": {
       "observations": 4,
       "quality_pass": 4,
       "quality_fail": 0
@@ -4816,11 +4813,6 @@
       "quality_pass": 4,
       "quality_fail": 0
     },
-    "CVXSTOCK": {
-      "observations": 4,
-      "quality_pass": 4,
-      "quality_fail": 0
-    },
     "CYBER": {
       "observations": 4,
       "quality_pass": 4,
@@ -4832,11 +4824,6 @@
       "quality_fail": 0
     },
     "DAMD": {
-      "observations": 4,
-      "quality_pass": 4,
-      "quality_fail": 0
-    },
-    "DASHSTOCK": {
       "observations": 4,
       "quality_pass": 4,
       "quality_fail": 0
@@ -5111,11 +5098,6 @@
       "quality_pass": 4,
       "quality_fail": 0
     },
-    "GAS": {
-      "observations": 4,
-      "quality_pass": 4,
-      "quality_fail": 0
-    },
     "GDX": {
       "observations": 4,
       "quality_pass": 4,
@@ -5123,8 +5105,8 @@
     },
     "GENIUS": {
       "observations": 4,
-      "quality_pass": 4,
-      "quality_fail": 0
+      "quality_pass": 3,
+      "quality_fail": 1
     },
     "GGLL": {
       "observations": 4,
@@ -5223,8 +5205,8 @@
     },
     "HOT": {
       "observations": 4,
-      "quality_pass": 3,
-      "quality_fail": 1
+      "quality_pass": 4,
+      "quality_fail": 0
     },
     "HUMA": {
       "observations": 4,
@@ -5237,11 +5219,6 @@
       "quality_fail": 0
     },
     "HYPER": {
-      "observations": 4,
-      "quality_pass": 4,
-      "quality_fail": 0
-    },
-    "IBB": {
       "observations": 4,
       "quality_pass": 4,
       "quality_fail": 0
@@ -5278,8 +5255,8 @@
     },
     "ILV": {
       "observations": 4,
-      "quality_pass": 4,
-      "quality_fail": 0
+      "quality_pass": 3,
+      "quality_fail": 1
     },
     "IMX": {
       "observations": 4,
@@ -5288,8 +5265,8 @@
     },
     "IN": {
       "observations": 4,
-      "quality_pass": 3,
-      "quality_fail": 1
+      "quality_pass": 4,
+      "quality_fail": 0
     },
     "INDA": {
       "observations": 4,
@@ -5352,11 +5329,6 @@
       "quality_fail": 0
     },
     "JCT": {
-      "observations": 4,
-      "quality_pass": 4,
-      "quality_fail": 0
-    },
-    "JEPQ": {
       "observations": 4,
       "quality_pass": 4,
       "quality_fail": 0
@@ -5431,11 +5403,6 @@
       "quality_pass": 4,
       "quality_fail": 0
     },
-    "KNC": {
-      "observations": 4,
-      "quality_pass": 4,
-      "quality_fail": 0
-    },
     "KORU": {
       "observations": 4,
       "quality_pass": 4,
@@ -5443,8 +5410,8 @@
     },
     "KSM": {
       "observations": 4,
-      "quality_pass": 3,
-      "quality_fail": 1
+      "quality_pass": 4,
+      "quality_fail": 0
     },
     "KSTR": {
       "observations": 4,
@@ -5938,8 +5905,8 @@
     },
     "PUNDIX": {
       "observations": 4,
-      "quality_pass": 3,
-      "quality_fail": 1
+      "quality_pass": 4,
+      "quality_fail": 0
     },
     "PYTH": {
       "observations": 4,
@@ -6421,11 +6388,6 @@
       "quality_pass": 4,
       "quality_fail": 0
     },
-    "TSTOCK": {
-      "observations": 4,
-      "quality_pass": 4,
-      "quality_fail": 0
-    },
     "TURBO": {
       "observations": 4,
       "quality_pass": 4,
@@ -6478,8 +6440,8 @@
     },
     "USDC": {
       "observations": 4,
-      "quality_pass": 4,
-      "quality_fail": 0
+      "quality_pass": 1,
+      "quality_fail": 3
     },
     "USELESS": {
       "observations": 4,
@@ -6611,11 +6573,6 @@
       "quality_pass": 4,
       "quality_fail": 0
     },
-    "XLK": {
-      "observations": 4,
-      "quality_pass": 4,
-      "quality_fail": 0
-    },
     "XLM": {
       "observations": 4,
       "quality_pass": 4,
@@ -6623,13 +6580,8 @@
     },
     "XLU": {
       "observations": 4,
-      "quality_pass": 4,
-      "quality_fail": 0
-    },
-    "XLV": {
-      "observations": 4,
-      "quality_pass": 4,
-      "quality_fail": 0
+      "quality_pass": 3,
+      "quality_fail": 1
     },
     "XPD": {
       "observations": 4,
@@ -6741,10 +6693,45 @@
       "quality_pass": 4,
       "quality_fail": 0
     },
-    "ARK": {
+    "B": {
+      "observations": 4,
+      "quality_pass": 4,
+      "quality_fail": 0
+    },
+    "GAS": {
+      "observations": 4,
+      "quality_pass": 4,
+      "quality_fail": 0
+    },
+    "IBB": {
+      "observations": 4,
+      "quality_pass": 1,
+      "quality_fail": 3
+    },
+    "JEPQ": {
+      "observations": 4,
+      "quality_pass": 1,
+      "quality_fail": 3
+    },
+    "XLK": {
+      "observations": 4,
+      "quality_pass": 4,
+      "quality_fail": 0
+    },
+    "CVXSTOCK": {
       "observations": 3,
       "quality_pass": 3,
       "quality_fail": 0
+    },
+    "KNC": {
+      "observations": 3,
+      "quality_pass": 3,
+      "quality_fail": 0
+    },
+    "XLV": {
+      "observations": 3,
+      "quality_pass": 2,
+      "quality_fail": 1
     }
   },
   "execution_freshness_rule": "screening tolerances do not authorize a simulated fill; execution must use a separately refreshed paired executable-book snapshot",
