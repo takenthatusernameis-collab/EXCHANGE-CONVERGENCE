@@ -1,6 +1,6 @@
 # Exchange Convergence — live paper equity
 
-**Latest mark (UTC):** 2026-12-12T18:13:15.922471+00:00
+**Latest mark (UTC):** 2026-12-13T07:47:59.098792+00:00
 
 ![Paper portfolio equity curve](equity_curve.svg)
 
@@ -15,8 +15,8 @@
 | Net trading P&L | -0.95 USDT |
 | Return on funded capital | -0.95% |
 | Maximum recorded drawdown | 0.95% |
-| Completed cycle points | 69 |
-| Valid equity marks | 67 |
+| Completed cycle points | 70 |
+| Valid equity marks | 68 |
 | Open positions at latest valid mark | 0 |
 | Latest decision | **NO_TRADE** |
 
