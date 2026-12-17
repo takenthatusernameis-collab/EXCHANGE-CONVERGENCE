@@ -2,8 +2,8 @@
   "accounting_status": "append_only_venue_reconciled_paper_ledger; real_orders_disabled",
   "activation_blockers": [],
   "available_margin_by_venue_usdt": {
-    "bitget": "6.64103209122000000000000002",
-    "mexc": "2.28116825510000000000000001"
+    "bitget": "51.57302512122000000000000002",
+    "mexc": "47.23828201670000000000000001"
   },
   "capital_contribution_by_venue_this_cycle_usdt": {
     "bitget": 0.0,
@@ -14,43 +14,36 @@
   "equity_curve": {
     "csv_path": "paper-state/equity_curve.csv",
     "jsonl_path": "paper-state/equity_curve.jsonl",
-    "latest_equity_usdt": 98.80860670392,
-    "latest_mark_status": "net_liquidation_marked_from_fresh_paired_books_and_reconciled_funding",
+    "latest_equity_usdt": 98.81130713792,
+    "latest_mark_status": "realized_only_no_open_positions",
     "markdown_path": "paper-state/equity_curve.md",
-    "point_count": 79,
+    "point_count": 80,
     "svg_path": "paper-state/equity_curve.svg",
-    "valid_mark_count": 76
+    "valid_mark_count": 77
   },
-  "equity_status": "net_liquidation_marked_from_fresh_paired_books_and_reconciled_funding",
-  "equity_usdt": 98.80860670392,
+  "equity_status": "realized_only_no_open_positions",
+  "equity_usdt": 98.81130713792,
   "initial_capital_usdt": 100.0,
-  "last_cycle_id": "50095269415:1",
-  "last_decision": "HOLD",
+  "last_cycle_id": "50150510897:1",
+  "last_decision": "EXIT",
   "max_drawdown_pct": 1.191393296079994,
-  "open_positions": [
-    {
-      "entry_timestamp_ms": 1797500790766,
-      "position_id": "50020420891:1:USDC",
-      "rich_venue": "bitget",
-      "symbol": "USDC"
-    }
-  ],
-  "open_positions_count": 1,
+  "open_positions": [],
+  "open_positions_count": 0,
   "operational_reliability": {
     "blockers": [
-      "scheduled capture history: 15/24 successful cycles in 7 days"
+      "scheduled capture history: 13/24 successful cycles in 7 days"
     ],
-    "canary_days": 8,
+    "canary_days": 7,
     "canary_history_path": "paper-state/incremental_depth_canary_history.jsonl",
-    "canary_runs": 16,
+    "canary_runs": 14,
     "canary_success_rate": 1.0,
-    "canary_successes": 16,
-    "capture_cycles": 15,
-    "capture_days": 8,
-    "latest_persisted_cycle_id": "50020420891:1",
+    "canary_successes": 14,
+    "capture_cycles": 13,
+    "capture_days": 7,
+    "latest_persisted_cycle_id": "50095269415:1",
     "max_capture_gap_hours": 21.626471111111112,
-    "observed_mexc_gap_recovery_events": 13,
-    "portfolio_state_cycle_id": "50020420891:1",
+    "observed_mexc_gap_recovery_events": 10,
+    "portfolio_state_cycle_id": "50095269415:1",
     "ready": false,
     "scope": "hourly full-universe capture, durable paper-state branch continuity, repeated single-symbol public incremental-protocol canary, and deterministic synthetic gap-recovery self-test; not a full-universe continuous-stream certification",
     "state_persistence_confirmed": true,
@@ -58,24 +51,24 @@
     "window_days": 7
   },
   "operational_warnings": [
-    "scheduled capture history: 15/24 successful cycles in 7 days"
+    "scheduled capture history: 13/24 successful cycles in 7 days"
   ],
   "original_initial_capital_usdt": 10.0,
   "paper_entry_authorized": false,
   "peak_equity_usdt": 100.0,
-  "realized_equity_usdt": 99.04587583032,
-  "realized_pnl_usdt": -0.95412416968,
+  "realized_equity_usdt": 98.81130713792,
+  "realized_pnl_usdt": -1.18869286208,
   "reserved_margin_by_venue_usdt": {
-    "bitget": "44.97697",
-    "mexc": "45.02070"
+    "bitget": "0",
+    "mexc": "0"
   },
   "schema_version": 2,
   "strategy_entries_enabled": true,
   "strategy_entry_mode": "evidence_gated_paper_only",
-  "unrealized_pnl_usdt": -0.2372691264,
-  "updated_at_utc": "2026-12-17T16:19:51.326831+00:00",
+  "unrealized_pnl_usdt": 0.0,
+  "updated_at_utc": "2026-12-17T20:49:59.295534+00:00",
   "venue_cash_balances_usdt": {
-    "bitget": "51.61800209122000000000000002",
-    "mexc": "47.30186825510000000000000001"
+    "bitget": "51.57302512122000000000000002",
+    "mexc": "47.23828201670000000000000001"
   }
 }
