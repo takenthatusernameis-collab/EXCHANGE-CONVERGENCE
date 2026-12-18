@@ -14,19 +14,19 @@
   "equity_curve": {
     "csv_path": "paper-state/equity_curve.csv",
     "jsonl_path": "paper-state/equity_curve.jsonl",
-    "latest_equity_usdt": 98.59979411492,
+    "latest_equity_usdt": 98.57460908691999,
     "latest_mark_status": "net_liquidation_marked_from_fresh_paired_books_and_reconciled_funding",
     "markdown_path": "paper-state/equity_curve.md",
-    "point_count": 84,
+    "point_count": 85,
     "svg_path": "paper-state/equity_curve.svg",
-    "valid_mark_count": 80
+    "valid_mark_count": 81
   },
   "equity_status": "net_liquidation_marked_from_fresh_paired_books_and_reconciled_funding",
-  "equity_usdt": 98.59979411492,
+  "equity_usdt": 98.57460908691999,
   "initial_capital_usdt": 100.0,
-  "last_cycle_id": "50340406872:1",
+  "last_cycle_id": "50385585256:1",
   "last_decision": "HOLD",
-  "max_drawdown_pct": 1.4002058850799983,
+  "max_drawdown_pct": 1.4253909130800082,
   "open_positions": [
     {
       "entry_timestamp_ms": 1797592232042,
@@ -38,20 +38,20 @@
   "open_positions_count": 1,
   "operational_reliability": {
     "blockers": [
-      "scheduled capture history: 16/24 successful cycles in 7 days",
-      "incremental protocol canary success rate: 16/17 below 95%"
+      "scheduled capture history: 17/24 successful cycles in 7 days",
+      "incremental protocol canary success rate: 17/18 below 95%"
     ],
     "canary_days": 7,
     "canary_history_path": "paper-state/incremental_depth_canary_history.jsonl",
-    "canary_runs": 17,
-    "canary_success_rate": 0.9411764705882353,
-    "canary_successes": 16,
-    "capture_cycles": 16,
+    "canary_runs": 18,
+    "canary_success_rate": 0.9444444444444444,
+    "canary_successes": 17,
+    "capture_cycles": 17,
     "capture_days": 7,
-    "latest_persisted_cycle_id": "50279668375:1",
+    "latest_persisted_cycle_id": "50340406872:1",
     "max_capture_gap_hours": 21.626471111111112,
-    "observed_mexc_gap_recovery_events": 11,
-    "portfolio_state_cycle_id": "50279668375:1",
+    "observed_mexc_gap_recovery_events": 12,
+    "portfolio_state_cycle_id": "50340406872:1",
     "ready": false,
     "scope": "hourly full-universe capture, durable paper-state branch continuity, repeated single-symbol public incremental-protocol canary, and deterministic synthetic gap-recovery self-test; not a full-universe continuous-stream certification",
     "state_persistence_confirmed": true,
@@ -59,8 +59,8 @@
     "window_days": 7
   },
   "operational_warnings": [
-    "scheduled capture history: 16/24 successful cycles in 7 days",
-    "incremental protocol canary success rate: 16/17 below 95%"
+    "scheduled capture history: 17/24 successful cycles in 7 days",
+    "incremental protocol canary success rate: 17/18 below 95%"
   ],
   "original_initial_capital_usdt": 10.0,
   "paper_entry_authorized": false,
@@ -74,8 +74,8 @@
   "schema_version": 2,
   "strategy_entries_enabled": true,
   "strategy_entry_mode": "evidence_gated_paper_only",
-  "unrealized_pnl_usdt": -0.211513023,
-  "updated_at_utc": "2026-12-18T16:59:46.253232+00:00",
+  "unrealized_pnl_usdt": -0.236698051,
+  "updated_at_utc": "2026-12-18T21:10:16.404171+00:00",
   "venue_cash_balances_usdt": {
     "bitget": "51.51905815122000000000000002",
     "mexc": "47.16625897670000000000000001"
