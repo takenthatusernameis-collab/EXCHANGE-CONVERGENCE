@@ -1,17 +1,9 @@
 {
   "accounting_status": "append_only_venue_reconciled_paper_ledger; real_orders_disabled",
-  "activation_blockers": [
-    "ValueError: blocked: forecast gross profit does not cover net fees, slippage, delay and funding; expected_gross_pnl_usdt=-0.01519632090116022632781828023; net_frictions_usdt=0.5821717943217191309658660023; expected_net_pnl_usdt=-0.5973681152228793572936842825; minimum_net_profit_usdt=0.01",
-    "ValueError: no balanced executable pair above exchange-derived minimum capacity; last precision/depth result: rich leg rounds below zero at exchange quantity precision",
-    "ValueError: blocked: forecast gross profit does not cover net fees, slippage, delay and funding; expected_gross_pnl_usdt=-0.01517555244595311698811987707; net_frictions_usdt=0.3663625369999999999999999930; expected_net_pnl_usdt=-0.3815380894459531169881198701; minimum_net_profit_usdt=0.01",
-    "ValueError: blocked: forecast gross profit does not cover net fees, slippage, delay and funding; expected_gross_pnl_usdt=-0.01523066966430598767323674226; net_frictions_usdt=1.7076881053; expected_net_pnl_usdt=-1.722918774964305987673236742; minimum_net_profit_usdt=0.01",
-    "ValueError: blocked: forecast gross profit does not cover net fees, slippage, delay and funding; expected_gross_pnl_usdt=-0.01458997487421576425255251519; net_frictions_usdt=0.412741468; expected_net_pnl_usdt=-0.4273314428742157642525525152; minimum_net_profit_usdt=0.01",
-    "ValueError: blocked: forecast gross profit does not cover net fees, slippage, delay and funding; expected_gross_pnl_usdt=-0.01523892074489773478178717118; net_frictions_usdt=0.75529693074407044443435; expected_net_pnl_usdt=-0.7705358514889681792161371712; minimum_net_profit_usdt=0.01",
-    "ValueError: blocked: forecast gross profit does not cover net fees, slippage, delay and funding; expected_gross_pnl_usdt=-0.01524886734165813894323188432; net_frictions_usdt=0.3815324920; expected_net_pnl_usdt=-0.3967813593416581389432318843; minimum_net_profit_usdt=0.01"
-  ],
+  "activation_blockers": [],
   "available_margin_by_venue_usdt": {
-    "bitget": "51.57302512122000000000000002",
-    "mexc": "47.23828201670000000000000001"
+    "bitget": "6.54658315122000000000000002",
+    "mexc": "2.15185897670000000000000001"
   },
   "capital_contribution_by_venue_this_cycle_usdt": {
     "bitget": 0.0,
@@ -23,36 +15,43 @@
     "csv_path": "paper-state/equity_curve.csv",
     "jsonl_path": "paper-state/equity_curve.jsonl",
     "latest_equity_usdt": 98.81130713792,
-    "latest_mark_status": "realized_only_no_open_positions",
+    "latest_mark_status": "new_position_opened_marking_deferred_until_next_fresh_cycle",
     "markdown_path": "paper-state/equity_curve.md",
-    "point_count": 82,
+    "point_count": 83,
     "svg_path": "paper-state/equity_curve.svg",
     "valid_mark_count": 79
   },
-  "equity_status": "realized_only_no_open_positions",
-  "equity_usdt": 98.81130713792,
+  "equity_status": "new_position_opened_marking_deferred_until_next_fresh_cycle",
+  "equity_usdt": null,
   "initial_capital_usdt": 100.0,
-  "last_cycle_id": "50226361943:1",
-  "last_decision": "NO_TRADE",
+  "last_cycle_id": "50279668375:1",
+  "last_decision": "ENTER",
   "max_drawdown_pct": 1.191393296079994,
-  "open_positions": [],
-  "open_positions_count": 0,
+  "open_positions": [
+    {
+      "entry_timestamp_ms": 1797592232042,
+      "position_id": "50279668375:1:USDC",
+      "rich_venue": "bitget",
+      "symbol": "USDC"
+    }
+  ],
+  "open_positions_count": 1,
   "operational_reliability": {
     "blockers": [
       "scheduled capture history: 15/24 successful cycles in 7 days",
       "incremental protocol canary success rate: 15/16 below 95%"
     ],
-    "canary_days": 8,
+    "canary_days": 7,
     "canary_history_path": "paper-state/incremental_depth_canary_history.jsonl",
     "canary_runs": 16,
     "canary_success_rate": 0.9375,
     "canary_successes": 15,
     "capture_cycles": 15,
-    "capture_days": 8,
-    "latest_persisted_cycle_id": "50186751720:1",
+    "capture_days": 7,
+    "latest_persisted_cycle_id": "50226361943:1",
     "max_capture_gap_hours": 21.626471111111112,
     "observed_mexc_gap_recovery_events": 11,
-    "portfolio_state_cycle_id": "50186751720:1",
+    "portfolio_state_cycle_id": "50226361943:1",
     "ready": false,
     "scope": "hourly full-universe capture, durable paper-state branch continuity, repeated single-symbol public incremental-protocol canary, and deterministic synthetic gap-recovery self-test; not a full-universe continuous-stream certification",
     "state_persistence_confirmed": true,
@@ -64,21 +63,21 @@
     "incremental protocol canary success rate: 15/16 below 95%"
   ],
   "original_initial_capital_usdt": 10.0,
-  "paper_entry_authorized": false,
+  "paper_entry_authorized": true,
   "peak_equity_usdt": 100.0,
   "realized_equity_usdt": 98.81130713792,
   "realized_pnl_usdt": -1.18869286208,
   "reserved_margin_by_venue_usdt": {
-    "bitget": "0",
-    "mexc": "0"
+    "bitget": "44.972475",
+    "mexc": "45.01440"
   },
   "schema_version": 2,
   "strategy_entries_enabled": true,
   "strategy_entry_mode": "evidence_gated_paper_only",
-  "unrealized_pnl_usdt": 0.0,
-  "updated_at_utc": "2026-12-18T05:00:27.262754+00:00",
+  "unrealized_pnl_usdt": null,
+  "updated_at_utc": "2026-12-18T11:10:32.042550+00:00",
   "venue_cash_balances_usdt": {
-    "bitget": "51.57302512122000000000000002",
-    "mexc": "47.23828201670000000000000001"
+    "bitget": "51.51905815122000000000000002",
+    "mexc": "47.16625897670000000000000001"
   }
 }
