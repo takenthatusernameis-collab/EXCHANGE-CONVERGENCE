@@ -1,13 +1,13 @@
 {
   "accounting_status": "append_only_venue_reconciled_paper_ledger; real_orders_disabled",
   "activation_blockers": [
-    "ValueError: blocked: forecast gross profit does not cover net fees, slippage, delay and funding; expected_gross_pnl_usdt=-0.01510151323280748256756300284; net_frictions_usdt=0.6143864998797852145408839952; expected_net_pnl_usdt=-0.6294880131125926971084469980; minimum_net_profit_usdt=0.01",
-    "ValueError: blocked: forecast gross profit does not cover net fees, slippage, delay and funding; expected_gross_pnl_usdt=-0.01530126498494385257900289356; net_frictions_usdt=1.0272819424; expected_net_pnl_usdt=-1.042583207384943852579002894; minimum_net_profit_usdt=0.01",
-    "ValueError: blocked: forecast gross profit does not cover net fees, slippage, delay and funding; expected_gross_pnl_usdt=-0.01530870927320151190159569970; net_frictions_usdt=0.3351301539999999999999999998; expected_net_pnl_usdt=-0.3504388632732015119015956995; minimum_net_profit_usdt=0.01",
-    "ValueError: blocked: forecast gross profit does not cover net fees, slippage, delay and funding; expected_gross_pnl_usdt=-0.01513575180523032352153780281; net_frictions_usdt=0.5354544799999999999999999988; expected_net_pnl_usdt=-0.5505902318052303235215378016; minimum_net_profit_usdt=0.01",
-    "ValueError: blocked: forecast gross profit does not cover net fees, slippage, delay and funding; expected_gross_pnl_usdt=-0.01525437017657596947302151848; net_frictions_usdt=2.288516666987840410742743099; expected_net_pnl_usdt=-2.303771037164416380215764617; minimum_net_profit_usdt=0.01",
-    "ValueError: blocked: forecast gross profit does not cover net fees, slippage, delay and funding; expected_gross_pnl_usdt=-0.01491632747027468318088878461; net_frictions_usdt=0.475594904; expected_net_pnl_usdt=-0.4905112314702746831808887846; minimum_net_profit_usdt=0.01",
-    "ValueError: blocked: forecast gross profit does not cover net fees, slippage, delay and funding; expected_gross_pnl_usdt=-0.01531038581185306379740812679; net_frictions_usdt=0.5665175696602079670416; expected_net_pnl_usdt=-0.5818279554720610308390081268; minimum_net_profit_usdt=0.01"
+    "ValueError: blocked: forecast gross profit does not cover net fees, slippage, delay and funding; expected_gross_pnl_usdt=-0.01523217397905882812865660338; net_frictions_usdt=0.6799113606226764228104420043; expected_net_pnl_usdt=-0.6951435346017352509390986077; minimum_net_profit_usdt=0.01",
+    "ValueError: blocked: forecast gross profit does not cover net fees, slippage, delay and funding; expected_gross_pnl_usdt=-0.01526416993640409222277569470; net_frictions_usdt=1.0566850072; expected_net_pnl_usdt=-1.071949177136404092222775695; minimum_net_profit_usdt=0.01",
+    "ValueError: blocked: forecast gross profit does not cover net fees, slippage, delay and funding; expected_gross_pnl_usdt=-0.01531844559202424032377487259; net_frictions_usdt=0.3191476890000000000000000020; expected_net_pnl_usdt=-0.3344661345920242403237748746; minimum_net_profit_usdt=0.01",
+    "ValueError: blocked: forecast gross profit does not cover net fees, slippage, delay and funding; expected_gross_pnl_usdt=-0.01513971482947475066825394856; net_frictions_usdt=0.51107624; expected_net_pnl_usdt=-0.5262159548294747506682539486; minimum_net_profit_usdt=0.01",
+    "ValueError: blocked: forecast gross profit does not cover net fees, slippage, delay and funding; expected_gross_pnl_usdt=-0.01527310892084282869761761506; net_frictions_usdt=0.4405868563484681768959261014; expected_net_pnl_usdt=-0.4558599652693110055935437165; minimum_net_profit_usdt=0.01",
+    "ValueError: blocked: forecast gross profit does not cover net fees, slippage, delay and funding; expected_gross_pnl_usdt=-0.01490442045792548046559060349; net_frictions_usdt=0.376993968; expected_net_pnl_usdt=-0.3918983884579254804655906035; minimum_net_profit_usdt=0.01",
+    "ValueError: funding reconciliation history incomplete for mexc:SIREN_USDT; 0 unique settlements, 8 required"
   ],
   "available_margin_by_venue_usdt": {
     "bitget": "51.50107095922000000000000002",
@@ -25,34 +25,34 @@
     "latest_equity_usdt": 98.57190545592,
     "latest_mark_status": "realized_only_no_open_positions",
     "markdown_path": "paper-state/equity_curve.md",
-    "point_count": 91,
+    "point_count": 92,
     "svg_path": "paper-state/equity_curve.svg",
-    "valid_mark_count": 87
+    "valid_mark_count": 88
   },
   "equity_status": "realized_only_no_open_positions",
   "equity_usdt": 98.57190545592,
   "initial_capital_usdt": 100.0,
-  "last_cycle_id": "50548543166:1",
+  "last_cycle_id": "50564983802:1",
   "last_decision": "NO_TRADE",
   "max_drawdown_pct": 1.4280945440799968,
   "open_positions": [],
   "open_positions_count": 0,
   "operational_reliability": {
     "blockers": [
-      "scheduled capture history: 21/24 successful cycles in 7 days",
-      "incremental protocol canary success rate: 20/22 below 95%"
+      "scheduled capture history: 22/24 successful cycles in 7 days",
+      "incremental protocol canary success rate: 21/23 below 95%"
     ],
-    "canary_days": 7,
+    "canary_days": 8,
     "canary_history_path": "paper-state/incremental_depth_canary_history.jsonl",
-    "canary_runs": 22,
-    "canary_success_rate": 0.9090909090909091,
-    "canary_successes": 20,
-    "capture_cycles": 21,
+    "canary_runs": 23,
+    "canary_success_rate": 0.9130434782608695,
+    "canary_successes": 21,
+    "capture_cycles": 22,
     "capture_days": 7,
-    "latest_persisted_cycle_id": "50530781403:1",
+    "latest_persisted_cycle_id": "50548543166:1",
     "max_capture_gap_hours": 21.626471111111112,
-    "observed_mexc_gap_recovery_events": 14,
-    "portfolio_state_cycle_id": "50530781403:1",
+    "observed_mexc_gap_recovery_events": 15,
+    "portfolio_state_cycle_id": "50548543166:1",
     "ready": false,
     "scope": "hourly full-universe capture, durable paper-state branch continuity, repeated single-symbol public incremental-protocol canary, and deterministic synthetic gap-recovery self-test; not a full-universe continuous-stream certification",
     "state_persistence_confirmed": true,
@@ -60,8 +60,8 @@
     "window_days": 7
   },
   "operational_warnings": [
-    "scheduled capture history: 21/24 successful cycles in 7 days",
-    "incremental protocol canary success rate: 20/22 below 95%"
+    "scheduled capture history: 22/24 successful cycles in 7 days",
+    "incremental protocol canary success rate: 21/23 below 95%"
   ],
   "original_initial_capital_usdt": 10.0,
   "paper_entry_authorized": false,
@@ -76,7 +76,7 @@
   "strategy_entries_enabled": true,
   "strategy_entry_mode": "evidence_gated_paper_only",
   "unrealized_pnl_usdt": 0.0,
-  "updated_at_utc": "2026-12-19T22:54:50.169528+00:00",
+  "updated_at_utc": "2026-12-20T01:51:39.898578+00:00",
   "venue_cash_balances_usdt": {
     "bitget": "51.50107095922000000000000002",
     "mexc": "47.07083449670000000000000001"
