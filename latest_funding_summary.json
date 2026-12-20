@@ -1,18 +1,39 @@
 {
-  "captured_at_utc": "2026-12-19T22:51:49.534577+00:00",
+  "captured_at_utc": "2026-12-20T01:48:32.482875+00:00",
   "common_universe_count": 511,
-  "complete_for_all_pairs": true,
+  "complete_for_all_pairs": false,
   "counts": {
     "bitget_current_records": 511,
-    "bitget_historical_records": 50720,
-    "mexc_current_records": 511,
-    "mexc_historical_records": 50753,
+    "bitget_historical_records": 50728,
+    "mexc_current_records": 509,
+    "mexc_historical_records": 50562,
     "pairs_attempted": 511,
     "pairs_completed": 511
   },
   "current_funding_records_included": true,
-  "errors_count": 0,
-  "errors_sample": [],
+  "errors_count": 4,
+  "errors_sample": [
+    {
+      "error": "current:PublicApiError:HTTP 403 from /api/v1/contract/funding_rate/SFP_USDT: <HTML><HEAD>\n<TITLE>Access Denied</TITLE>\n</HEAD><BODY>\n<H1>Access Denied</H1>\n \nYou don't have permission to access \"http&#58;&#47;&#47;api&#46;mexc&#46;com&#47;api&#47;v1&#47;contract&#47;funding&#95;rate&#47;SFP&#95;USDT\" on this server.<P>\nReference&#32;&#35;18&#46;47c3a17&#46;1797731419&#46;232f19f\n<P>https&#58;&#47;&#47;errors&#46;edgesuite&#46;net&#47;18&#46;47c3a17&#46;1797731419&#46;232f19f</P>\n</BODY>\n</HTML>\n",
+      "symbol": "SFP_USDT",
+      "venue": "mexc"
+    },
+    {
+      "error": "historical:PublicApiError:HTTP 403 from /api/v1/contract/funding_rate/history: <HTML><HEAD>\n<TITLE>Access Denied</TITLE>\n</HEAD><BODY>\n<H1>Access Denied</H1>\n \nYou don't have permission to access \"http&#58;&#47;&#47;api&#46;mexc&#46;com&#47;api&#47;v1&#47;contract&#47;funding&#95;rate&#47;history&#63;\" on this server.<P>\nReference&#32;&#35;18&#46;47c3a17&#46;1797731419&#46;232f38d\n<P>https&#58;&#47;&#47;errors&#46;edgesuite&#46;net&#47;18&#46;47c3a17&#46;1797731419&#46;232f38d</P>\n</BODY>\n</HTML>\n",
+      "symbol": "SHELL_USDT",
+      "venue": "mexc"
+    },
+    {
+      "error": "current:PublicApiError:HTTP 403 from /api/v1/contract/funding_rate/SHELL_USDT: <HTML><HEAD>\n<TITLE>Access Denied</TITLE>\n</HEAD><BODY>\n<H1>Access Denied</H1>\n \nYou don't have permission to access \"http&#58;&#47;&#47;api&#46;mexc&#46;com&#47;api&#47;v1&#47;contract&#47;funding&#95;rate&#47;SHELL&#95;USDT\" on this server.<P>\nReference&#32;&#35;18&#46;47c3a17&#46;1797731420&#46;232f620\n<P>https&#58;&#47;&#47;errors&#46;edgesuite&#46;net&#47;18&#46;47c3a17&#46;1797731420&#46;232f620</P>\n</BODY>\n</HTML>\n",
+      "symbol": "SHELL_USDT",
+      "venue": "mexc"
+    },
+    {
+      "error": "historical:PublicApiError:HTTP 403 from /api/v1/contract/funding_rate/history: <HTML><HEAD>\n<TITLE>Access Denied</TITLE>\n</HEAD><BODY>\n<H1>Access Denied</H1>\n \nYou don't have permission to access \"http&#58;&#47;&#47;api&#46;mexc&#46;com&#47;api&#47;v1&#47;contract&#47;funding&#95;rate&#47;history&#63;\" on this server.<P>\nReference&#32;&#35;18&#46;47c3a17&#46;1797731420&#46;232fa04\n<P>https&#58;&#47;&#47;errors&#46;edgesuite&#46;net&#47;18&#46;47c3a17&#46;1797731420&#46;232fa04</P>\n</BODY>\n</HTML>\n",
+      "symbol": "SIREN_USDT",
+      "venue": "mexc"
+    }
+  ],
   "funding_observations_path": "funding_observations.jsonl",
   "limitations": [
     "Funding records are historical observations, not certainty about future rates.",
@@ -22,7 +43,7 @@
   ],
   "paper_entry_authorized": false,
   "schema_version": 2,
-  "status": "complete",
+  "status": "partial",
   "worker_count": 4,
   "zero_funding_assumed": false
 }
