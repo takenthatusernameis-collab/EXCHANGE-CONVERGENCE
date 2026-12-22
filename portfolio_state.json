@@ -1,13 +1,13 @@
 {
   "accounting_status": "append_only_venue_reconciled_paper_ledger; real_orders_disabled",
   "activation_blockers": [
-    "ValueError: blocked: forecast gross profit does not cover net fees, slippage, delay and funding; expected_gross_pnl_usdt=-0.01542005133367606752765527461; net_frictions_usdt=0.5867001859999999999999999924; expected_net_pnl_usdt=-0.6021202373336760675276552670; minimum_net_profit_usdt=0.01",
-    "ValueError: blocked: forecast gross profit does not cover net fees, slippage, delay and funding; expected_gross_pnl_usdt=-0.01530788001432729728893609155; net_frictions_usdt=0.5062235850085267752133860141; expected_net_pnl_usdt=-0.5215314650228540725023221056; minimum_net_profit_usdt=0.01",
-    "ValueError: blocked: forecast gross profit does not cover net fees, slippage, delay and funding; expected_gross_pnl_usdt=-0.01499795258144964362332230937; net_frictions_usdt=0.927551171464305742762079204; expected_net_pnl_usdt=-0.9425491240457553863854015134; minimum_net_profit_usdt=0.01",
-    "ValueError: blocked: forecast gross profit does not cover net fees, slippage, delay and funding; expected_gross_pnl_usdt=-0.01496758542469881674255849856; net_frictions_usdt=0.323078632; expected_net_pnl_usdt=-0.3380462174246988167425584986; minimum_net_profit_usdt=0.01",
-    "ValueError: blocked: forecast gross profit does not cover net fees, slippage, delay and funding; expected_gross_pnl_usdt=-0.01540530234083762169060826571; net_frictions_usdt=0.6383939004207947860455; expected_net_pnl_usdt=-0.6537992027616324077361082657; minimum_net_profit_usdt=0.01",
-    "ValueError: blocked: forecast gross profit does not cover net fees, slippage, delay and funding; expected_gross_pnl_usdt=-0.01498814617850217827797988632; net_frictions_usdt=0.172368316; expected_net_pnl_usdt=-0.1873564621785021782779798863; minimum_net_profit_usdt=0.01",
-    "ValueError: blocked: forecast gross profit does not cover net fees, slippage, delay and funding; expected_gross_pnl_usdt=-0.01540504631612551086689133273; net_frictions_usdt=0.39558481920; expected_net_pnl_usdt=-0.4109898655161255108668913327; minimum_net_profit_usdt=0.01"
+    "ValueError: blocked: forecast gross profit does not cover net fees, slippage, delay and funding; expected_gross_pnl_usdt=-0.01542450747661403745429768777; net_frictions_usdt=0.4955384824000000000000000042; expected_net_pnl_usdt=-0.5109629898766140374542976920; minimum_net_profit_usdt=0.01",
+    "ValueError: current executable books disagree with the forecast rich-venue direction",
+    "ValueError: blocked: forecast gross profit does not cover net fees, slippage, delay and funding; expected_gross_pnl_usdt=-0.01481890727906071583124828475; net_frictions_usdt=0.320977428; expected_net_pnl_usdt=-0.3357963352790607158312482848; minimum_net_profit_usdt=0.01",
+    "ValueError: blocked: forecast gross profit does not cover net fees, slippage, delay and funding; expected_gross_pnl_usdt=-0.01534553041766405630746275633; net_frictions_usdt=1.316618416111524821977199994; expected_net_pnl_usdt=-1.331963946529188878284662750; minimum_net_profit_usdt=0.01",
+    "ValueError: blocked: forecast gross profit does not cover net fees, slippage, delay and funding; expected_gross_pnl_usdt=-0.01542294506939654063264050696; net_frictions_usdt=1.530748533107678659835; expected_net_pnl_usdt=-1.546171478177075200467640507; minimum_net_profit_usdt=0.01",
+    "ValueError: blocked: forecast gross profit does not cover net fees, slippage, delay and funding; expected_gross_pnl_usdt=-0.01540809235372600887213894573; net_frictions_usdt=0.6782977439953583015660; expected_net_pnl_usdt=-0.6937058363490843104381389457; minimum_net_profit_usdt=0.01",
+    "ValueError: blocked: forecast gross profit does not cover net fees, slippage, delay and funding; expected_gross_pnl_usdt=-0.01527377785091094596833256218; net_frictions_usdt=0.178069912; expected_net_pnl_usdt=-0.1933436898509109459683325622; minimum_net_profit_usdt=0.01"
   ],
   "available_margin_by_venue_usdt": {
     "bitget": "51.50107095922000000000000002",
@@ -25,14 +25,14 @@
     "latest_equity_usdt": 98.57190545592,
     "latest_mark_status": "realized_only_no_open_positions",
     "markdown_path": "paper-state/equity_curve.md",
-    "point_count": 101,
+    "point_count": 102,
     "svg_path": "paper-state/equity_curve.svg",
-    "valid_mark_count": 97
+    "valid_mark_count": 98
   },
   "equity_status": "realized_only_no_open_positions",
   "equity_usdt": 98.57190545592,
   "initial_capital_usdt": 100.0,
-  "last_cycle_id": "50966032605:1",
+  "last_cycle_id": "51042402378:1",
   "last_decision": "NO_TRADE",
   "max_drawdown_pct": 1.4280945440799968,
   "open_positions": [],
@@ -41,17 +41,17 @@
     "blockers": [
       "incremental protocol canary success rate: 27/29 below 95%"
     ],
-    "canary_days": 8,
+    "canary_days": 7,
     "canary_history_path": "paper-state/incremental_depth_canary_history.jsonl",
     "canary_runs": 29,
     "canary_success_rate": 0.9310344827586207,
     "canary_successes": 27,
     "capture_cycles": 28,
     "capture_days": 7,
-    "latest_persisted_cycle_id": "50919627133:1",
-    "max_capture_gap_hours": 19.50731138888889,
+    "latest_persisted_cycle_id": "50966032605:1",
+    "max_capture_gap_hours": 11.241616111111112,
     "observed_mexc_gap_recovery_events": 18,
-    "portfolio_state_cycle_id": "50919627133:1",
+    "portfolio_state_cycle_id": "50966032605:1",
     "ready": false,
     "scope": "hourly full-universe capture, durable paper-state branch continuity, repeated single-symbol public incremental-protocol canary, and deterministic synthetic gap-recovery self-test; not a full-universe continuous-stream certification",
     "state_persistence_confirmed": true,
@@ -74,7 +74,7 @@
   "strategy_entries_enabled": true,
   "strategy_entry_mode": "evidence_gated_paper_only",
   "unrealized_pnl_usdt": 0.0,
-  "updated_at_utc": "2026-12-22T04:11:40.591123+00:00",
+  "updated_at_utc": "2026-12-22T11:31:59.099526+00:00",
   "venue_cash_balances_usdt": {
     "bitget": "51.50107095922000000000000002",
     "mexc": "47.07083449670000000000000001"
