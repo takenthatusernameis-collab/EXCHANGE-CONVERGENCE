@@ -2,8 +2,8 @@
   "accounting_status": "append_only_venue_reconciled_paper_ledger; real_orders_disabled",
   "activation_blockers": [],
   "available_margin_by_venue_usdt": {
-    "bitget": "6.21233961922000000000000002",
-    "mexc": "1.73341049670000000000000001"
+    "bitget": "52.27417880242000000000000002",
+    "mexc": "47.15083650670000000000000001"
   },
   "capital_contribution_by_venue_this_cycle_usdt": {
     "bitget": 0.0,
@@ -14,43 +14,36 @@
   "equity_curve": {
     "csv_path": "paper-state/equity_curve.csv",
     "jsonl_path": "paper-state/equity_curve.jsonl",
-    "latest_equity_usdt": 98.35636469592,
-    "latest_mark_status": "net_liquidation_marked_from_fresh_paired_books_and_reconciled_funding",
+    "latest_equity_usdt": 99.42501530912,
+    "latest_mark_status": "realized_only_no_open_positions",
     "markdown_path": "paper-state/equity_curve.md",
-    "point_count": 104,
+    "point_count": 105,
     "svg_path": "paper-state/equity_curve.svg",
-    "valid_mark_count": 99
+    "valid_mark_count": 100
   },
-  "equity_status": "net_liquidation_marked_from_fresh_paired_books_and_reconciled_funding",
-  "equity_usdt": 98.35636469592,
+  "equity_status": "realized_only_no_open_positions",
+  "equity_usdt": 99.42501530912,
   "initial_capital_usdt": 100.0,
-  "last_cycle_id": "51191804226:1",
-  "last_decision": "HOLD",
+  "last_cycle_id": "51235592789:1",
+  "last_decision": "EXIT",
   "max_drawdown_pct": 1.643635304079993,
-  "open_positions": [
-    {
-      "entry_timestamp_ms": 1797963616456,
-      "position_id": "51129832659:1:SQQQ",
-      "rich_venue": "bitget",
-      "symbol": "SQQQ"
-    }
-  ],
-  "open_positions_count": 1,
+  "open_positions": [],
+  "open_positions_count": 0,
   "operational_reliability": {
     "blockers": [
-      "incremental protocol canary success rate: 29/31 below 95%"
+      "incremental protocol canary success rate: 30/32 below 95%"
     ],
-    "canary_days": 7,
+    "canary_days": 8,
     "canary_history_path": "paper-state/incremental_depth_canary_history.jsonl",
-    "canary_runs": 31,
-    "canary_success_rate": 0.9354838709677419,
-    "canary_successes": 29,
-    "capture_cycles": 30,
+    "canary_runs": 32,
+    "canary_success_rate": 0.9375,
+    "canary_successes": 30,
+    "capture_cycles": 31,
     "capture_days": 7,
-    "latest_persisted_cycle_id": "51129832659:1",
+    "latest_persisted_cycle_id": "51191804226:1",
     "max_capture_gap_hours": 11.241616111111112,
-    "observed_mexc_gap_recovery_events": 20,
-    "portfolio_state_cycle_id": "51129832659:1",
+    "observed_mexc_gap_recovery_events": 21,
+    "portfolio_state_cycle_id": "51191804226:1",
     "ready": false,
     "scope": "hourly full-universe capture, durable paper-state branch continuity, repeated single-symbol public incremental-protocol canary, and deterministic synthetic gap-recovery self-test; not a full-universe continuous-stream certification",
     "state_persistence_confirmed": true,
@@ -58,24 +51,24 @@
     "window_days": 7
   },
   "operational_warnings": [
-    "incremental protocol canary success rate: 29/31 below 95%"
+    "incremental protocol canary success rate: 30/32 below 95%"
   ],
   "original_initial_capital_usdt": 10.0,
   "paper_entry_authorized": false,
   "peak_equity_usdt": 100.0,
-  "realized_equity_usdt": 98.57190545592,
-  "realized_pnl_usdt": -1.42809454408,
+  "realized_equity_usdt": 99.42501530912,
+  "realized_pnl_usdt": -0.57498469088,
   "reserved_margin_by_venue_usdt": {
-    "bitget": "45.23445",
-    "mexc": "45.265"
+    "bitget": "0",
+    "mexc": "0"
   },
   "schema_version": 2,
   "strategy_entries_enabled": true,
   "strategy_entry_mode": "evidence_gated_paper_only",
-  "unrealized_pnl_usdt": -0.21554076,
-  "updated_at_utc": "2026-12-22T23:18:12.534570+00:00",
+  "unrealized_pnl_usdt": 0.0,
+  "updated_at_utc": "2026-12-23T03:36:54.985123+00:00",
   "venue_cash_balances_usdt": {
-    "bitget": "51.44678961922000000000000002",
-    "mexc": "46.99841049670000000000000001"
+    "bitget": "52.27417880242000000000000002",
+    "mexc": "47.15083650670000000000000001"
   }
 }
