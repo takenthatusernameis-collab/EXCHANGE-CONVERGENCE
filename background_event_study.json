@@ -1,7 +1,7 @@
 {
   "assets_with_observations": 516,
   "forecast_probabilities_emitted": false,
-  "generated_at_utc": "2026-12-25T09:42:20.207182+00:00",
+  "generated_at_utc": "2026-12-25T17:05:36.290016+00:00",
   "holdout_validated": false,
   "horizons": {
     "12h": {
@@ -19,10 +19,10 @@
       "status": "exploratory_only_not_forecast_validation"
     },
     "24h": {
-      "adverse_expansion_over_25pct_fraction_descriptive": 0.3187544568576183,
-      "convergence_fraction_descriptive": 0.6023294509151415,
-      "matured_observations": 4207,
-      "median_relative_absolute_spread_change": -0.05421839610342808,
+      "adverse_expansion_over_25pct_fraction_descriptive": 0.3173950670705322,
+      "convergence_fraction_descriptive": 0.5984422327996538,
+      "matured_observations": 4622,
+      "median_relative_absolute_spread_change": -0.054181956919444246,
       "status": "exploratory_only_not_forecast_validation"
     },
     "3d": {
@@ -40,10 +40,10 @@
       "status": "exploratory_only_not_forecast_validation"
     },
     "7d": {
-      "adverse_expansion_over_25pct_fraction_descriptive": 0.358695652173913,
-      "convergence_fraction_descriptive": 0.5664251207729468,
-      "matured_observations": 828,
-      "median_relative_absolute_spread_change": -0.05890091249246218,
+      "adverse_expansion_over_25pct_fraction_descriptive": 0.3504823151125402,
+      "convergence_fraction_descriptive": 0.5691318327974276,
+      "matured_observations": 1244,
+      "median_relative_absolute_spread_change": -0.0631953204171309,
       "status": "exploratory_only_not_forecast_validation"
     }
   },
@@ -67,10 +67,12 @@
     "retention_days": 16
   },
   "paper_entry_authorized": false,
-  "quality_accepted_observations": 34389,
-  "quality_rejected_observations": 0,
-  "quality_rejection_reasons": {},
-  "raw_observation_rows": 34389,
+  "quality_accepted_observations": 34868,
+  "quality_rejected_observations": 1,
+  "quality_rejection_reasons": {
+    "cross_sectional_spread_outlier_review_required": 1
+  },
+  "raw_observation_rows": 34869,
   "research_status": "background_event_study_exploratory",
   "schema_version": 1,
   "source_file": "research_observations.jsonl"
