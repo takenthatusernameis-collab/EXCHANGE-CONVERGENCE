@@ -1,7 +1,7 @@
 {
   "assets_with_observations": 514,
   "forecast_probabilities_emitted": false,
-  "generated_at_utc": "2027-01-01T23:46:57.482743+00:00",
+  "generated_at_utc": "2027-01-02T04:01:56.866056+00:00",
   "holdout_validated": false,
   "horizons": {
     "12h": {
@@ -26,24 +26,24 @@
       "status": "exploratory_only_not_forecast_validation"
     },
     "3d": {
-      "adverse_expansion_over_25pct_fraction_descriptive": 0.31934212780537946,
-      "convergence_fraction_descriptive": 0.5382902175775227,
-      "matured_observations": 5837,
-      "median_relative_absolute_spread_change": -0.04032739231061762,
+      "adverse_expansion_over_25pct_fraction_descriptive": 0.3190215531987684,
+      "convergence_fraction_descriptive": 0.5384878549435511,
+      "matured_observations": 5846,
+      "median_relative_absolute_spread_change": -0.04049545910888439,
       "status": "exploratory_only_not_forecast_validation"
     },
     "4h": {
-      "adverse_expansion_over_25pct_fraction_descriptive": 0.28265765765765766,
-      "convergence_fraction_descriptive": 0.5653153153153153,
-      "matured_observations": 888,
-      "median_relative_absolute_spread_change": -0.02476504204005615,
+      "adverse_expansion_over_25pct_fraction_descriptive": 0.2809364548494983,
+      "convergence_fraction_descriptive": 0.5663322185061316,
+      "matured_observations": 897,
+      "median_relative_absolute_spread_change": -0.030543022415621242,
       "status": "exploratory_only_not_forecast_validation"
     },
     "7d": {
-      "adverse_expansion_over_25pct_fraction_descriptive": 0.33314436885865456,
-      "convergence_fraction_descriptive": 0.5495086923658352,
-      "matured_observations": 5292,
-      "median_relative_absolute_spread_change": -0.06322074136065847,
+      "adverse_expansion_over_25pct_fraction_descriptive": 0.3327657964434355,
+      "convergence_fraction_descriptive": 0.5499432463110102,
+      "matured_observations": 5286,
+      "median_relative_absolute_spread_change": -0.0638899932925446,
       "status": "exploratory_only_not_forecast_validation"
     }
   },
@@ -67,10 +67,12 @@
     "retention_days": 16
   },
   "paper_entry_authorized": false,
-  "quality_accepted_observations": 42717,
-  "quality_rejected_observations": 0,
-  "quality_rejection_reasons": {},
-  "raw_observation_rows": 42717,
+  "quality_accepted_observations": 42219,
+  "quality_rejected_observations": 1,
+  "quality_rejection_reasons": {
+    "cross_sectional_spread_outlier_review_required": 1
+  },
+  "raw_observation_rows": 42220,
   "research_status": "background_event_study_exploratory",
   "schema_version": 1,
   "source_file": "research_observations.jsonl"
